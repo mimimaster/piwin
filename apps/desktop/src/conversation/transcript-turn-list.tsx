@@ -63,23 +63,14 @@ type TurnIndexRef = { readonly current: ReadonlyMap<string, number> };
 function useVirtualizedMessageJump(
   scrollPort: TranscriptScrollPort,
   indexByMessageIdRef: TurnIndexRef,
+  ensureMountedRef: { readonly current: ((messageId: string) => boolean) | undefined },
   virtualizer: {
     scrollToIndex: (index: number, options: { align: 'start'; behavior: 'auto' }) => void;
   },
 ): void {
   const jumpFrameRef = useRef<number | null>(null);
   useEffect(() => {
-    const unregisterScroller = scrollPort.registerMessageScroller((messageId) => {
-      const itemIndex = indexByMessageIdRef.current.get(messageId);
-      if (itemIndex === undefined) {
-        return false;
-      }
-      if (scrollTranscriptToMessage(messageId)) {
-        return true;
-      }
-      if (jumpFrameRef.current !== null) {
-        window.cancelAnimationFrame(jumpFrameRef.current);
-      }
+    const scrollIntoView = (messageId: string, itemIndex: number): void => {
       virtualizer.scrollToIndex(itemIndex, { align: 'start', behavior: 'auto' });
       jumpFrameRef.current = window.requestAnimationFrame(() => {
         if (scrollTranscriptToMessage(messageId)) {
@@ -92,6 +83,37 @@ function useVirtualizedMessageJump(
           scrollTranscriptToMessage(messageId);
         });
       });
+    };
+    const unregisterScroller = scrollPort.registerMessageScroller((messageId) => {
+      const itemIndex = indexByMessageIdRef.current.get(messageId);
+      if (itemIndex === undefined) {
+        if (ensureMountedRef.current?.(messageId) !== true) {
+          return false;
+        }
+        if (jumpFrameRef.current !== null) {
+          window.cancelAnimationFrame(jumpFrameRef.current);
+        }
+        jumpFrameRef.current = window.requestAnimationFrame(() => {
+          const revealedIndex = indexByMessageIdRef.current.get(messageId);
+          if (revealedIndex === undefined) {
+            jumpFrameRef.current = null;
+            return;
+          }
+          if (scrollTranscriptToMessage(messageId)) {
+            jumpFrameRef.current = null;
+            return;
+          }
+          scrollIntoView(messageId, revealedIndex);
+        });
+        return true;
+      }
+      if (scrollTranscriptToMessage(messageId)) {
+        return true;
+      }
+      if (jumpFrameRef.current !== null) {
+        window.cancelAnimationFrame(jumpFrameRef.current);
+      }
+      scrollIntoView(messageId, itemIndex);
       return true;
     });
     return () => {
@@ -101,7 +123,7 @@ function useVirtualizedMessageJump(
         jumpFrameRef.current = null;
       }
     };
-  }, [indexByMessageIdRef, scrollPort, virtualizer]);
+  }, [ensureMountedRef, indexByMessageIdRef, scrollPort, virtualizer]);
 }
 
 /**
@@ -526,7 +548,9 @@ function VirtualizedTranscriptTurns(
     };
   }, [props.scrollPort.scrollElement, props.scrollPort.scrollElementRef]);
 
-  useVirtualizedMessageJump(props.scrollPort, turnIndexByMessageIdRef, virtualizer);
+  const ensureMountedRef = useRef(props.onEnsureMessageMounted);
+  ensureMountedRef.current = props.onEnsureMessageMounted;
+  useVirtualizedMessageJump(props.scrollPort, turnIndexByMessageIdRef, ensureMountedRef, virtualizer);
   useVirtualizedReadingAnchor(props.scrollPort, turnIndexByMessageIdRef, virtualizer);
 
   const virtualItems = virtualizer.getVirtualItems();

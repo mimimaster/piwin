@@ -31,9 +31,9 @@ export function validateFetchUrl(url: string, blockedPrefixes: string[]): string
     throw new Error(`only http/https allowed: ${url}`);
   }
   const lower = url.toLowerCase();
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
   for (const prefix of blockedPrefixes) {
-    const blocked = prefix.toLowerCase();
+    const blocked = prefix.toLowerCase().replace(/\.+$/, '');
     if (lower.startsWith(blocked) || host === blocked || host.endsWith(`.${blocked}`)) {
       throw new Error(`url blocked by policy: ${url}`);
     }

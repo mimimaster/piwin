@@ -4,7 +4,9 @@
  * renderer-recovery reasons, plus the renderer-side data bundle the panel
  * renders. No React — unit-testable in isolation.
  */
+import type { ContentUnitNativeSnapshot } from '@piwin/contracts';
 import type { MemoryPressureLevel } from './cache-budget.js';
+import type { ContentUnitPolicyTelemetry } from '../content-surface/content-unit-policy.js';
 import type { ReclaimLedgerEntry } from './reclaim-ledger.js';
 import type { ManualReclaimResult } from './reclaim-wiring.js';
 import type { DesktopObservabilitySnapshot } from '../run-activity/diagnostic-metrics.js';
@@ -40,6 +42,10 @@ export type MemoryDiagnosticsPanelData = {
   eligibleCandidates: number;
   /** Whether occlusion parking (`html[data-memory-parked]`) is currently active. */
   parked?: boolean;
+  /** Phase 3 content-unit observation / discard policy telemetry. */
+  contentUnitPolicy?: ContentUnitPolicyTelemetry;
+  /** Latest native content-unit authority snapshot (when available). */
+  contentUnitNative?: ContentUnitNativeSnapshot;
 };
 
 export type VisualDegradationPolicyEntry = {

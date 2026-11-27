@@ -66,6 +66,7 @@ import {
 import { resolvePiRuntimeAgentDir } from '../pi-runtime-agent-dir.js';
 import { registerClaudeCodeOauthProvider } from '../anthropic-oauth/register-claude-code-provider.js';
 import { registerDevinOauthProvider } from '../devin/register-devin-provider.js';
+import { registerGoogleAiPlanOauthProvider } from '../google-ai-plan/register-google-ai-plan-provider.js';
 import { wrapModelRuntimeReasoningLoopGuard } from '../reasoning-loop-guard.js';
 import { wrapModelRuntimeStreamTiming } from '../stream-request-timing.js';
 import { disposePiSession, type PiSessionShutdownRunnerLike } from '../dispose-pi-session.js';
@@ -267,6 +268,12 @@ async function createBackendModelRuntime(
       }
       if (provider.providerId === 'devin') {
         registerDevinOauthProvider(
+          modelRuntime as { registerProvider(id: string, config: object): void },
+          provider,
+        );
+      }
+      if (provider.providerId === 'google-ai-plan') {
+        registerGoogleAiPlanOauthProvider(
           modelRuntime as { registerProvider(id: string, config: object): void },
           provider,
         );

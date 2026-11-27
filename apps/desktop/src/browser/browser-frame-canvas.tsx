@@ -73,11 +73,6 @@ export function BrowserFrameCanvas(props: BrowserFrameCanvasProps): ReactElement
 
   useEffect(() => {
     return () => {
-      const canvas = localRef.current;
-      if (canvas !== null) {
-        canvas.width = 0;
-        canvas.height = 0;
-      }
       if (elementRef !== undefined) {
         elementRef.current = null;
       }
@@ -87,6 +82,11 @@ export function BrowserFrameCanvas(props: BrowserFrameCanvasProps): ReactElement
   return (
     <canvas
       ref={(node) => {
+        const prevCanvas = localRef.current;
+        if (prevCanvas !== null && prevCanvas !== node) {
+          prevCanvas.width = 0;
+          prevCanvas.height = 0;
+        }
         localRef.current = node;
         if (elementRef !== undefined) {
           elementRef.current = node;

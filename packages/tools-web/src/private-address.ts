@@ -5,12 +5,12 @@
 
 /** Extract the IPv4 address from an IPv4-mapped IPv6 form, if present. */
 export function mappedIpv4FromIpv6(address: string): string | undefined {
-  const value = address.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  const dotted = value.match(/(?:^|:)ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  const value = address.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const dotted = value.match(/(?:^|:)(?:ffff(?::0)?|64:ff9b(?::0){0,4}):(\d{1,3}(?:\.\d{1,3}){3})$/);
   if (dotted?.[1]) {
     return dotted[1];
   }
-  const hex = value.match(/(?:^|:)ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  const hex = value.match(/(?:^|:)(?:ffff(?::0)?|64:ff9b(?::0){0,4}):([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   const highPart = hex?.[1];
   const lowPart = hex?.[2];
   if (highPart === undefined || lowPart === undefined) {
@@ -25,7 +25,7 @@ export function mappedIpv4FromIpv6(address: string): string | undefined {
 }
 
 export function isPrivateOrLocalHostname(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!host) return true;
   if (
     host === 'localhost' ||
@@ -39,7 +39,7 @@ export function isPrivateOrLocalHostname(hostname: string): boolean {
 }
 
 export function isPrivateOrLocalIpAddress(address: string): boolean {
-  const value = address.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const value = address.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
   if (!value) return true;
 
   // IPv4
@@ -62,7 +62,7 @@ export function isPrivateOrLocalIpAddress(address: string): boolean {
   if (value.includes(':')) {
     if (value === '::1' || value === '::') return true;
     if (value.startsWith('fc') || value.startsWith('fd')) return true; // ULA
-    if (value.startsWith('fe80')) return true; // link-local
+    if (/^fe[89ab][0-9a-f]:/.test(value)) return true; // link-local fe80::/10
     const mapped = mappedIpv4FromIpv6(value);
     if (mapped) {
       return isPrivateOrLocalIpAddress(mapped);

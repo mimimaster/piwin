@@ -23,6 +23,7 @@ export const HANDSHAKE_TIMEOUT_MS = 10_000;
 /** One accepted client socket plus everything the Host tracks for it. */
 export type HostClientConnection = {
   socket: HostPeerSocket;
+  closed: boolean;
   authenticated: boolean;
   hydrationEnabled: boolean;
   liveSubscriptions: boolean;
@@ -92,6 +93,7 @@ export function createHostClientConnection(options: {
 }): HostClientConnection {
   const connection: HostClientConnection = {
     socket: options.socket,
+    closed: false,
     authenticated: false,
     hydrationEnabled: false,
     liveSubscriptions: false,

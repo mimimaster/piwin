@@ -29,6 +29,7 @@ export class LocalSubscriptionController {
   private revision = 0;
   private appliedSignature: string | null = null;
   private hostReady = false;
+  private hostGeneration = 0;
   private state: HostSubscriptionState = 'idle';
   private disposed = false;
   /** Chains writes so a later update cannot be overtaken by an in-flight one. */
@@ -69,6 +70,9 @@ export class LocalSubscriptionController {
   noteHostReady(ready: boolean): void {
     const wasReady = this.hostReady;
     this.hostReady = ready;
+    if (ready !== wasReady) {
+      this.hostGeneration += 1;
+    }
     if (ready && !wasReady) {
       this.appliedSignature = null;
       this.enqueueIfPending();
@@ -78,6 +82,7 @@ export class LocalSubscriptionController {
   /** Forget all state (dispose); next update starts a fresh revision chain. */
   reset(): void {
     this.disposed = true;
+    this.hostGeneration += 1;
     this.desiredSessionIds = [];
     this.desiredJobIds = [];
     this.hasDesired = false;
@@ -116,12 +121,16 @@ export class LocalSubscriptionController {
       if (sentSignature === this.appliedSignature) {
         return;
       }
+      const generation = this.hostGeneration;
       this.revision += 1;
       await this.send(
         { sessionIds: this.desiredSessionIds, jobIds: this.desiredJobIds },
         this.revision,
         DEFAULT_SUBSCRIPTION_TIMEOUT_MS,
       );
+      if (this.disposed || !this.hostReady || this.hostGeneration !== generation) {
+        return;
+      }
       this.appliedSignature = sentSignature;
       this.state = 'applied';
     });

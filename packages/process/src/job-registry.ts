@@ -63,6 +63,9 @@ const DEFAULT_MAX_JOBS = 8;
 /** Default readiness probe timeout. */
 const DEFAULT_READINESS_TIMEOUT_MS = 30_000;
 
+/** Interval between readiness probe retries while awaiting service bind. */
+const DEFAULT_READINESS_RETRY_INTERVAL_MS = 150;
+
 /** Default wait timeout for job.wait(). */
 const DEFAULT_WAIT_TIMEOUT_MS = 120_000;
 
@@ -468,6 +471,23 @@ export function createJobRegistry(options: JobRegistryOptions = {}): JobControll
         trustedProjectRoots: trustedRoots,
       });
 
+      if (disposed || entry.intentionalStop || isJobTerminal(entry.record.status)) {
+        entry.supervised = supervised;
+        try {
+          await supervisor.stop(supervised);
+        } finally {
+          if (!isJobTerminal(entry.record.status)) {
+            markTerminal(
+              entry,
+              'cancelled',
+              entry.record.terminalReason ?? (disposed ? 'host-shutdown' : 'user-stop'),
+              null,
+            );
+          }
+        }
+        return publicRecord(entry);
+      }
+
       entry.supervised = supervised;
       entry.record.processId = supervised.processId;
       entry.record.processGroupId = supervised.processGroupId;
@@ -583,25 +603,59 @@ export function createJobRegistry(options: JobRegistryOptions = {}): JobControll
     entry.readinessTimer = timer;
     if (typeof timer.unref === 'function') timer.unref();
 
-    probeReadiness(probe, host, abort.signal)
-      .then((success) => {
-        if (
-          success &&
+    void (async () => {
+      try {
+        while (
+          !abort.signal.aborted &&
           entry.record.status === 'running' &&
           !entry.stopInProgress &&
           !entry.terminalOverride
         ) {
-          clearTimeout(timer);
-          entry.record.status = 'ready';
-          entry.record.readyAt = nowIso(now);
-          emit({ type: 'job/ready', job: publicRecord(entry) });
-          emit({ type: 'job/updated', job: publicRecord(entry) });
-          persistRecord(entry);
+          const success = await probeReadiness(probe, host, abort.signal);
+          if (
+            success &&
+            !abort.signal.aborted &&
+            entry.record.status === 'running' &&
+            !entry.stopInProgress &&
+            !entry.terminalOverride
+          ) {
+            clearTimeout(timer);
+            entry.readinessTimer = null;
+            entry.readinessAbort = null;
+            entry.record.status = 'ready';
+            entry.record.readyAt = nowIso(now);
+            emit({ type: 'job/ready', job: publicRecord(entry) });
+            emit({ type: 'job/updated', job: publicRecord(entry) });
+            persistRecord(entry);
+            return;
+          }
+          if (abort.signal.aborted) {
+            return;
+          }
+          await waitForReadinessRetry(DEFAULT_READINESS_RETRY_INTERVAL_MS, abort.signal);
         }
-      })
-      .catch(() => {
+      } catch {
         // probe failed — timeout handler will deal with it
-      });
+      }
+    })();
+  }
+
+  function waitForReadinessRetry(ms: number, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      const onAbort = (): void => {
+        clearTimeout(retryTimer);
+        resolve();
+      };
+      const retryTimer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      if (typeof retryTimer.unref === 'function') retryTimer.unref();
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   async function handleReadinessTimeout(entry: JobEntry): Promise<void> {

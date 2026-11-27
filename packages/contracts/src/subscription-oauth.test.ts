@@ -39,6 +39,9 @@ describe('subscription oauth contracts', () => {
     expect(isV1SubscriptionProviderId('xai')).toBe(true);
     expect(isV1SubscriptionProviderId('github-copilot')).toBe(true);
     expect(isV1SubscriptionProviderId('devin')).toBe(true);
+    expect(isV1SubscriptionProviderId('google-ai-plan')).toBe(true);
+    expect(isSubscriptionOauthProviderId('google-ai-plan')).toBe(true);
+    expect(piOauthLoginProviderId('google-ai-plan')).toBe('google-ai-plan');
     expect(isSubscriptionOauthProviderId('devin')).toBe(true);
     expect(piOauthLoginProviderId('devin')).toBe('devin');
     expect(isV1SubscriptionProviderId('openrouter')).toBe(false);

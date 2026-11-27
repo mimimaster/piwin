@@ -17,20 +17,30 @@ export function probeReadiness(
 }
 
 async function probeTcp(host: string, port: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) {
+    return false;
+  }
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ready: boolean): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      resolve(ready);
+    };
+    const onAbort = (): void => {
+      conn.destroy();
+      finish(false);
+    };
     const conn = createConnection({ host, port }, () => {
       conn.destroy();
-      resolve(true);
+      finish(true);
     });
-    conn.on('error', () => resolve(false));
-    signal.addEventListener(
-      'abort',
-      () => {
-        conn.destroy();
-        resolve(false);
-      },
-      { once: true },
-    );
+    conn.on('error', () => {
+      conn.destroy();
+      finish(false);
+    });
+    signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 

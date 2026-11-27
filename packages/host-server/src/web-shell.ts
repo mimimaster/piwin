@@ -55,7 +55,17 @@ export async function serveWebShell(
     response.end();
     return;
   }
-  createReadStream(file).pipe(response);
+  const stream = createReadStream(file);
+  stream.on('error', () => {
+    if (!response.headersSent) {
+      response.writeHead(500);
+    }
+    response.destroy();
+  });
+  response.on('close', () => {
+    stream.destroy();
+  });
+  stream.pipe(response);
 }
 
 function requestPath(url: string): string {

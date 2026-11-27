@@ -46,6 +46,7 @@ const OAUTH_DISPLAY_PROVIDER_IDS: readonly SubscriptionOauthProviderId[] = [
   'xai',
   'github-copilot',
   'devin',
+  'google-ai-plan',
 ];
 
 type OauthCardId = (typeof OAUTH_DISPLAY_PROVIDER_IDS)[number];
@@ -120,6 +121,14 @@ const CARD_COPY: Record<OauthCardId, ProviderCardMeta> = {
     titleEn: 'Devin',
     tagline: '登录后可免费使用 web_search 和 code_search · 非官方接口，账号风险自负',
     taglineEn: 'Sign in to use web_search and code_search for free · unofficial API, you own the risk',
+    login: '授权登录',
+    loginEn: 'Connect',
+  },
+  'google-ai-plan': {
+    title: 'Google AI Ultra',
+    titleEn: 'Google AI Ultra',
+    tagline: 'Google AI Ultra 订阅 · Gemini Interactions API',
+    taglineEn: 'Google AI Ultra subscription · Gemini Interactions API',
     login: '授权登录',
     loginEn: 'Connect',
   },
@@ -597,8 +606,8 @@ export function SubscriptionAccountsPanel(): ReactElement {
           const copy = isBuiltinCardId(providerId)
             ? CARD_COPY[providerId]
             : extensionCardCopy(account?.extension?.displayName ?? providerId);
-          // Quota readers exist only for built-in providers.
-          const hasQuota = isBuiltinCardId(providerId);
+          // Quota readers exist only for built-in providers that expose quota endpoints.
+          const hasQuota = isBuiltinCardId(providerId) && providerId !== 'google-ai-plan';
           const isExtensionClaude = providerId === CLAUDE_CODE_OAUTH_PROVIDER_ID;
           const isLoggingIn = activeLogin?.providerId === providerId;
           const state: SubscriptionAccount['state'] = isLoggingIn

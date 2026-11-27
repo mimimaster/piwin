@@ -214,6 +214,7 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
       : ensureBundledExtensionsInstalled(getPiwinRoot(options.piwinRoot));
     deps.subscriptionAuth = new SubscriptionAuthService({
       ...(options.piwinRoot !== undefined ? { piwinRoot: options.piwinRoot } : {}),
+      ...(options.mock === true ? { allowPublicModelNetwork: false } : {}),
       openAuthUrl: openLocalAuthUrl,
     }, {
       prepareExtensions,

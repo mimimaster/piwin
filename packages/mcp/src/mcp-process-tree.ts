@@ -52,20 +52,29 @@ async function waitForExit(
   if (child.exitCode !== null || child.signalCode !== null) {
     return;
   }
+  const abortController = new AbortController();
   const exitPromise = new Promise<boolean>((resolve) => {
     child.once('close', () => resolve(true));
   });
-  const exited = await Promise.race([
-    exitPromise,
-    delay(graceMs).then(() => false),
-  ]);
-  if (!exited) {
+  try {
+    const exited = await Promise.race([
+      exitPromise,
+      delay(graceMs, false, { ref: false, signal: abortController.signal }).catch(() => false),
+    ]);
+    if (exited) {
+      return;
+    }
     signalProcessTree(child, 'SIGKILL', spawnedPid);
+    await Promise.race([
+      exitPromise,
+      delay(Math.max(0, shutdownDeadline - Date.now()), false, {
+        ref: false,
+        signal: abortController.signal,
+      }).catch(() => false),
+    ]);
+  } finally {
+    abortController.abort();
   }
-  await Promise.race([
-    exitPromise,
-    delay(Math.max(0, shutdownDeadline - Date.now())).then(() => false),
-  ]);
 }
 
 function signalProcessTree(

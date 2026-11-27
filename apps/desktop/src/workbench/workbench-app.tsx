@@ -22,6 +22,8 @@ import { loadStreamdownMathPlugin } from '../markdown/streamdown-math-plugin.js'
 import { startMemoryDiagnosticsReporter } from '../notes/memory-diagnostics.js';
 import { readComposerDraftPartitionId } from '../composer/composer-draft-persistence.js';
 import { installMemoryAutoRecycle } from '../notes/memory-auto-recycle.js';
+import { installContentUnitPolicyObserver } from '../content-surface/content-unit-policy.js';
+import { sessionRenderResources } from '../session/session-render-resources.js';
 import {
   configureRendererRecovery,
   persistedDraftStateReader,
@@ -113,14 +115,57 @@ function HostWorkbench({
   const protectedSurfaceRef = useRef(false);
   protectedSurfaceRef.current =
     chrome.settingsOpen || activeSubPage !== null || hasLiveXtermPty();
+  const activeSessionIdRef = useRef<string | null>(state.activeSessionId);
+  activeSessionIdRef.current = state.activeSessionId;
+  // Phase 1 protection hardening: keep automatic whole-window recycle paused
+  // until native/renderer joint receipts and child-webview reclamation are validated.
   useEffect(
     () =>
       installMemoryAutoRecycle({
+        enabled: false,
         isRunActive: () => runActiveRef.current,
         isProtectedSurfaceActive: () => protectedSurfaceRef.current,
       }),
     [],
   );
+  // Phase 3 rollout: observe content-unit eligibility & protection skip reasons
+  // without destroying views; rollback flips only the policy mode flag while
+  // keeping committed checkpoints readable.
+  useEffect(() => {
+    return installContentUnitPolicyObserver({
+      getSessionContext: () => {
+        const partitionId = readComposerDraftPartitionId(hostClient);
+        return {
+          sessionId: activeSessionIdRef.current,
+          partitionId,
+          hostInstanceId: hostClient.getHostInstanceId?.() ?? partitionId,
+        };
+      },
+      getProtectionInput: () => {
+        const visible = typeof document !== 'undefined' && document.visibilityState === 'visible';
+        const focused = typeof document !== 'undefined' && document.hasFocus();
+        const activeTag = typeof document === 'undefined' ? '' : (document.activeElement?.tagName ?? '');
+        const activeInput =
+          activeTag === 'TEXTAREA' ||
+          activeTag === 'INPUT' ||
+          (typeof document !== 'undefined' &&
+            (document.activeElement as HTMLElement | null)?.isContentEditable === true);
+        return {
+          visible,
+          focused,
+          activeInput,
+          imeComposing: false,
+          draftWriting: false,
+          // Fail closed until live composer draft/IME/recording signals are wired.
+          draftState: undefined,
+          activeRunConfirmation: runActiveRef.current,
+          recording: false,
+          activePty: hasLiveXtermPty(),
+          restoring: sessionRenderResources.restoringCount() > 0,
+        };
+      },
+    });
+  }, [hostClient]);
   const conversationPanesEnabled =
     state.activeScope.kind === 'general' || state.activeScope.kind === 'project';
   const dockingEnabled = isDockingWorkspaceEnabled();

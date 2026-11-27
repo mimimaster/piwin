@@ -684,6 +684,7 @@ export function createBrowserRuntime(
 
   function clearDeadRefs(): void {
     bindEpoch += 1;
+    pages.clear();
     page = undefined;
     context = undefined;
     browser = undefined;

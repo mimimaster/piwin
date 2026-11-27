@@ -175,7 +175,11 @@ export default function (pi: ExtensionAPI) {
   pi.on("message_end", async (event, ctx) => {
     setCtx(ctx);
     if (event.message.role !== "assistant") return;
-    const u = (event.message as any).usage;
+    const u = (
+      event.message as {
+        usage?: { cacheRead?: number; input?: number; cacheWrite?: number };
+      }
+    ).usage;
     if (!u) return;
 
     cacheRead += u.cacheRead ?? 0;

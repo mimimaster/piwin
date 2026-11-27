@@ -245,8 +245,8 @@ export class HostRuntimeSessionSurface extends HostRuntimeOrchestrationSurface {
   }
 
 
-  async publishWaitingResourceWhileQueued(runId: string): Promise<void> {
-    return publishWaitingResourceWhileQueued(this.asKernel(), runId);
+  async publishWaitingResourceWhileQueued(runId: string, signal?: AbortSignal): Promise<void> {
+    return publishWaitingResourceWhileQueued(this.asKernel(), runId, signal);
   }
 
 

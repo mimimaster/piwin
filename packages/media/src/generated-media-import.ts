@@ -55,12 +55,14 @@ async function saveImport(
   options: MediaServiceOptions, input: ImportGeneratedMediaInput,
   bytes: Uint8Array, receiptPath: string,
 ): Promise<SavedMediaAsset> {
+  let staleReceipt = false;
   try {
     await assertRealPathInsideMediaRoot(options.mediaRoot, receiptPath);
     const parsed: unknown = JSON.parse(await readFile(receiptPath, 'utf8'));
     if (typeof parsed === 'object' && parsed !== null && 'id' in parsed && typeof parsed.id === 'string') {
       const asset = await restoreImportedAsset(options, input, parsed.id);
       if (asset !== undefined) return asset;
+      staleReceipt = true;
     }
   } catch (error) {
     // Missing receipts are normal on first import; invalid ones must not hide I/O failures.
@@ -78,7 +80,11 @@ async function saveImport(
   });
   await mkdir(dirname(receiptPath), { recursive: true });
   await assertRealPathInsideMediaRoot(options.mediaRoot, dirname(receiptPath));
-  await writeFile(receiptPath, JSON.stringify({ id: asset.id, sourcePath: resolve(input.sourcePath) }), { flag: 'wx' });
+  await writeFile(
+    receiptPath,
+    JSON.stringify({ id: asset.id, sourcePath: resolve(input.sourcePath) }),
+    staleReceipt ? {} : { flag: 'wx' },
+  );
   return asset;
 }
 

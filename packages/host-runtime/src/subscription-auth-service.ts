@@ -86,6 +86,7 @@ export class SubscriptionAuthService {
   private cancelRuns: ((providerId: string) => Promise<void>) | undefined;
   private relocatePersist: ((fromProviderId: string, toProviderId: string) => Promise<void>) | undefined;
   private active: ActiveLogin | undefined;
+  private loginStarting = false;
   private readonly credentialWatcher: SubscriptionAuthWatcher;
   private lastFingerprint = '';
   private lastOauthProviderIds = new Set<string>();
@@ -135,6 +136,9 @@ export class SubscriptionAuthService {
         signal: this.lifetime.signal,
         authPath: paths.authPath,
         modelsPath: paths.modelsPath,
+        ...(options.allowPublicModelNetwork !== undefined
+          ? { allowPublicModelNetwork: options.allowPublicModelNetwork }
+          : {}),
         extensionProviders: (await this.readExtensionProviders()).map((provider) => ({
           providerId: provider.providerId,
           entryPath: provider.entryPath,
@@ -259,68 +263,76 @@ export class SubscriptionAuthService {
   }
 
   async login(input: AuthLoginInput): Promise<{ loginId: string } | { error: string; code: string }> {
-    // Built-in ids never need the extension store; extension ids use a fresh claim list.
-    if (!isSubscriptionOauthProviderId(input.providerId)) await this.readExtensionProviders();
-    if (!this.isKnownProvider(input.providerId)) {
-      return {
-        error:
-          `Unsupported subscription provider: ${input.providerId}. ` +
-          'Extension providers need their extension installed and enabled first.',
-        code: 'unsupported-subscription-provider',
-      };
-    }
-    if (this.active) {
+    if (this.active || this.loginStarting) {
       return { error: 'A subscription login is already in progress.', code: 'auth-busy' };
     }
-    if (input.providerId === 'openai-codex' && input.preferLoopback === true) {
-      try {
-        await assertCodexCallbackPortFree();
-      } catch {
+    this.loginStarting = true;
+    try {
+      // Built-in ids never need the extension store; extension ids use a fresh claim list.
+      if (!isSubscriptionOauthProviderId(input.providerId)) await this.readExtensionProviders();
+      if (!this.isKnownProvider(input.providerId)) {
         return {
-          error: '请先结束 CPA/其他工具的 Codex 登录',
-          code: 'oauth-callback-port-busy',
+          error:
+            `Unsupported subscription provider: ${input.providerId}. ` +
+            'Extension providers need their extension installed and enabled first.',
+          code: 'unsupported-subscription-provider',
         };
       }
-    }
-    const config = await this.loadConfig();
-    const collidingChannelId = findCollidingChannelId(config, input.providerId);
-    let newChannelId: string | undefined;
-    if (collidingChannelId !== undefined) {
-      if (input.relocateChannelId !== collidingChannelId) {
-        return {
-          error: `Channel id "${input.providerId}" collides with a subscription account.`,
-          code: 'collision',
-        };
+      if (this.active) {
+        return { error: 'A subscription login is already in progress.', code: 'auth-busy' };
       }
-      newChannelId = await this.relocateChannel(config, collidingChannelId);
+      if (input.providerId === 'openai-codex' && input.preferLoopback === true) {
+        try {
+          await assertCodexCallbackPortFree();
+        } catch {
+          return {
+            error: '请先结束 CPA/其他工具的 Codex 登录',
+            code: 'oauth-callback-port-busy',
+          };
+        }
+      }
+      const config = await this.loadConfig();
+      const collidingChannelId = findCollidingChannelId(config, input.providerId);
+      let newChannelId: string | undefined;
+      if (collidingChannelId !== undefined) {
+        if (input.relocateChannelId !== collidingChannelId) {
+          return {
+            error: `Channel id "${input.providerId}" collides with a subscription account.`,
+            code: 'collision',
+          };
+        }
+        newChannelId = await this.relocateChannel(config, collidingChannelId);
+      }
+
+      const loginId = randomUUID();
+      const abort = new AbortController();
+      this.active = {
+        loginId,
+        providerId: input.providerId,
+        ownerDeviceId: input.ownerDeviceId,
+        startedAt: new Date(this.now()).toISOString(),
+        preferLoopback: input.preferLoopback === true,
+        openAuthUrlOnHost: input.openAuthUrlOnHost !== false,
+        abort,
+        ...(newChannelId !== undefined ? { newChannelId } : {}),
+      };
+      const idle = setTimeout(() => {
+        void this.cancel(loginId, 'owner');
+      }, AUTH_LOGIN_IDLE_MS);
+      idle.unref?.();
+
+      void this.runLogin(input.providerId, abort.signal).finally(() => {
+        clearTimeout(idle);
+      });
+      this.ownership.setConnected(true);
+      this.emitUpdated();
+      console.log(
+        `[piwin-host] auth/login start provider=${input.providerId} loginId=${loginId} preferLoopback=${String(this.active.preferLoopback)}`,
+      );
+      return { loginId };
+    } finally {
+      this.loginStarting = false;
     }
-
-    const loginId = randomUUID();
-    const abort = new AbortController();
-    this.active = {
-      loginId,
-      providerId: input.providerId,
-      ownerDeviceId: input.ownerDeviceId,
-      startedAt: new Date(this.now()).toISOString(),
-      preferLoopback: input.preferLoopback === true,
-      openAuthUrlOnHost: input.openAuthUrlOnHost !== false,
-      abort,
-      ...(newChannelId !== undefined ? { newChannelId } : {}),
-    };
-    const idle = setTimeout(() => {
-      void this.cancel(loginId, 'owner');
-    }, AUTH_LOGIN_IDLE_MS);
-    idle.unref?.();
-
-    void this.runLogin(input.providerId, abort.signal).finally(() => {
-      clearTimeout(idle);
-    });
-    this.ownership.setConnected(true);
-    this.emitUpdated();
-    console.log(
-      `[piwin-host] auth/login start provider=${input.providerId} loginId=${loginId} preferLoopback=${String(this.active.preferLoopback)}`,
-    );
-    return { loginId };
   }
 
   async respond(
@@ -553,7 +565,9 @@ export class SubscriptionAuthService {
         failureCode = classifySubscriptionLoginFailure(error);
       }
     } finally {
-      this.active = undefined;
+      if (this.active?.loginId === loginId) {
+        this.active = undefined;
+      }
       this.push?.({
         type: 'auth/login-finished',
         result: {

@@ -90,6 +90,18 @@ export default defineConfig({
         screenCapture: resolve(desktopRoot, 'screen-capture.html'),
         screenshotPin: resolve(desktopRoot, 'screenshot-pin.html'),
         trayQuota: resolve(desktopRoot, 'tray-quota.html'),
+        ...(process.env.PIWIN_RECLAIM_LAB === '1'
+          ? {
+              reclaimLabShell: resolve(desktopRoot, 'reclaim-lab-shell.html'),
+              reclaimLabContent: resolve(desktopRoot, 'reclaim-lab-content.html'),
+            }
+          : {}),
+        ...(process.env.PIWIN_STAGE2_LAB === '1'
+          ? {
+              stage2Shell: resolve(desktopRoot, 'stage2-shell.html'),
+              contentTranscript: resolve(desktopRoot, 'content-transcript.html'),
+            }
+          : {}),
       },
     },
   },

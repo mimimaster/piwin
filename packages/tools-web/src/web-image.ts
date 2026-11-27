@@ -124,6 +124,9 @@ export async function fetchWebImage(options: FetchWebImageOptions): Promise<Fetc
     const document = await fetchDocument(options, config, maxBytes, signal);
     const directMimeType = normalizeWebImageMimeType(document.contentType);
     if (directMimeType) {
+      if (document.bodyTruncated) {
+        throw new Error(`image exceeds ${maxBytes} byte limit: ${document.finalUrl}`);
+      }
       return {
         imageUrl: document.finalUrl,
         mimeType: directMimeType,
@@ -147,6 +150,9 @@ export async function fetchWebImage(options: FetchWebImageOptions): Promise<Fetc
     const pageMimeType = normalizeWebImageMimeType(imageDocument.contentType);
     if (!pageMimeType) {
       throw new Error(`not a supported image: ${imageDocument.contentType} (${imageTarget})`);
+    }
+    if (imageDocument.bodyTruncated) {
+      throw new Error(`image exceeds ${maxBytes} byte limit: ${imageDocument.finalUrl}`);
     }
     const pageTitle = pageTitleForImage(document.rawText);
     return {

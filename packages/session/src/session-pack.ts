@@ -583,6 +583,10 @@ function inspectTranscriptDatabase(dbPath: string, sessionId: string): number {
       if (error instanceof Error && error.message.includes('integrity_check failed')) {
         throw error;
       }
+      throw new Error(
+        `SQLite integrity_check failed for ${dbPath}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
     }
     const meta = db
       .prepare('SELECT session_id FROM transcript_meta WHERE session_id = ?')

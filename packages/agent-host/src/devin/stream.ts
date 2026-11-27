@@ -75,7 +75,10 @@ export function streamDevin(
         stream,
         { unsigned: false },
       );
-      if (outcome.kind === 'retry-unsigned' && !options?.signal?.aborted) {
+      if (outcome.kind === 'retry-unsigned') {
+        if (options?.signal?.aborted) {
+          throw new Error('Devin chat aborted');
+        }
         output = createInitialAssistantMessage(model);
         outcome = await runDevinAttempt(
           model,

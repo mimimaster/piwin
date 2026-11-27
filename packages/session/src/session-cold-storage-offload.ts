@@ -2,7 +2,10 @@ import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { SessionIndexRecord } from '@piwin/contracts';
 import { SessionPackStaleError } from '@piwin/contracts';
-import { getSessionRecord, upsertSessionRecord } from './session-index-store.js';
+import {
+  updateSessionRecord,
+  upsertSessionRecord,
+} from './session-index-store.js';
 import {
   createColdStorageJournal,
   getColdStorageQuarantineDir,
@@ -109,21 +112,39 @@ export async function offloadSessionPayload(
     journal = await updateColdStorageJournalPhase(input.rootDir, journal, 'payload-moved');
     await input.hooks?.afterPayloadMoved?.();
 
-    const latest = (await getSessionRecord(input.indexPath, input.record.id)) ?? input.record;
-    latest.storage = {
-      state: 'offloaded',
-      packId: packed.packId,
-      packPath: packed.packPath,
-      packArchiveSha256: packed.archiveSha256,
-      transcriptSha256: packed.transcriptSha256,
-      offloadedAt: (input.now ?? new Date()).toISOString(),
-      offloadedBytes: packed.payloadBytes,
-      ...(packed.mediaTreeSha256 ? { mediaTreeSha256: packed.mediaTreeSha256 } : {}),
-      ...(latest.lastPreview || latest.name
-        ? { coldPreview: latest.lastPreview ?? latest.name }
-        : {}),
-    };
-    await upsertSessionRecord(input.indexPath, latest);
+    const offloadedAt = (input.now ?? new Date()).toISOString();
+    const updated = await updateSessionRecord(input.indexPath, input.record.id, (latest) => {
+      latest.storage = {
+        state: 'offloaded',
+        packId: packed.packId,
+        packPath: packed.packPath,
+        packArchiveSha256: packed.archiveSha256,
+        transcriptSha256: packed.transcriptSha256,
+        offloadedAt,
+        offloadedBytes: packed.payloadBytes,
+        ...(packed.mediaTreeSha256 ? { mediaTreeSha256: packed.mediaTreeSha256 } : {}),
+        ...(latest.lastPreview || latest.name
+          ? { coldPreview: latest.lastPreview ?? latest.name }
+          : {}),
+      };
+    });
+    if (!updated) {
+      const fallback = { ...input.record };
+      fallback.storage = {
+        state: 'offloaded',
+        packId: packed.packId,
+        packPath: packed.packPath,
+        packArchiveSha256: packed.archiveSha256,
+        transcriptSha256: packed.transcriptSha256,
+        offloadedAt,
+        offloadedBytes: packed.payloadBytes,
+        ...(packed.mediaTreeSha256 ? { mediaTreeSha256: packed.mediaTreeSha256 } : {}),
+        ...(fallback.lastPreview || fallback.name
+          ? { coldPreview: fallback.lastPreview ?? fallback.name }
+          : {}),
+      };
+      await upsertSessionRecord(input.indexPath, fallback);
+    }
     journal = await updateColdStorageJournalPhase(input.rootDir, journal, 'indexed');
     await input.hooks?.afterIndexed?.();
 

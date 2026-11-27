@@ -847,6 +847,15 @@ Optional renderer surfaces follow the same ownership rule:
 These are renderer safety invariants, not transcript truncation. History and
 recovery continue to use the Host-owned canonical state.
 
+For physical WebContent reclamation on macOS (`content_surface`), the native
+Desktop shell owns child-WebView lifecycle authorization, OS-confirmed process
+retirement (`-[WKWebView _close]` + `_clearWebProcessCache`), and kernel
+`kqueue(EVFILT_PROC | NOTE_EXIT)` crash detection; the workbench runs a
+feature-flagged observation policy (`content-unit-policy.ts`, default
+`'observe'`) that reports eligibility and protection skip reasons in Memory
+diagnostics while keeping checkpoints readable across rollback (ADR 0038
+2026-11-26 addendum).
+
 ### 7.2 Conversation multi-pane ownership
 
 Desktop general Conversation may replace the single stage with a recursive,

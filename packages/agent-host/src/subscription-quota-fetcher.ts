@@ -196,6 +196,13 @@ export async function fetchSubscriptionQuota(
           return fetchKimiQuota(material, fetchImpl, nowMs);
         case 'devin':
           return fetchDevinQuota(material, fetchImpl, nowMs);
+        case 'google-ai-plan':
+          return quotaErrorResult(
+            providerId,
+            'Google AI Ultra 暂不提供额度查询接口',
+            material.email,
+            nowMs,
+          );
         default:
           return quotaErrorResult(providerId, `不支持的套餐平台：${providerId}`, material.email, nowMs);
       }

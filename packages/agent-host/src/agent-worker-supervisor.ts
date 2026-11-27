@@ -309,8 +309,12 @@ export class AgentWorkerSupervisor {
       // The worker is already registered before startup so an exit during
       // hello negotiation cannot escape the supervisor's lifecycle maps.
       managed.disposed = true;
-      this.workers.delete(workerId);
-      this.bySessionGeneration.delete(key);
+      if (this.workers.get(workerId) === managed) {
+        this.workers.delete(workerId);
+        if (this.bySessionGeneration.get(key) === workerId) {
+          this.bySessionGeneration.delete(key);
+        }
+      }
       try {
         client.forceKill();
         await client.close();

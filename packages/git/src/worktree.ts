@@ -292,15 +292,15 @@ export async function diffWorktreeAgainstMain(
         ).stdout;
 
   const files: Array<{ path: string; status: string }> = [];
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    // name-status: "M\tpath" or porcelain " M path"
-    if (trimmed.includes('\t')) {
-      const [status, path] = trimmed.split('\t');
+  for (const rawLine of raw.split('\n')) {
+    const line = rawLine.replace(/\r$/, '');
+    if (!line.trim()) continue;
+    // name-status: "M\tpath" or porcelain " M path" (preserve leading space in col 0!)
+    if (line.includes('\t')) {
+      const [status, path] = line.split('\t');
       if (status && path) files.push({ status: status.trim(), path: path.trim() });
-    } else if (trimmed.length > 3) {
-      files.push({ status: trimmed.slice(0, 2).trim() || 'M', path: trimmed.slice(3).trim() });
+    } else if (line.length > 3) {
+      files.push({ status: line.slice(0, 2).trim() || 'M', path: line.slice(3).trim() });
     }
   }
   return { files, raw };

@@ -608,12 +608,18 @@ export class HostClient {
         return;
       }
       const pending = this.pendingRequests.get(message.requestId);
-      if (pending === undefined) {
+      if (pending !== undefined) {
+        clearTimeout(pending.timer);
+        this.pendingRequests.delete(message.requestId);
+        pending.reject(new HostRequestError(message.code, message.message));
         return;
       }
-      clearTimeout(pending.timer);
-      this.pendingRequests.delete(message.requestId);
-      pending.reject(new HostRequestError(message.code, message.message));
+      const pendingSub = this.pendingSubscriptionUpdates.get(message.requestId);
+      if (pendingSub !== undefined) {
+        clearTimeout(pendingSub.timer);
+        this.pendingSubscriptionUpdates.delete(message.requestId);
+        pendingSub.reject(new HostRequestError(message.code, message.message));
+      }
       return;
     }
 
@@ -851,10 +857,20 @@ export class HostClient {
     }
 
     try {
+      let itemsChanged = false;
+      const normalizedItems = frame.items.map((item) => {
+        const push = normalizeHostPushFailures(item.push);
+        if (push === item.push) {
+          return item;
+        }
+        itemsChanged = true;
+        return { ...item, push };
+      });
+      const normalizedBatchFrame = itemsChanged ? { ...frame, items: normalizedItems } : frame;
       for (const listener of this.batchListeners) {
-        listener(frame);
+        listener(normalizedBatchFrame);
       }
-      for (const item of frame.items) {
+      for (const item of normalizedItems) {
         const singularFrame: HostPushFrame = {
           type: 'push',
           seq: item.seq,
@@ -906,10 +922,14 @@ export class HostClient {
       // Drop the previous hello so shells do not treat dial-in-progress as
       // admitted on a stale credential from the last socket.
       this.hostHello = undefined;
+      this.clearReplayInFlight();
+      this.pendingPushes.clear();
       this.publishState({ kind: 'connecting' });
     } else if (state.kind === 'closed') {
       if (!this.disposed) {
         this.hostHello = undefined;
+        this.clearReplayInFlight();
+        this.pendingPushes.clear();
         this.rejectPendingRequests(state.reason ?? 'Host connection closed');
         const nextState =
           state.reason === undefined
@@ -919,6 +939,8 @@ export class HostClient {
       }
     } else if (state.kind === 'error') {
       this.hostHello = undefined;
+      this.clearReplayInFlight();
+      this.pendingPushes.clear();
       this.rejectPendingRequests(state.reason);
       this.publishState({ kind: 'error', reason: state.reason });
     }

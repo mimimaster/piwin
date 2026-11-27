@@ -6,18 +6,22 @@ import {
 import { calcHitRate, estimateSavings } from "./helpers.ts";
 import type { HistoryPoint, PersistedStats } from "./types.ts";
 
+type OverlayTheme = {
+  fg: (role: string, text: string) => string;
+};
+
 export class CacheStatsOverlay implements Focusable {
   readonly width = 58;
   focused = false;
   private stats: PersistedStats;
   private aggregate?: PersistedStats & { sessionCount: number };
   private prefixBreaks = 0;
-  private theme: any;
+  private theme: OverlayTheme;
   private done: () => void;
   private modelId?: string;
 
   constructor(
-    theme: any,
+    theme: OverlayTheme,
     stats: PersistedStats,
     done: () => void,
     aggregate?: PersistedStats & { sessionCount: number },
@@ -134,10 +138,10 @@ export class CacheGraphOverlay implements Focusable {
   readonly width = 60;
   focused = false;
   private history: HistoryPoint[];
-  private theme: any;
+  private theme: OverlayTheme;
   private done: () => void;
 
-  constructor(theme: any, history: HistoryPoint[], done: () => void) {
+  constructor(theme: OverlayTheme, history: HistoryPoint[], done: () => void) {
     this.theme = theme;
     this.history = history;
     this.done = done;

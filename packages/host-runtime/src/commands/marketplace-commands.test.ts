@@ -70,6 +70,10 @@ function makeFixture(piwinRoot: string): Fixture {
     sessionPermissionOverrides: new Map(),
     setSessionPermissionOverride: () => undefined,
     clearSessionPermissionOverride: () => undefined,
+    subscriptionAuth: {
+      bindPush: () => undefined,
+      status: async () => ({ accounts: [] }),
+    } as never,
   };
   return { context, pushes, loaded, health, stop };
 }

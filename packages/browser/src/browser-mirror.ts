@@ -56,6 +56,7 @@ function sameScreencastSize(left: BrowserScreencastSize, right: BrowserScreencas
 
 export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
   let screencastHandle: ScreencastHandle | undefined;
+  let livePage: Page | undefined;
   let liveSize: BrowserScreencastSize | undefined;
   let liveDpr: number | undefined;
 
@@ -66,6 +67,7 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
   async function clearScreencastHandle(): Promise<void> {
     const handle = screencastHandle;
     screencastHandle = undefined;
+    livePage = undefined;
     liveSize = undefined;
     liveDpr = undefined;
     if (handle !== undefined) await handle.stop();
@@ -141,6 +143,7 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
     if (!size) return;
     if (
       screencastHandle !== undefined &&
+      livePage === activePage &&
       liveSize &&
       sameScreencastSize(liveSize, size) &&
       liveDpr === deviceScaleFactor
@@ -173,10 +176,12 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
           });
         },
       });
+      livePage = activePage;
       liveSize = size;
       liveDpr = deviceScaleFactor;
     } catch (error) {
       screencastHandle = undefined;
+      livePage = undefined;
       liveSize = undefined;
       liveDpr = undefined;
       console.warn(

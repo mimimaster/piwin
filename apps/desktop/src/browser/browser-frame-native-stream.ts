@@ -104,12 +104,21 @@ export async function openBrowserFrameNativeStream(input: {
     drainReady();
   };
 
-  const abort = (): void => {
+  let cleanedUp = false;
+  const cleanup = (): Promise<void> => {
+    if (cleanedUp) return Promise.resolve();
+    cleanedUp = true;
     closed = true;
     pendingReady = undefined;
+    input.signal.removeEventListener('abort', abort);
     fetchController?.abort();
     unlisten?.();
-    void closeNativeStream().catch((error: unknown) => {
+    unlisten = undefined;
+    return closeNativeStream();
+  };
+
+  const abort = (): void => {
+    void cleanup().catch((error: unknown) => {
       console.warn('[browser] failed to close native frame stream', error);
     });
   };
@@ -126,15 +135,10 @@ export async function openBrowserFrameNativeStream(input: {
       throw new Error(`unsupported native browser frame stream version: ${String(stream.version)}`);
     }
     if (input.signal.aborted) {
-      closed = true;
-      unlisten();
-      await closeNativeStream();
       throw new DOMException('Aborted', 'AbortError');
     }
   } catch (error) {
-    unlisten();
-    input.signal.removeEventListener('abort', abort);
-    await closeNativeStream().catch((closeError: unknown) => {
+    await cleanup().catch((closeError: unknown) => {
       console.warn('[browser] failed to release rejected native frame stream', closeError);
     });
     throw error;
@@ -142,13 +146,7 @@ export async function openBrowserFrameNativeStream(input: {
 
   return {
     async close() {
-      if (closed) return;
-      closed = true;
-      pendingReady = undefined;
-      input.signal.removeEventListener('abort', abort);
-      fetchController?.abort();
-      unlisten?.();
-      await closeNativeStream();
+      await cleanup();
     },
   };
 }

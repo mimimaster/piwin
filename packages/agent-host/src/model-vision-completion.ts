@@ -8,6 +8,7 @@ import {
 } from './subscription-extension-registration.js';
 import type { SubscriptionExtensionEntry } from './subscription-auth.js';
 import { registerClaudeCodeOauthProvider } from './anthropic-oauth/register-claude-code-provider.js';
+import { registerGoogleAiPlanOauthProvider } from './google-ai-plan/register-google-ai-plan-provider.js';
 import { resolvePiRuntimeAgentDir } from './pi-runtime-agent-dir.js';
 import type { PiModelRuntime } from './pi-model-runtime.js';
 
@@ -59,6 +60,11 @@ export async function completeModelVision(
   if (input.model.providerId === 'devin') {
     throw new Error(
       'Vision delegation is not available for Devin yet: its transport does not support images.',
+    );
+  }
+  if (input.model.providerId === 'google-ai-plan') {
+    registerGoogleAiPlanOauthProvider(
+      runtime as unknown as { registerProvider(id: string, config: object): void },
     );
   }
   if (options.extensionProviders?.length) {

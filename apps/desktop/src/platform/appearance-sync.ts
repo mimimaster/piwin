@@ -7,7 +7,7 @@ import { loadWallpaperImage } from './wallpaper-storage.js';
 
 export type AppearanceSyncHostClient = {
   request: (command: HostCommand) => Promise<HostResponse>;
-  supportsCommand?: (type: any) => boolean;
+  supportsCommand?: (type: HostCommand['type']) => boolean;
 };
 
 export async function buildDesktopAppearanceSync(

@@ -98,6 +98,8 @@ export {
 } from './subscription-auth.js';
 export { registerDevinOauthProvider } from './devin/register-devin-provider.js';
 export type { DevinModelRuntime } from './devin/register-devin-provider.js';
+export { registerGoogleAiPlanOauthProvider } from './google-ai-plan/register-google-ai-plan-provider.js';
+export type { GoogleAiPlanModelRuntime } from './google-ai-plan/register-google-ai-plan-provider.js';
 export {
   copyOauthCredential,
   deleteOauthCredential,

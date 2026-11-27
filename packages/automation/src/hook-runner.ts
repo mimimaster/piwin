@@ -26,8 +26,7 @@ export async function runMatchingHooks(
     if (!hook.enabled || hook.event !== context.event) continue;
     if (
       hook.toolNamePrefix &&
-      context.toolName &&
-      !context.toolName.startsWith(hook.toolNamePrefix)
+      (!context.toolName || !context.toolName.startsWith(hook.toolNamePrefix))
     ) {
       continue;
     }
@@ -108,7 +107,7 @@ function runShellHook(hook: HookDefinition, context: HookRunContext): Promise<vo
         PIWIN_PROJECT_PATH: context.projectPath ?? '',
         PIWIN_EVENT_JSON: payload,
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: 'ignore',
     });
     const timer = setTimeout(() => {
       child.kill('SIGKILL');

@@ -94,6 +94,10 @@ export function spawnHandcraftedMcpStdio(
     failAll(error instanceof Error ? error : new Error(String(error)));
   });
 
+  child.stdin.on('error', (error) => {
+    failAll(error instanceof Error ? error : new Error(String(error)));
+  });
+
   child.on('close', () => {
     closed = true;
     failAll(new Error(`MCP server ${serverId} exited`));

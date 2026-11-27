@@ -37,12 +37,42 @@ mod webview_tuning;
 
 pub use webview_tuning::configure_all_webviews_memory_policy;
 
+#[allow(dead_code)]
+pub(crate) fn tune_webview_memory_policy(webview: &tauri::Webview) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = webview.with_webview(|platform_webview| unsafe {
+            use objc2::runtime::AnyObject;
+            let pointer = platform_webview.inner().cast::<AnyObject>();
+            if let Some(wv) = pointer.as_ref() {
+                webview_tuning::tune_wkwebview_memory_preferences(wv);
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = webview;
+    }
+}
+
+#[cfg(all(feature = "reclaim-lab", target_os = "macos"))]
+pub(crate) unsafe fn purge_webview_transient_state_raw(webview: &objc2::runtime::AnyObject) {
+    webview_tuning::purge_wkwebview_transient_state(webview);
+}
+
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+pub(crate) unsafe fn clear_webview_process_cache_raw(webview: &objc2::runtime::AnyObject) -> bool {
+    webview_tuning::clear_wkwebview_process_cache(webview)
+}
+
 use hang_diagnostics::{capture_hang_evidence, HangDetector, HangReport, HangSignalInput};
 use monitor::{diagnostics_dir, write_mapping_file, MemoryObservabilityState};
 use sampling::{
-    level_from_available_ratio, process_rusage, refresh_webview_pids, sample_available_ratio,
+    level_from_available_ratio, refresh_webview_pids, sample_available_ratio,
     sample_os_pressure, total_physical_bytes,
 };
+pub(crate) use sampling::process_rusage;
 use types::{
     AvailableBytesKind, MemoryMappingFile, MemoryPressureLevel, MemoryPressurePayload,
     MemoryPurgeResult, MemoryPurgeStatus, ProcessSample, ProcessWindowRole, RetiredProcess,
@@ -646,10 +676,10 @@ pub async fn purge_webview_memory(
     Ok(())
 }
 
-/// Recycle the calling window's OS WebContent process (macOS `_killWebContentProcess`
-/// followed by reload) after returning from the command so the frontend invoke promise
-/// resolves cleanly before teardown. Clears any pending sample ack gate first so the
-/// monitor continues emitting to the freshly spawned renderer process.
+/// Recycle the calling window's WebView cleanly (purge transient WebKit cache and
+/// reload) after returning from the command so the frontend invoke promise resolves
+/// cleanly before teardown. Clears any pending sample ack gate first so the monitor
+/// continues emitting after reload.
 #[tauri::command]
 pub fn recycle_webview_process(
     window: tauri::WebviewWindow,

@@ -125,7 +125,6 @@ test('a page that re-renders or shrinks does not fabricate deltas', async () => 
 
 test('a page failure surfaces as an error event and rejects', async () => {
   const { sink, events } = recorder();
-  // eslint-disable-next-line require-yield
   async function* failing(): AsyncIterable<string> {
     throw new Error('the prompt box is disabled');
   }

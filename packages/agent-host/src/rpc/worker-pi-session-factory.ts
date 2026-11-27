@@ -63,6 +63,7 @@ import { mergeSkillAwareReadTool } from '../skill-aware-read-tool.js';
 import { mergeCwdAnchoredGrepTool } from '../cwd-anchored-grep-tool.js';
 import { registerClaudeCodeOauthProvider } from '../anthropic-oauth/register-claude-code-provider.js';
 import { registerDevinOauthProvider } from '../devin/register-devin-provider.js';
+import { registerGoogleAiPlanOauthProvider } from '../google-ai-plan/register-google-ai-plan-provider.js';
 import {
   readPiAutoCompactionEnabled,
   setPiAutoCompactionEnabled,
@@ -512,6 +513,12 @@ export function createWorkerPiSessionFactory(
         }
         if (provider.auth.kind === 'oauth' && provider.providerId === 'devin') {
           registerDevinOauthProvider(
+            modelRuntime as { registerProvider(id: string, config: object): void },
+            provider,
+          );
+        }
+        if (provider.auth.kind === 'oauth' && provider.providerId === 'google-ai-plan') {
+          registerGoogleAiPlanOauthProvider(
             modelRuntime as { registerProvider(id: string, config: object): void },
             provider,
           );

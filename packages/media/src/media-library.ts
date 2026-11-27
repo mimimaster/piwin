@@ -452,7 +452,7 @@ function parseMeta(raw: string): MediaLibraryMeta | null {
 
 function sanitizeSegment(value: string): string {
   const cleaned = value.replace(/[^a-zA-Z0-9._-]/g, '_');
-  if (!cleaned) {
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
     throw new Error('invalid media path segment');
   }
   return cleaned;

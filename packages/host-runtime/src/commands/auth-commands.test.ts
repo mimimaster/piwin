@@ -94,6 +94,7 @@ describe('auth commands', () => {
       'xai',
       'github-copilot',
       'devin',
+      'google-ai-plan',
       'anthropic-claude-code',
     ]);
 
@@ -130,19 +131,22 @@ describe('auth commands', () => {
       ctx,
     );
     expect(login?.success).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const deadline = Date.now() + 5_000; config.providers.length === 0 && Date.now() < deadline; ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     expect(credentials).toEqual([{ providerId: 'openai-codex', type: 'oauth' }]);
     expect(config.providers[0]).toMatchObject({
       id: 'openai-codex',
       source: 'subscription',
+      models: [],
     });
-    expect(config.providers[0]?.models[0]).toMatchObject({
+    expect((await service.mergeConfiguredModels({ models: [] })).models).toEqual([]);
+    config.providers[0]?.models.push({
       id: 'gpt-5.4-codex',
       label: 'GPT-5.4 Codex',
+      category: 'package',
+      capabilities: ['chat'],
     });
-    expect(config.providers[0]?.models.some((model) => model.id === 'gpt-image-2')).toBe(true);
-    // Login finishes in the background; the account the merge reads can land
-    // a few ticks after the config. Wait for the real result, not a fixed tick.
     let merged = await service.mergeConfiguredModels({ models: [] });
     for (const deadline = Date.now() + 5_000; merged.models.length === 0 && Date.now() < deadline; ) {
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -192,7 +196,19 @@ describe('auth commands', () => {
     const service = new SubscriptionAuthService(
       { port },
       {
-        loadConfig: async () => createDefaultPiwinConfig(),
+        loadConfig: async () => ({
+          ...createDefaultPiwinConfig(),
+          providers: [
+            {
+              id: 'xai',
+              name: 'xAI',
+              protocol: 'openai-compatible',
+              baseUrl: 'oauth://xai',
+              source: 'subscription',
+              models: [{ id: 'grok-4.6', label: 'Grok 4.6', category: 'package', capabilities: ['chat'] }],
+            },
+          ],
+        }),
         saveConfig: async () => undefined,
       },
     );

@@ -53,22 +53,26 @@ export function isCronDue(job: CronJob, now: Date, lastRunAt?: string): boolean 
     const match = /^every:(\d+)([smh])$/.exec(schedule);
     if (!match) return false;
     const amount = Number(match[1]);
+    if (!Number.isFinite(amount) || amount <= 0) return false;
     const unit = match[2];
     const ms =
       unit === 's' ? amount * 1000 : unit === 'm' ? amount * 60_000 : amount * 3_600_000;
-    if (!lastRunAt && !job.lastRunAt) return true;
-    const last = Date.parse(lastRunAt ?? job.lastRunAt ?? '');
+    const effectiveLast = lastRunAt ?? job.lastRunAt;
+    if (!effectiveLast) return true;
+    const last = Date.parse(effectiveLast);
     if (!Number.isFinite(last)) return true;
     return now.getTime() - last >= ms;
   }
   if (schedule === '@hourly') {
-    if (!job.lastRunAt) return true;
-    const last = Date.parse(job.lastRunAt);
+    const effectiveLast = lastRunAt ?? job.lastRunAt;
+    if (!effectiveLast) return true;
+    const last = Date.parse(effectiveLast);
     return Number.isFinite(last) ? now.getTime() - last >= 3_600_000 : true;
   }
   if (schedule === '@daily') {
-    if (!job.lastRunAt) return true;
-    const last = Date.parse(job.lastRunAt);
+    const effectiveLast = lastRunAt ?? job.lastRunAt;
+    if (!effectiveLast) return true;
+    const last = Date.parse(effectiveLast);
     return Number.isFinite(last) ? now.getTime() - last >= 86_400_000 : true;
   }
   // Unknown cron expressions: never auto-fire (use cron/run).

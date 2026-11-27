@@ -94,6 +94,7 @@ pub(crate) fn run_terminal_teardown_blocking(app: &AppHandle) {
     }
     let shutdown_state = app.state::<ShutdownState>();
     shutdown_state.cleanup_started.store(true, Ordering::Release);
+    crate::content_surface::close_all_content_units_on_shutdown(app);
     let pty_state = app.state::<PtyHostState>();
     if let Err(error) = pty_host::pty_close_all_blocking(Arc::clone(&pty_state.sessions)) {
         eprintln!("[piwin desktop] pty teardown on exit failed: {error}");
@@ -179,6 +180,7 @@ async fn run_observed_teardown(app: &AppHandle) {
     };
 
     // 4. Execute teardown.
+    crate::content_surface::close_all_content_units_on_shutdown(app);
     let _ = pty_host::pty_close_all(pty_state).await;
 
     let stop_result = host_bridge::host_stop(host_state).await;

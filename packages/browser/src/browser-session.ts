@@ -488,7 +488,12 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     newTab: (url, options) =>
       withAbort(async () => {
         assertActor(options?.actor ?? 'agent', 'agent-write', options?.runId);
-        return runtime.newTab(url);
+        const tab = await runtime.newTab(url);
+        const activePage = runtime.peekPage();
+        if (runtime.hasActiveMirrorLease() && activePage !== undefined) {
+          await mirror.startMirrorFrames(activePage);
+        }
+        return tab;
       }, options?.signal),
     selectTab: (pageId, options) =>
       withAbort(async () => {

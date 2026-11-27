@@ -84,6 +84,7 @@ export function acceptHostPeer(
       host.sender.sendError(target, code, message, requestId),
     onError: host.onError,
     onClose: (closed, code, reason) => {
+      closed.closed = true;
       clearTimeout(closed.handshakeTimer);
       host.clientToolBroker?.detach(closed.connectionId);
       closed.egressDetach();

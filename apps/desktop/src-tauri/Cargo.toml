@@ -92,3 +92,5 @@ lto = true
 [features]
 default = []
 shell-only = []
+reclaim-lab = ["tauri/unstable"]
+content-surface-child = ["tauri/unstable"]

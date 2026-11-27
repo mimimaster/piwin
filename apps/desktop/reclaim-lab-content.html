@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>piwin Reclaim Lab — Content</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: #0e1014;
+        color: #e6ebf2;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+        font-size: 13px;
+      }
+      #content-scroll {
+        height: 100%;
+        overflow-y: auto;
+        padding: 14px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .turn-card {
+        background: rgba(28, 33, 43, 0.78);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(120, 140, 170, 0.2);
+        border-radius: 10px;
+        padding: 12px 14px;
+        transform: translateZ(0);
+      }
+      .turn-header {
+        font-size: 11px;
+        color: #8fa1bc;
+        margin-bottom: 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      .turn-code {
+        background: #141922;
+        border: 1px solid #283142;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 180px;
+        overflow: hidden;
+      }
+      .heavy-surface-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 8px;
+      }
+      .heavy-canvas {
+        width: 100%;
+        height: 140px;
+        border-radius: 6px;
+        border: 1px solid #2b3446;
+        will-change: transform;
+        transform: translateZ(0);
+      }
+      .heavy-img {
+        width: 100%;
+        height: 140px;
+        object-fit: cover;
+        border-radius: 6px;
+        border: 1px solid #2b3446;
+      }
+      .artifact-frame {
+        width: 100%;
+        height: 220px;
+        border: 1px solid #354157;
+        border-radius: 8px;
+        background: #12161f;
+      }
+      .unmounted-placeholder {
+        padding: 40px;
+        text-align: center;
+        color: #93a3bc;
+        border: 1px dashed #374151;
+        border-radius: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="content-scroll">
+      <div class="unmounted-placeholder">Content webview ready, awaiting shell command...</div>
+    </div>
+    <script type="module" src="/src/reclaim-lab/lab-content-main.ts"></script>
+  </body>
+</html>

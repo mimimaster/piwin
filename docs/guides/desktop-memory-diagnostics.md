@@ -142,3 +142,28 @@ vane scale so ticks stay cleanly separated. The Memory panel reports the live
 mounted count (`liveStatusAnimations` in `desktopMetrics.resourceCounts`) alongside
 the current visual degradation policy matrix without fabricating per-element
 WebKit graphics byte counts.
+
+## Content-unit reclamation observation & boundaries (2026-11-26)
+
+Under **Technical details**, the Memory panel also displays the **Content unit
+reclamation** section:
+
+- **Policy mode (`piwin.desktop.content-surface.policy.v1`)**: defaults to
+  `observe` (evaluates hidden duration, critical footprint threshold, cooldown,
+  and all protection gates without closing any WebView). Switching between
+  `active`, `observe`, and `off` only changes the policy flag; committed
+  versioned checkpoints remain intact and readable. Repeated native teardown
+  failures trip the circuit breaker back to `observe`.
+- **Native authority**: reports the current lifecycle state, generation, active
+  child WebContent PID, and footprint from `content_unit_snapshot`. Default
+  builds keep `tauri/unstable` off (`released · gen 0`); candidate builds with
+  `content-surface-child` manage child WebView creation, `-[WKWebView _close]`
+  + `_clearWebProcessCache` retirement, and macOS `kqueue(EVFILT_PROC |
+  NOTE_EXIT)` crash detection.
+- **Hard protection boundaries**: automatic whole-window recycle is paused by
+  default (`enabled: false`), and the legacy visible-but-blurred trigger is
+  removed. Visible content, IME composition/active input, >16,000-character
+  unpersistable drafts, pending attachment chips, active PTYs, active run
+  confirmations, recordings, and restoring views remain protected. Windows
+  WebView2 reclamation is not enabled until separately verified in a packaged
+  Windows build.

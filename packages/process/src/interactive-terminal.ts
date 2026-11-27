@@ -62,7 +62,14 @@ export class InteractiveTerminalManager {
       ? this.spawnTerminal(input) as IPty
       : await this.spawnOs(input);
     // Another open may have completed while the native module loaded.
-    if (this.entries.size >= 8) throw new InteractiveTerminalError('terminal-limit: close an existing terminal');
+    if (this.entries.size >= 8) {
+      try {
+        terminal.kill();
+      } catch {
+        // best-effort cleanup of orphaned PTY
+      }
+      throw new InteractiveTerminalError('terminal-limit: close an existing terminal');
+    }
     const ptyId = randomUUID();
     let finish: () => void = () => undefined;
     const exited = new Promise<void>((resolve) => { finish = resolve; });

@@ -303,6 +303,7 @@ export function handleHostServerMessage(rt: HostBootstrapRuntime, message: HostS
   ) {
     void (async () => {
       const response = await hostClient.request({ type: 'settings/get' });
+      if (rt.isCancelled()) return;
       if (response.success) {
         const snapshot = (response.data as { snapshot?: { config?: PiwinConfig } } | undefined)
           ?.snapshot;
@@ -310,7 +311,15 @@ export function handleHostServerMessage(rt: HostBootstrapRuntime, message: HostS
           rt.setConfig(mergeSettingsViewConfig(snapshot.config));
         }
       }
-      await applyConfiguredChatModels(hostClient, rt.setConfiguredChatModels, args.setSelectedModelKey);
+      await applyConfiguredChatModels(
+        hostClient,
+        (models) => {
+          if (!rt.isCancelled()) rt.setConfiguredChatModels(models);
+        },
+        (modelKey) => {
+          if (!rt.isCancelled()) rt.args.setSelectedModelKey(modelKey);
+        },
+      );
     })();
     return;
   }
@@ -523,6 +532,7 @@ export async function runHostBootstrap(rt: HostBootstrapRuntime): Promise<void> 
         supported: hasContextTelemetryCapability(statusResponse.data),
       });
       void bootstrapExternalAgents(hostClient, dispatch, { refresh: true }).then((agents) => {
+        if (rt.isCancelled()) return;
         syncReadyAgentCatalogs(hostClient, agents, rt.syncedReadyAgents);
       });
     }
@@ -561,6 +571,7 @@ export async function runHostBootstrap(rt: HostBootstrapRuntime): Promise<void> 
     // session hydrate is not gated on a null config.
     if (hostClient.getTransport() !== 'remote') {
       const configResponse = await hostClient.request({ type: 'config/get' });
+      if (rt.isCancelled()) return;
       if (configResponse.success) {
         const data = configResponse.data as { config?: PiwinConfig } | undefined;
         const nextConfig = data?.config;
@@ -570,20 +581,31 @@ export async function runHostBootstrap(rt: HostBootstrapRuntime): Promise<void> 
       }
       await applyConfiguredChatModels(
         hostClient,
-        rt.setConfiguredChatModels,
-        args.setSelectedModelKey,
+        (models) => {
+          if (!rt.isCancelled()) rt.setConfiguredChatModels(models);
+        },
+        (modelKey) => {
+          if (!rt.isCancelled()) rt.args.setSelectedModelKey(modelKey);
+        },
       );
+      if (rt.isCancelled()) return;
     } else {
       await applyConfiguredChatModels(
         hostClient,
-        rt.setConfiguredChatModels,
-        args.setSelectedModelKey,
+        (models) => {
+          if (!rt.isCancelled()) rt.setConfiguredChatModels(models);
+        },
+        (modelKey) => {
+          if (!rt.isCancelled()) rt.args.setSelectedModelKey(modelKey);
+        },
       );
+      if (rt.isCancelled()) return;
       const projected = await readProjectedHostConfig(hostClient);
+      if (rt.isCancelled()) return;
       if (projected !== undefined) {
         rt.setConfig(projected);
         applyBootstrapSelectedModelKey(
-          args.setSelectedModelKey,
+          rt.args.setSelectedModelKey,
           projected.defaultProviderId,
           projected.defaultModelId,
         );
@@ -592,8 +614,10 @@ export async function runHostBootstrap(rt: HostBootstrapRuntime): Promise<void> 
   } catch {
     // Retry on hostReadyEpoch below; do not take down the shell.
   }
+  if (rt.isCancelled()) return;
   if (hostClient.supportsCommand('theme/get-active')) {
     const themeResponse = await hostClient.request({ type: 'theme/get-active' });
+    if (rt.isCancelled()) return;
     // DesktopThemeRoot already applied Appearance prefs at mount. Only push
     // library / installed packages from the host; Inkstone faces and the
     // three-color Appearance overrides must not stomp the user's mode
@@ -602,11 +626,13 @@ export async function runHostBootstrap(rt: HostBootstrapRuntime): Promise<void> 
     // literal id check against the old names would miss and re-apply.
     const bootstrappedTheme = resolveThemeBootstrapResponse(themeResponse);
     if (!isAppearanceFaceId(bootstrappedTheme.id)) {
-      args.onThemeResolved(bootstrappedTheme);
+      rt.args.onThemeResolved(bootstrappedTheme);
     }
   }
+  if (rt.isCancelled()) return;
   if (hostClient.supportsCommand('pet/get-active')) {
     const petResponse = await hostClient.request({ type: 'pet/get-active' });
+    if (rt.isCancelled()) return;
     if (petResponse.success) {
       const petData = petResponse.data as { pet: PetRuntimeSnapshot };
       rt.setActivePet(petData.pet);

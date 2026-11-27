@@ -222,6 +222,11 @@ export async function acceptHostHello(
     });
   }
 
+  if (connection.closed || connection.socket.readyState !== OPEN_READY_STATE) {
+    clearTimeout(connection.handshakeTimer);
+    return;
+  }
+
   if (connection.egressChannel !== undefined) {
     connection.egressDetach();
     connection.egressChannel = undefined;

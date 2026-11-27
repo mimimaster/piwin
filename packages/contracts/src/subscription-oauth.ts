@@ -12,6 +12,7 @@ export const V1_SUBSCRIPTION_PROVIDER_IDS = [
   'xai',
   'github-copilot',
   'devin',
+  'google-ai-plan',
 ] as const;
 
 export type V1SubscriptionProviderId = (typeof V1_SUBSCRIPTION_PROVIDER_IDS)[number];
@@ -240,6 +241,7 @@ export const V1_SUBSCRIPTION_PROVIDER_META: Record<
   xai: { name: 'Grok', oauthOrigin: 'oauth://xai' },
   'github-copilot': { name: 'GitHub Copilot', oauthOrigin: 'oauth://github-copilot' },
   devin: { name: 'Devin', oauthOrigin: 'oauth://devin' },
+  'google-ai-plan': { name: 'Google AI Ultra', oauthOrigin: 'oauth://google-ai-plan' },
 };
 
 export const CLAUDE_CODE_OAUTH_PROVIDER_META = {

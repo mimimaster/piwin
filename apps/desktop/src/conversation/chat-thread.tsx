@@ -408,7 +408,7 @@ function ChatThreadContent(props: ChatThreadProps & {
                 revealOlderTurns(5);
                 return;
               }
-              revealOlderTurns(10);
+              setExtraRevealedTurns((current) => current + 10);
               void props.onLoadOlder?.();
             }}
           >

@@ -55,9 +55,18 @@ export function useTrayQuotaSync({
   accountsRef.current = accounts;
   const quotasRef = useRef<Record<string, SubscriptionAccountQuota>>(quotas);
   quotasRef.current = quotas;
+  const hostClientRef = useRef(hostClient);
+  hostClientRef.current = hostClient;
   const openSettingsSectionRef = useRef(openSettingsSection);
   openSettingsSectionRef.current = openSettingsSection;
   const inFlightRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setAccounts([]);
+    setQuotas({});
+    setLoadingIds(new Set());
+    inFlightRef.current.clear();
+  }, [hostClient]);
 
   const fetchProviderQuota = useCallback(
     async (providerId: string, forceRefresh = false): Promise<void> => {
@@ -67,6 +76,7 @@ export function useTrayQuotaSync({
       if (inFlightRef.current.has(providerId)) {
         return;
       }
+      const activeClient = hostClient;
       inFlightRef.current.add(providerId);
       setLoadingIds((prev) => {
         const next = new Set(prev);
@@ -74,10 +84,13 @@ export function useTrayQuotaSync({
         return next;
       });
       try {
-        const response = await hostClient.request({
+        const response = await activeClient.request({
           type: 'auth/quota',
           input: { providerId, forceRefresh },
         });
+        if (hostClientRef.current !== activeClient) {
+          return;
+        }
         if (response.success && response.data && typeof response.data === 'object') {
           const data = response.data as { quota?: SubscriptionAccountQuota };
           if (data.quota) {
@@ -96,6 +109,9 @@ export function useTrayQuotaSync({
           },
         }));
       } catch (error) {
+        if (hostClientRef.current !== activeClient) {
+          return;
+        }
         setQuotas((prev) => ({
           ...prev,
           [providerId]: {
@@ -106,12 +122,14 @@ export function useTrayQuotaSync({
           },
         }));
       } finally {
-        inFlightRef.current.delete(providerId);
-        setLoadingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(providerId);
-          return next;
-        });
+        if (hostClientRef.current === activeClient) {
+          inFlightRef.current.delete(providerId);
+          setLoadingIds((prev) => {
+            const next = new Set(prev);
+            next.delete(providerId);
+            return next;
+          });
+        }
       }
     },
     [hostClient],
@@ -155,8 +173,12 @@ export function useTrayQuotaSync({
     if (hostClient.supportsCommand?.('auth/status') === false) {
       return;
     }
+    const activeClient = hostClient;
     try {
-      const response = await hostClient.request({ type: 'auth/status' });
+      const response = await activeClient.request({ type: 'auth/status' });
+      if (hostClientRef.current !== activeClient) {
+        return;
+      }
       if (!response.success || !response.data || typeof response.data !== 'object') {
         return;
       }
@@ -208,10 +230,24 @@ export function useTrayQuotaSync({
     const visible = shouldShowTrayQuotaIcon(accounts);
     void setTrayQuotaVisible(visible);
 
+    const connected = filterConnectedOauthAccounts(accounts);
+    const connectedIds = new Set(connected.map((account) => account.providerId));
+    setQuotas((prev) => {
+      if (!Object.keys(prev).some((key) => !connectedIds.has(key))) {
+        return prev;
+      }
+      const next: Record<string, SubscriptionAccountQuota> = {};
+      for (const [key, value] of Object.entries(prev)) {
+        if (connectedIds.has(key)) {
+          next[key] = value;
+        }
+      }
+      return next;
+    });
+
     if (!visible) {
       return;
     }
-    const connected = filterConnectedOauthAccounts(accounts);
     for (const account of connected) {
       if (
         isBuiltinOauthProviderId(account.providerId) &&

@@ -41,5 +41,9 @@ describe('remote agent terminal admission', () => {
     }
     expect(isSafeRemoteCommand({ type: 'pty/write', ptyId: 'pty-1', data: 'x'.repeat(65537) })).toBe(false);
     expect(isSafeRemoteCommand({ type: 'pty/resize', ptyId: 'pty-1', cols: 80, rows: -1 })).toBe(false);
+    expect(isSafeRemoteCommand({ type: 'system-prompts/read-files', paths: ['persona.md', 'nested/rules.txt'] })).toBe(true);
+    for (const unsafePath of ['/etc/hosts.txt', '~/.ssh/notes.md', '../secret.md', 'a/../../secret.md', 'C:\\secret.txt']) {
+      expect(isSafeRemoteCommand({ type: 'system-prompts/read-files', paths: [unsafePath] })).toBe(false);
+    }
   });
 });

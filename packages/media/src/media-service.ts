@@ -232,6 +232,9 @@ export async function locateVaultFile(
 ): Promise<LocatedVaultFile> {
   let sessionId: string;
   let assetId: string;
+  if (input.sessionId === '.' || input.sessionId === '..') {
+    return { status: 'unavailable', reason: 'outside-media-root' };
+  }
   try {
     sessionId = sanitizeSegment(input.sessionId);
     assetId = sanitizeSegment(input.assetId);
@@ -414,7 +417,7 @@ export async function assertRealPathInsideMediaRoot(
 
 function sanitizeSegment(value: string): string {
   const cleaned = value.replace(/[^a-zA-Z0-9._-]/g, '_');
-  if (!cleaned) {
+  if (!cleaned || cleaned === '.' || cleaned === '..') {
     throw new Error('invalid session id');
   }
   return cleaned;

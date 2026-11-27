@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { mkdtemp } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -2118,5 +2119,92 @@ describe('JobRegistry terminal retention (memory bounds)', () => {
     const interrupted = await registry.list({ status: 'interrupted' });
     expect(interrupted).toHaveLength(1);
     expect(interrupted[0]!.terminalReason).toBe('host-restarted');
+  });
+
+  it('retries TCP readiness probe after initial ECONNREFUSED until port binds', async () => {
+    const trustedDir = await mkdtemp(join(tmpdir(), 'piwin-job-retry-'));
+    const server = createServer();
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+
+    const registry = createJobRegistry({
+      getTrustedProjectRoots: () => [trustedDir],
+      logStore: createMockLogStore(),
+      processSupervisor: createMockSupervisor(),
+    });
+
+    try {
+      const started = await registry.start({
+        kind: 'service',
+        lifetime: 'host',
+        command: 'service',
+        argv: [],
+        cwd: trustedDir,
+        readinessProbe: { type: 'tcp', port, timeoutMs: 2_000 },
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      await new Promise<void>((resolve) => {
+        server.listen(port, '127.0.0.1', () => resolve());
+      });
+
+      await vi.waitFor(
+        async () => {
+          const current = await registry.get(started.jobId);
+          expect(current?.status).toBe('ready');
+        },
+        { timeout: 1_500 },
+      );
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await registry.dispose();
+    }
+  });
+
+  it('stops a newly spawned process if stop() raced ahead of supervisor.spawn()', async () => {
+    const trustedDir = await mkdtemp(join(tmpdir(), 'piwin-job-race-'));
+    const baseSupervisor = createMockSupervisor();
+    let releaseSpawn: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseSpawn = resolve;
+    });
+    const slowSupervisor: ProcessSupervisor = {
+      ...baseSupervisor,
+      async spawn(input) {
+        await gate;
+        return baseSupervisor.spawn(input);
+      },
+    };
+    const registry = createJobRegistry({
+      getTrustedProjectRoots: () => [trustedDir],
+      logStore: createMockLogStore(),
+      processSupervisor: slowSupervisor,
+    });
+
+    const startPromise = registry.start({
+      kind: 'command',
+      lifetime: 'host',
+      command: 'sleep',
+      argv: ['10'],
+      cwd: trustedDir,
+    });
+
+    await vi.waitFor(async () => {
+      const list = await registry.list();
+      expect(list).toHaveLength(1);
+    });
+    const pendingJobs = await registry.list();
+    const stopPromise = registry.stop(pendingJobs[0]!.jobId, 'user-stop');
+    releaseSpawn();
+
+    const [started, stopped] = await Promise.all([startPromise, stopPromise]);
+    expect(started.status).toBe('cancelled');
+    expect(stopped.job.status).toBe('cancelled');
+    expect(baseSupervisor.stopCalls).toHaveLength(1);
+    expect(baseSupervisor.children[0]!.killed).toBe(true);
   });
 });

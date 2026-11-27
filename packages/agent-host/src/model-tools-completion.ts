@@ -11,6 +11,7 @@ import {
   buildPiProviderRegistration,
   completionNeedsRegistrationStream,
 } from './pi-model-runtime.js';
+import { registerGoogleAiPlanOauthProvider } from './google-ai-plan/register-google-ai-plan-provider.js';
 import { resolvePiRuntimeAgentDir } from './pi-runtime-agent-dir.js';
 
 export class ModelToolsCompletionError extends Error {
@@ -75,7 +76,11 @@ export async function completeModelTools(
   input.signal.throwIfAborted();
   const provider = options.provider;
   const cloudProvider = isCloudCredentialProtocol(provider?.protocol);
-  if (provider && (cloudProvider || isHttpBaseUrl(provider.baseUrl))) {
+  if (input.model.providerId === 'google-ai-plan') {
+    registerGoogleAiPlanOauthProvider(
+      runtime as unknown as { registerProvider(id: string, config: object): void },
+    );
+  } else if (provider && (cloudProvider || isHttpBaseUrl(provider.baseUrl))) {
     const { streamSimple, ...registration } = buildPiProviderRegistration(
       provider,
       options.apiKey,

@@ -110,6 +110,16 @@ fn host_start_blocking(
     if is_shell_only_build() {
         return Err(SHELL_ONLY_HOST_START_ERROR.to_string());
     }
+    #[cfg(feature = "reclaim-lab")]
+    {
+        crate::reclaim_lab::validated_isolated_piwin_root()?;
+    }
+    #[cfg(all(feature = "content-surface-child", not(feature = "reclaim-lab")))]
+    {
+        if crate::content_surface::is_stage2_lab_mode() {
+            crate::content_surface::validated_stage2_isolated_root()?;
+        }
+    }
     let _lifecycle_guard = lifecycle.lock().map_err(|error| error.to_string())?;
 
     // If a previous process is still tracked but dead, clean it up so we can restart.
@@ -230,12 +240,24 @@ fn host_start_blocking(
 /// The config root a Desktop-launched CLI child owns. Packaged builds always
 /// own ~/.piwin; dev mode honours a PIWIN_ROOT override.
 fn desktop_piwin_root(app: &AppHandle, tier: HostCommandTier) -> Option<PathBuf> {
-    if tier != HostCommandTier::Packaged {
-        if let Ok(root) = std::env::var("PIWIN_ROOT") {
-            return Some(PathBuf::from(root));
-        }
+    #[cfg(feature = "reclaim-lab")]
+    {
+        let _ = (app, tier);
+        return crate::reclaim_lab::validated_isolated_piwin_root().ok();
     }
-    app.path().home_dir().ok().map(|home| home.join(".piwin"))
+    #[cfg(not(feature = "reclaim-lab"))]
+    {
+        #[cfg(feature = "content-surface-child")]
+        if crate::content_surface::is_stage2_lab_mode() {
+            return crate::content_surface::validated_stage2_isolated_root().ok();
+        }
+        if tier != HostCommandTier::Packaged {
+            if let Ok(root) = std::env::var("PIWIN_ROOT") {
+                return Some(PathBuf::from(root));
+            }
+        }
+        app.path().home_dir().ok().map(|home| home.join(".piwin"))
+    }
 }
 
 /// Environment every CLI child of Desktop needs: the config root it owns, the
@@ -270,7 +292,18 @@ fn cli_child_environment(
     if tier == HostCommandTier::Packaged {
         // The bundled Host must ignore a launcher environment such as
         // PIWIN_ROOT=~/.piwin-test and always own the user's default root.
-        environment.push(("PIWIN_DESKTOP_BUNDLED", "1".into()));
+        // Isolated lab builds explicitly omit this flag so the bundled sidecar
+        // stays strictly isolated to its validated non-default PIWIN_ROOT.
+        #[cfg(not(feature = "reclaim-lab"))]
+        {
+            #[cfg(feature = "content-surface-child")]
+            let isolate_lab = crate::content_surface::is_stage2_lab_mode();
+            #[cfg(not(feature = "content-surface-child"))]
+            let isolate_lab = false;
+            if !isolate_lab {
+                environment.push(("PIWIN_DESKTOP_BUNDLED", "1".into()));
+            }
+        }
         // Packaged host resolves externals from host/node_modules next to host-serve.mjs.
         let node_modules = cwd.join("node_modules");
         if node_modules.is_dir() {
@@ -281,6 +314,14 @@ fn cli_child_environment(
         environment.push(("PIWIN_BUNDLED_ASSETS_ROOT", assets.clone().into_os_string()));
     }
     environment
+}
+
+#[cfg(any(feature = "reclaim-lab", feature = "content-surface-child"))]
+#[allow(dead_code)]
+pub(crate) fn host_process_pid(state: &HostBridgeState) -> Option<u32> {
+    let process = state.inner.lock().ok()?.clone()?;
+    let guard = process.child.lock().ok()?;
+    Some(guard.id())
 }
 
 /// How to launch a CLI subcommand as a child of Desktop.

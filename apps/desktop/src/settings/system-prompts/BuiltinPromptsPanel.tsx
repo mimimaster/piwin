@@ -53,6 +53,7 @@ export function BuiltinPromptsPanel(props: {
   const readItemsRef = useRef(readItemsByPath);
   readItemsRef.current = readItemsByPath;
   const consumedInitialRef = useRef<BuiltinSystemPromptSlotId | undefined>(undefined);
+  const stackRequestSeqRef = useRef(0);
 
   const isRemote = hostClient?.getTransport?.() === 'remote';
   const hostRequest = hostClient?.request;
@@ -107,10 +108,18 @@ export function BuiltinPromptsPanel(props: {
   }, [refreshCandidates]);
 
   const refreshStackContents = useCallback(
-    async (paths: readonly string[]): Promise<ReadonlyMap<string, SystemPromptFileReadItem>> => {
+    async (
+      paths: readonly string[],
+      options?: { mergeSingle?: boolean },
+    ): Promise<ReadonlyMap<string, SystemPromptFileReadItem>> => {
+      const mergeSingle = options?.mergeSingle === true;
+      const requestSeq = mergeSingle ? stackRequestSeqRef.current : ++stackRequestSeqRef.current;
       if (!hostRequest || paths.length === 0) {
-        setReadItemsByPath((prev) => (prev.size === 0 ? prev : new Map()));
-        return new Map<string, SystemPromptFileReadItem>();
+        if (!mergeSingle) {
+          setReadItemsByPath((prev) => (prev.size === 0 ? prev : new Map()));
+          return new Map<string, SystemPromptFileReadItem>();
+        }
+        return readItemsRef.current;
       }
       try {
         const response = await hostRequest({
@@ -120,12 +129,25 @@ export function BuiltinPromptsPanel(props: {
         });
         if (!response.success) return readItemsRef.current;
         const data = response.data as SystemPromptFilesReadData | undefined;
-        const map = new Map<string, SystemPromptFileReadItem>();
+        const incoming = new Map<string, SystemPromptFileReadItem>();
         for (const item of data?.files ?? []) {
-          map.set(item.path, item);
+          incoming.set(item.path, item);
         }
-        setReadItemsByPath(map);
-        return map;
+        if (mergeSingle) {
+          setReadItemsByPath((prev) => {
+            const next = new Map(prev);
+            for (const [key, item] of incoming) {
+              next.set(key, item);
+            }
+            return next;
+          });
+          return incoming;
+        }
+        if (stackRequestSeqRef.current !== requestSeq) {
+          return readItemsRef.current;
+        }
+        setReadItemsByPath(incoming);
+        return incoming;
       } catch {
         return readItemsRef.current;
       }
@@ -190,7 +212,7 @@ export function BuiltinPromptsPanel(props: {
   }
 
   async function handleOpenSingleFilePreview(filePath: string): Promise<void> {
-    const latestMap = await refreshStackContents([filePath]);
+    const latestMap = await refreshStackContents([filePath], { mergeSingle: true });
     const item = latestMap.get(filePath);
     const fileName = item?.fileName ?? filePath.split(/[\\/]/).pop() ?? filePath;
     onOpenPreview({

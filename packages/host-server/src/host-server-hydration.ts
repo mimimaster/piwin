@@ -143,12 +143,11 @@ export async function replayHostConnection(
     }
 
     const fromSeq = replaySinceSeq + 1;
+    // Drop live duplicates <= replay.currentSeq BEFORE sending replay so any
+    // backpressured replay records remain in the queue instead of being wiped.
+    egressChannel.dropQueuedThroughSeq(replay.currentSeq);
     egressChannel.sendReplay(replay.records);
-    // The same records may have accumulated in the paused live queue while
-    // the replay/snapshot was being built. Advance the channel fence after
-    // replay so unpausing cannot send those records a second time; pushes
-    // that arrived after currentSeq remain queued for the live tail.
-    egressChannel.advanceCursor(replay.currentSeq);
+    egressChannel.markCursorIfCaughtUp(replay.currentSeq);
     const toSeq = replay.records.at(-1)?.sequence.seq ?? replaySinceSeq;
     const replayDone: HostReplayDoneFrame = {
       type: 'replay/done',
@@ -373,8 +372,9 @@ export async function applyLiveSubscriptionUpdate(
       jobIds: new Set(nextJobIds),
     });
     const tail = host.egressHub.listReplay(fenceSeq);
+    egressChannel.dropQueuedThroughSeq(tail.currentSeq);
     egressChannel.sendReplay(tail.records);
-    egressChannel.advanceCursor(tail.currentSeq);
+    egressChannel.markCursorIfCaughtUp(tail.currentSeq);
     host.send(connection, {
       type: 'subscriptions/applied',
       requestId: frame.requestId,

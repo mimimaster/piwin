@@ -150,6 +150,32 @@ export class HostEgressChannel {
     return this.lastSentSeq;
   }
 
+  /** Drop queued live duplicates through `sequence` without wiping deferred replay records. */
+  public dropQueuedThroughSeq(sequence: number): void {
+    if (!Number.isSafeInteger(sequence) || sequence < 0) {
+      throw new Error('Host egress cursor must be a non-negative safe integer');
+    }
+    this.dataQueue = this.dataQueue.filter((record) => record.sequence.seq > sequence);
+    this.controlQueue = this.controlQueue.filter((record) => record.sequence.seq > sequence);
+    this.queuedBytes = [...this.dataQueue, ...this.controlQueue].reduce(
+      (total, record) => total + record.encodedBytes,
+      0,
+    );
+  }
+
+  /** Advance `lastSentSeq` to `sequence` if nothing older remains queued for delivery. */
+  public markCursorIfCaughtUp(sequence: number): void {
+    if (sequence <= this.lastSentSeq) return;
+    const oldestDataSeq = this.dataQueue[0]?.sequence.seq;
+    const oldestControlSeq = this.controlQueue[0]?.sequence.seq;
+    const hasPendingOlderOrEqual =
+      (oldestDataSeq !== undefined && oldestDataSeq <= sequence) ||
+      (oldestControlSeq !== undefined && oldestControlSeq <= sequence);
+    if (!hasPendingOlderOrEqual) {
+      this.lastSentSeq = sequence;
+    }
+  }
+
   /** Mark a hydration snapshot cursor as applied before post-snapshot replay. */
   public advanceCursor(sequence: number): void {
     if (!Number.isSafeInteger(sequence) || sequence < 0) {
@@ -313,9 +339,12 @@ export class HostEgressChannel {
     });
     if (replayRecords.length === 0) return;
     if (!this.canSend()) {
-      for (const record of replayRecords) {
-        this.dataQueue.push(record);
-        this.queuedBytes += record.encodedBytes;
+      for (let index = replayRecords.length - 1; index >= 0; index -= 1) {
+        const record = replayRecords[index];
+        if (record !== undefined) {
+          this.dataQueue.unshift(record);
+          this.queuedBytes += record.encodedBytes;
+        }
       }
       this.updateHighWater();
       this.scheduleDrainRetry();
@@ -346,12 +375,12 @@ export class HostEgressChannel {
       return;
     }
     const controls = this.controlQueue.splice(0, this.maxBatchItems);
-    const firstControl = controls[0];
-    if (firstControl === undefined) return;
+    const lastControl = controls.at(-1);
+    if (lastControl === undefined) return;
     const precedingData: HostEgressRecord[] = [];
     while (true) {
       const queued = this.dataQueue[0];
-      if (queued === undefined || queued.sequence.seq >= firstControl.sequence.seq) {
+      if (queued === undefined || queued.sequence.seq >= lastControl.sequence.seq) {
         break;
       }
       const record = this.dataQueue.shift();
@@ -445,9 +474,21 @@ export class HostEgressChannel {
         // Pause and resume instead of 4008 mid-replay — large reconnect
         // catch-up must not immediately re-kick the socket.
         const remaining = records.slice(recordIndex);
+        const remainingControls: HostEgressRecord[] = [];
+        const remainingData: HostEgressRecord[] = [];
         for (const record of remaining) {
-          this.dataQueue.push(record);
           this.queuedBytes += record.encodedBytes;
+          if (mode === 'live' && record.policy.kind === 'control') {
+            remainingControls.push(record);
+          } else {
+            remainingData.push(record);
+          }
+        }
+        if (remainingControls.length > 0) {
+          this.controlQueue.unshift(...remainingControls);
+        }
+        if (remainingData.length > 0) {
+          this.dataQueue.unshift(...remainingData);
         }
         this.updateHighWater();
         this.scheduleDrainRetry();

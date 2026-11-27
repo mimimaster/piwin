@@ -10,9 +10,28 @@
  */
 import { randomUUID } from 'node:crypto';
 import { link, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import type { SessionTranscriptDocument } from '@piwin/contracts';
-import { assertInsideMediaRoot } from './media-service.js';
+import { assertInsideMediaRoot, assertRealPathInsideMediaRoot } from './media-service.js';
+
+function resolveTargetSessionMediaDir(mediaRoot: string, targetSessionId: string): string {
+  if (
+    !targetSessionId ||
+    targetSessionId === '.' ||
+    targetSessionId === '..' ||
+    targetSessionId.includes('/') ||
+    targetSessionId.includes('\\') ||
+    targetSessionId.includes('\0')
+  ) {
+    throw new Error(`Invalid targetSessionId for media clone: ${targetSessionId}`);
+  }
+  const resolvedRoot = resolve(mediaRoot);
+  const targetDir = assertInsideMediaRoot(resolvedRoot, resolve(resolvedRoot, targetSessionId));
+  if (targetDir === resolvedRoot) {
+    throw new Error('Target media directory cannot equal mediaRoot');
+  }
+  return targetDir;
+}
 
 export type CloneSessionMediaOptions = {
   /** Root media directory (~/.piwin/media/). */
@@ -39,16 +58,19 @@ export async function cloneSessionMedia(
   options: CloneSessionMediaOptions,
 ): Promise<CloneSessionMediaResult> {
   const { mediaRoot, targetSessionId } = options;
-  const targetSessionDir = join(mediaRoot, targetSessionId);
+  const targetSessionDir = resolveTargetSessionMediaDir(mediaRoot, targetSessionId);
   const pathMap = new Map<string, string>();
+  const clonedBySource = new Map<string, { id: string; path: string }>();
   let clonedCount = 0;
 
-  // Collect all media attachment paths from the transcript.
+  // Collect all unique media attachment paths from the transcript.
   const mediaPaths: string[] = [];
+  const seenSourcePaths = new Set<string>();
   for (const message of transcript.messages) {
     if (!message.attachments) continue;
     for (const attachment of message.attachments) {
-      if (attachment.kind === 'media' && !pathMap.has(attachment.path)) {
+      if (attachment.kind === 'media' && !seenSourcePaths.has(attachment.path)) {
+        seenSourcePaths.add(attachment.path);
         mediaPaths.push(attachment.path);
       }
     }
@@ -62,14 +84,15 @@ export async function cloneSessionMedia(
   await mkdir(targetSessionDir, { recursive: true });
 
   for (const sourcePath of mediaPaths) {
-    // Validate source path is inside media root.
+    // Validate real source path is inside media root (prevents symlink escape).
+    let safeSourcePath: string;
     try {
-      assertInsideMediaRoot(mediaRoot, sourcePath);
+      safeSourcePath = await assertRealPathInsideMediaRoot(mediaRoot, sourcePath);
     } catch {
       continue;
     }
 
-    const fileName = basename(sourcePath);
+    const fileName = basename(safeSourcePath);
     const newId = randomUUID();
     const extension = fileName.includes('.') ? fileName.slice(fileName.lastIndexOf('.')) : '';
     const targetFileName = `${newId}${extension}`;
@@ -81,13 +104,14 @@ export async function cloneSessionMedia(
     try {
       // Try hard link first (fast, same filesystem).
       try {
-        await link(sourcePath, targetPath);
+        await link(safeSourcePath, targetPath);
       } catch {
         // Fall back to byte copy.
-        const bytes = await readFile(sourcePath);
+        const bytes = await readFile(safeSourcePath);
         await writeFile(targetPath, bytes);
       }
       pathMap.set(sourcePath, targetPath);
+      clonedBySource.set(sourcePath, { id: newId, path: targetPath });
       clonedCount++;
     } catch {
       // If a single file fails, continue with others.
@@ -100,12 +124,12 @@ export async function cloneSessionMedia(
     if (!message.attachments) continue;
     message.attachments = message.attachments.map((attachment) => {
       if (attachment.kind !== 'media') return attachment;
-      const newPath = pathMap.get(attachment.path);
-      if (!newPath) return attachment;
+      const cloned = clonedBySource.get(attachment.path);
+      if (!cloned) return attachment;
       return {
         ...attachment,
-        id: randomUUID(),
-        path: newPath,
+        id: cloned.id,
+        path: cloned.path,
       };
     });
   }
@@ -121,11 +145,11 @@ export async function cleanupFailedMediaClone(
   mediaRoot: string,
   targetSessionId: string,
 ): Promise<void> {
-  const targetDir = join(mediaRoot, targetSessionId);
   try {
+    const targetDir = resolveTargetSessionMediaDir(mediaRoot, targetSessionId);
     const { rm } = await import('node:fs/promises');
     await rm(targetDir, { recursive: true, force: true });
   } catch {
-    // Non-fatal: best-effort cleanup.
+    // Non-fatal: invalid targetSessionId or best-effort cleanup.
   }
 }

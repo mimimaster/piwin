@@ -51,7 +51,24 @@ const FORBIDDEN_ATTRIBUTE_NAMES = new Set([
   'srcdoc',
 ]);
 const UNSAFE_CSS_PATTERN =
-  /@import\b|(?:https?:)?\/\/|(?:java|vb)script\s*:|data\s*:\s*text\/html|expression\s*\(|behavior\s*:|-moz-binding\s*:|:host(?:-context)?(?:\s|\()/i;
+  /@import\b|(?:https?|asset)\s*:|(?:https?:)?\/\/|(?:java|vb)script\s*:|data\s*:\s*text\/html|expression\s*\(|behavior\s*:|-moz-binding\s*:|:host(?:-context)?(?:\s|\()/i;
+
+function decodeCssEscapes(css: string): string {
+  return css.replace(
+    /\\([0-9a-fA-F]{1,6})\s?|\\([^\r\n\f])/g,
+    (_match, hex: string | undefined, ch: string | undefined) => {
+      if (hex !== undefined) {
+        const code = Number.parseInt(hex, 16);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+      }
+      return ch ?? '';
+    },
+  );
+}
+
+function hasUnsafeStaticCss(css: string): boolean {
+  return UNSAFE_CSS_PATTERN.test(css) || UNSAFE_CSS_PATTERN.test(decodeCssEscapes(css));
+}
 const SAFE_FRAGMENT_URL_PATTERN = /^#[A-Za-z_][\w:.-]*$/;
 const SAFE_DATA_IMAGE_PATTERN =
   /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i;
@@ -244,15 +261,15 @@ function sanitizeWithPurifier(purify: DomPurifyApi, source: string): string {
         name.startsWith('on') ||
         FORBIDDEN_ATTRIBUTE_NAMES.has(name) ||
         (URL_ATTRIBUTE_NAMES.has(name) && !isSafeStaticUrl(name, attribute.value)) ||
-        (name === 'style' && UNSAFE_CSS_PATTERN.test(attribute.value))
+        (name === 'style' && hasUnsafeStaticCss(attribute.value))
       ) {
         element.removeAttribute(attribute.name);
       }
     }
 
-    if (element.tagName === 'STYLE') {
+    if (element.localName === 'style') {
       const css = element.textContent ?? '';
-      if (UNSAFE_CSS_PATTERN.test(css)) {
+      if (hasUnsafeStaticCss(css)) {
         element.remove();
         return;
       }

@@ -5,6 +5,7 @@ import {
   buildPiProviderRegistration,
   completionNeedsRegistrationStream,
 } from './pi-model-runtime.js';
+import { registerGoogleAiPlanOauthProvider } from './google-ai-plan/register-google-ai-plan-provider.js';
 import { resolvePiRuntimeAgentDir } from './pi-runtime-agent-dir.js';
 
 export class ModelTextCompletionError extends Error {
@@ -29,7 +30,11 @@ export async function completeModelText(
     signal: input.signal,
   });
   input.signal.throwIfAborted();
-  if (options.provider) {
+  if (input.model.providerId === 'google-ai-plan') {
+    registerGoogleAiPlanOauthProvider(
+      runtime as unknown as { registerProvider(id: string, config: object): void },
+    );
+  } else if (options.provider) {
     // No native search route: classification must never acquire tools.
     const { streamSimple, ...registration } = buildPiProviderRegistration(options.provider, options.apiKey);
     runtime.registerProvider(

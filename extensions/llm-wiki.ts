@@ -255,7 +255,7 @@ async function updateIndexTable(
   } else {
     // Append to concepts section
     const lines = content.split('\n');
-    let tableIndex = lines.findIndex((l) => l.trim().startsWith('| Concept |'));
+    const tableIndex = lines.findIndex((l) => l.trim().startsWith('| Concept |'));
     if (tableIndex !== -1) {
       // Find end of table
       let insertIdx = tableIndex + 2;

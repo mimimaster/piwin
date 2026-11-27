@@ -17,6 +17,7 @@ const ALL_SECTION_IDS: SettingsSectionId[] = [
   'permissions',
   'models',
   'oauth',
+  'system-prompts',
   'hooks',
   'subagents',
   'agent-backends',

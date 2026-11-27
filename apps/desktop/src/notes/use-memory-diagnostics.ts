@@ -15,6 +15,17 @@ import { globalReclaimCoordinator, isManualReclaimInFlight, requestManualReclaim
   type ManualReclaimResult } from './reclaim-wiring.js';
 import type { NativeMemoryObservabilitySnapshot } from './memory-sample-contract.js';
 import type { MemoryDiagnosticsPanelData } from './memory-diagnostics-format.js';
+import { getContentUnitPolicyTelemetry } from '../content-surface/content-unit-policy.js';
+import { createContentUnitClient } from '../content-surface/content-unit-client.js';
+
+const defaultContentUnitClient = createContentUnitClient();
+
+function readNativeContentUnitSnapshot() {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
+    return Promise.resolve(null);
+  }
+  return defaultContentUnitClient.snapshot().catch(() => null);
+}
 
 export type MemoryDiagnosticsOptions = {
   /** Zero collects once without polling. */
@@ -34,17 +45,21 @@ export function useMemoryDiagnostics(options: MemoryDiagnosticsOptions) {
   const [recoveryResult, setRecoveryResult] = useState<RendererRecoveryResult | null>(null);
   const mounted = useRef(true);
   const refresh = useCallback(async (): Promise<void> => {
-    const [native, frontend] = await Promise.all([
+    const [native, frontend, contentUnitNative] = await Promise.all([
       (options.getNativeSnapshot ?? getMemoryObservabilitySnapshot)().catch(() => null),
       Promise.resolve().then(options.collectFrontend ?? collectFrontendDefault).catch(() => null),
+      readNativeContentUnitSnapshot(),
     ]);
     if (!mounted.current || frontend === null) return;
+    const contentUnitPolicy = getContentUnitPolicyTelemetry();
     setData({ native, frontend, level: globalMemoryGovernor.getLevel(),
       episode: globalReclaimCoordinator.getCurrentEpisode() ?? listReclaimEpisodes().at(-1),
       presentations: sessionRenderResources.count(), visible: sessionRenderResources.visibleCount(),
       restoring: sessionRenderResources.restoringCount(), warmSnapshots: listWarmSnapshots().length,
       eligibleCandidates: collectReclaimCandidates().filter((item) => Number.isFinite(item.protectionScore)).length,
       parked: isMemoryParked(),
+      ...(contentUnitPolicy === null ? {} : { contentUnitPolicy }),
+      ...(contentUnitNative === null ? {} : { contentUnitNative }),
     });
   }, [options.getNativeSnapshot, options.collectFrontend]);
 

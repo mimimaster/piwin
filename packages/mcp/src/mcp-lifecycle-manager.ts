@@ -828,7 +828,7 @@ export function createMcpLifecycleManager(
     if (entry.client !== client) {
       return;
     }
-    entry.revision += 1;
+    const invalidationRevision = (entry.revision += 1);
     entry.acceptingCalls = false;
     entry.intentionalStop = true;
     entry.exitUnsubscribe?.();
@@ -837,6 +837,9 @@ export function createMcpLifecycleManager(
     entry.lastError = reason;
     entry.unhealthyUntil = Date.now() + failureCooldownMs;
     await closeEntryOwner(entry);
+    if (entry.revision !== invalidationRevision) {
+      return;
+    }
     entry.client = null;
     entry.ownedProcess = null;
     entry.toolCount = 0;

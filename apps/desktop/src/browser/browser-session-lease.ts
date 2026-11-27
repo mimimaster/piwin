@@ -138,6 +138,12 @@ export function useBrowserSessionLease(input: {
       dispatch({ type: 'frame-released' });
       return hostClient.subscribe((message) => {
         if (activeLeaseRef.current !== mirrorLeaseId) return;
+        if (
+          message.type.startsWith('browser/') &&
+          ('sessionId' in message ? message.sessionId : undefined) !== input.sessionId
+        ) {
+          return;
+        }
         // Keep authoritative page/control metadata fresh while pictures are
         // parked. Otherwise a closed page can linger as a phantom mini.
         if (message.type === 'browser/state' || message.type === 'browser/controller') {
@@ -209,6 +215,40 @@ export function useBrowserSessionLease(input: {
       typeof input.hostClient.getTransport === 'function' &&
       input.hostClient.getTransport() === 'live';
 
+    let nativeStreamOpening = false;
+    const reopenNativeStreamIfFailed = (): void => {
+      if (!useNativeFrameStream || !nativeStreamFailed || nativeStreamOpening || abortSetup.signal.aborted) {
+        return;
+      }
+      nativeStreamOpening = true;
+      const staleStream = nativeStream;
+      nativeStream = undefined;
+      if (staleStream !== undefined) {
+        void staleStream.close().catch(() => undefined);
+      }
+      void openBrowserFrameNativeStream({
+        ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+        signal: abortSetup.signal,
+        onFrame: (bytes) => decoder.ingestNativePacket(bytes),
+        onError: () => {
+          nativeStreamFailed = true;
+          decoder.reportError('frame-channel-unavailable');
+        },
+      })
+        .then((stream) => {
+          nativeStreamOpening = false;
+          if (abortSetup.signal.aborted) {
+            void stream.close().catch(() => undefined);
+            return;
+          }
+          nativeStreamFailed = false;
+          nativeStream = stream;
+        })
+        .catch(() => {
+          nativeStreamOpening = false;
+        });
+    };
+
     const startLease = (): void => {
       if (!useNativeFrameStream) {
         unsubscribeBinary = hostClient.subscribeBinary?.((bytes) => decoder.ingestBinary(bytes));
@@ -253,6 +293,7 @@ export function useBrowserSessionLease(input: {
             message.lifecycle === 'ready' &&
             message.mirror === 'streaming'
           ) {
+            reopenNativeStreamIfFailed();
             setMirrorError(null);
           }
         },

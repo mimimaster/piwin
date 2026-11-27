@@ -5,6 +5,7 @@ import { SessionPackInvalidError, SessionStorageConflictError } from '@piwin/con
 import {
   createSessionRecord,
   getSessionRecord,
+  updateSessionRecord,
   upsertSessionRecord,
 } from './session-index-store.js';
 import {
@@ -52,12 +53,18 @@ export async function restoreSessionPayload(
     sessionId: input.sessionId,
     ...(input.now ? { now: input.now } : {}),
   });
+  let movedTranscript = false;
+  let movedMedia = false;
+  let extractedMediaDir: string | undefined;
+  let extractedTranscriptPath: string | undefined;
   try {
     const extractDir = getColdStorageExtractDir(input.rootDir, journal.transactionId);
     const extracted = await extractVerifiedSessionPack({
       packPath: input.packPath,
       destinationDir: extractDir,
     });
+    extractedTranscriptPath = extracted.transcriptPath;
+    extractedMediaDir = extracted.mediaDir;
     if (extracted.verified.sessionId !== input.sessionId) {
       throw new SessionPackInvalidError(
         `pack session ${extracted.verified.sessionId} does not match ${input.sessionId}`,
@@ -88,18 +95,26 @@ export async function restoreSessionPayload(
 
     await mkdir(dirname(input.transcriptPath), { recursive: true });
     await rename(extracted.transcriptPath, input.transcriptPath);
+    movedTranscript = true;
     if (extracted.mediaDir) {
       if (await pathExists(input.mediaDir)) {
         await rm(input.mediaDir, { recursive: true, force: true });
       }
       await mkdir(dirname(input.mediaDir), { recursive: true });
       await rename(extracted.mediaDir, input.mediaDir);
+      movedMedia = true;
     }
 
-    const createdIndexRecord = existing === undefined;
-    const record = existing ?? recordFromManifest(extracted.manifest);
-    delete record.storage;
-    await upsertSessionRecord(input.indexPath, record);
+    let createdIndexRecord = false;
+    const updated = await updateSessionRecord(input.indexPath, input.sessionId, (record) => {
+      delete record.storage;
+    });
+    if (!updated) {
+      createdIndexRecord = true;
+      const record = recordFromManifest(extracted.manifest);
+      delete record.storage;
+      await upsertSessionRecord(input.indexPath, record);
+    }
     journal = await updateColdStorageJournalPhase(input.rootDir, journal, 'committed');
     await removeColdStorageTransaction(input.rootDir, journal.transactionId);
     return {
@@ -109,7 +124,18 @@ export async function restoreSessionPayload(
       createdIndexRecord,
     };
   } catch (error) {
-    if (journal.phase !== 'committed') {
+    let rolledBack = true;
+    if (movedMedia && extractedMediaDir) {
+      await rename(input.mediaDir, extractedMediaDir).catch(() => {
+        rolledBack = false;
+      });
+    }
+    if (movedTranscript && extractedTranscriptPath) {
+      await rename(input.transcriptPath, extractedTranscriptPath).catch(() => {
+        rolledBack = false;
+      });
+    }
+    if (journal.phase !== 'committed' && rolledBack) {
       await updateColdStorageJournalPhase(input.rootDir, journal, 'aborted').catch(() => undefined);
     }
     throw error;

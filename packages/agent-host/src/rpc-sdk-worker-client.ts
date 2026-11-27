@@ -549,7 +549,10 @@ export class RpcSdkWorkerClient extends EventEmitter {
 
   /** Drop a session in the worker (cleanup). */
   async dropSession(sessionId: string): Promise<void> {
-    const response = await this.request({ method: 'session/drop', sessionId });
+    const response = await this.request(
+      { method: 'session/drop', sessionId },
+      this.options.abortTimeoutMs ?? 2000,
+    );
     if (!response.success) throw new Error(response.error ?? 'session/drop failed');
   }
 

@@ -10,6 +10,7 @@ import {
   measureTranscriptCacheBytes,
   MAX_HISTORY_VIEW_MESSAGES,
   MAX_TRANSCRIPT_CACHE_BYTES,
+  MAX_TRANSCRIPT_CACHE_MESSAGES,
 } from './transcript-page-cache.js';
 
 /** Long enough that walking it must evict at the history-view cap. */
@@ -106,11 +107,11 @@ describe('bounded bidirectional history', () => {
 
   it('evicts the opposite edge at the byte limit and keeps navigation available', () => {
     const state = page(
-      seek(initial(), 100, 140, 'x'.repeat(50_000)),
+      seek(initial(), 105, 140, 'x'.repeat(25_000)),
       'older',
       90,
-      101,
-      'x'.repeat(50_000),
+      106,
+      'x'.repeat(25_000),
     );
     expect(measureTranscriptCacheBytes(state.historyView?.messages ?? [])).toBeLessThanOrEqual(
       MAX_TRANSCRIPT_CACHE_BYTES,
@@ -148,11 +149,15 @@ describe('bounded bidirectional history', () => {
 
 it('keeps older history reachable after a live session trims without a hydrated page cursor', () => {
   let state = chatUiReducer(createInitialChatUiState(), { type: 'session/set', sessionId: 'long' });
-  state = chatUiReducer(state, { type: 'session/load-messages', sessionId: 'long', messages: messages(0, 160) });
-  const next = messages(160, 161)[0];
+  state = chatUiReducer(state, {
+    type: 'session/load-messages',
+    sessionId: 'long',
+    messages: messages(0, MAX_TRANSCRIPT_CACHE_MESSAGES),
+  });
+  const next = messages(MAX_TRANSCRIPT_CACHE_MESSAGES, MAX_TRANSCRIPT_CACHE_MESSAGES + 1)[0];
   if (!next) throw new Error('Missing message');
   state = chatUiReducer(state, { type: 'transcript/append', sessionId: 'long', message: next });
-  expect(state.messages).toHaveLength(160);
+  expect(state.messages).toHaveLength(MAX_TRANSCRIPT_CACHE_MESSAGES);
   expect(canLoadOlderTranscript(state)).toBe(true);
 });
 

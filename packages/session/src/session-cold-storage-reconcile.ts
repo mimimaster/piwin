@@ -4,7 +4,11 @@ import type {
   SessionColdStorageReconcileResult,
   SessionIndexRecord,
 } from '@piwin/contracts';
-import { getSessionRecord, listAllSessionRecords, upsertSessionRecord } from './session-index-store.js';
+import {
+  getSessionRecord,
+  listAllSessionRecords,
+  updateSessionRecord,
+} from './session-index-store.js';
 import {
   getColdStorageExtractDir,
   getColdStorageQuarantineDir,
@@ -77,14 +81,19 @@ export async function reconcileSessionColdStorage(input: RecoverColdStorageInput
     try {
       await verifySessionPack({ packPath });
       if (state === 'missing-pack') {
-        record.storage = { ...record.storage, state: 'offloaded' };
-        await upsertSessionRecord(input.indexPath, record);
-        updatedSessionIds.push(record.id);
-        reports.push({
-          kind: 'pack-readable',
-          sessionId: record.id,
-          detail: `pack is readable again at ${packPath}`,
+        const updated = await updateSessionRecord(input.indexPath, record.id, (latest) => {
+          if (latest.storage?.state === 'missing-pack') {
+            latest.storage = { ...latest.storage, state: 'offloaded' };
+          }
         });
+        if (updated) {
+          updatedSessionIds.push(record.id);
+          reports.push({
+            kind: 'pack-readable',
+            sessionId: record.id,
+            detail: `pack is readable again at ${packPath}`,
+          });
+        }
       }
     } catch (error) {
       if (state === 'offloaded') {
@@ -228,7 +237,12 @@ async function markMissingPack(
   if (!record.storage || record.storage.state === 'missing-pack') {
     return;
   }
-  record.storage = { ...record.storage, state: 'missing-pack' };
-  await upsertSessionRecord(indexPath, record);
-  updatedSessionIds.push(record.id);
+  const updated = await updateSessionRecord(indexPath, record.id, (latest) => {
+    if (latest.storage && latest.storage.state !== 'missing-pack') {
+      latest.storage = { ...latest.storage, state: 'missing-pack' };
+    }
+  });
+  if (updated) {
+    updatedSessionIds.push(record.id);
+  }
 }

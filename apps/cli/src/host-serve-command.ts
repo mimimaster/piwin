@@ -1,3 +1,8 @@
+import {
+  isHostRemoteAccessCommandType,
+  isLocalMobileAccessCommandType,
+  isLocalShellAccessCommandType,
+} from '@piwin/contracts';
 import { resolveHostDataRoot } from './host-data-root.js';
 import { installHostDiagnosticLog } from './host-diagnostic-log.js';
 import { hostDiagnosticsDirectory } from './host-diagnostic-report.js';
@@ -205,6 +210,7 @@ export async function commandHostServe(argv: string[]): Promise<void> {
   localShellAccess = shellAccess;
 
   let shutdownPromise: Promise<void> | undefined;
+  const pendingSidecarInterceptors = new Set<Promise<void>>();
   const shutdown = (): Promise<void> => {
     if (shutdownPromise !== undefined) {
       return shutdownPromise;
@@ -213,6 +219,9 @@ export async function commandHostServe(argv: string[]): Promise<void> {
       // Stop reading first so EOF and SIGINT cannot admit more commands while
       // the existing command and stream work is being drained.
       await transport.stop();
+      if (pendingSidecarInterceptors.size > 0) {
+        await Promise.allSettled([...pendingSidecarInterceptors]);
+      }
       await dispatcher.drain();
       await mobileAccess?.dispose();
       await shellAccess.dispose();
@@ -235,21 +244,53 @@ export async function commandHostServe(argv: string[]): Promise<void> {
       console.error(
         `[piwin host serve] ${signal} received; draining in-flight: ${formatInFlightCommands(dispatcher.inFlightCommands())}`,
       );
-      void shutdown().then(() => process.exit(0));
+      void shutdown().then(
+        () => process.exit(0),
+        (error: unknown) => {
+          console.error(
+            `[piwin host serve] shutdown failed after ${signal}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          process.exit(1);
+        },
+      );
     });
   }
 
   await transport.start(
     (request) => {
+      const commandType = request.command.type;
+      const isSidecarMobile =
+        isHostRemoteAccessCommandType(commandType) || isLocalMobileAccessCommandType(commandType);
+      const isSidecarShell = isLocalShellAccessCommandType(commandType);
+      if (!isSidecarMobile && !isSidecarShell) {
+        dispatcher.dispatch(request);
+        return;
+      }
       const send = (message: Parameters<typeof transport.send>[0]): Promise<void> => transport.send(message);
-      void (async (): Promise<void> => {
-        const handled =
-          (await interceptSidecarMobileAccess(mobileAccess, request.command, send)) ||
-          (await interceptSidecarLocalShellAccess(shellAccess, request.command, send));
+      const task = (async (): Promise<void> => {
+        const handled = isSidecarMobile
+          ? await interceptSidecarMobileAccess(mobileAccess, request.command, send)
+          : await interceptSidecarLocalShellAccess(shellAccess, request.command, send);
         if (!handled) {
           dispatcher.dispatch(request);
         }
-      })();
+      })()
+        .catch((error: unknown) => {
+          console.error(
+            `[piwin host serve] sidecar command ${commandType} failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          void send({
+            type: 'response',
+            ...(request.command.id !== undefined ? { id: request.command.id } : {}),
+            command: commandType,
+            success: false,
+            error: error instanceof Error ? error.message : String(error),
+          }).catch(() => undefined);
+        })
+        .finally(() => {
+          pendingSidecarInterceptors.delete(task);
+        });
+      pendingSidecarInterceptors.add(task);
     },
     (frame) => {
       // `client/subscriptions` is transport control, not a command: it pauses

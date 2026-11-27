@@ -69,15 +69,18 @@ export function activateSessionRuntime(
   const inFlight = deps.sessionActivationPromises.get(sessionId);
   if (inFlight) {
     deps.options.activationProbe?.requested?.({ sessionId, ...(runId !== undefined ? { runId } : {}) });
+    const waiterAbort = new AbortController();
     if (runId !== undefined) {
-      void deps.publishWaitingResourceWhileQueued(runId);
+      void deps.publishWaitingResourceWhileQueued(runId, waiterAbort.signal);
     }
     return inFlight
       .then((handle) => {
+        waiterAbort.abort();
         attachRunToResidentGeneration(deps, sessionId, runId);
         return handle;
       })
       .catch((error: unknown) => {
+        waiterAbort.abort();
         // The first caller owns the activation signal. If that Run is
         // superseded while a cold activation is still in flight, retry once
         // under the newer caller's signal instead of inheriting its abort.
@@ -129,9 +132,6 @@ export function activateSessionRuntime(
     });
   deps.sessionActivationPromises.set(sessionId, activation);
   signal?.addEventListener('abort', releaseActivationSlot, { once: true });
-  if (runId !== undefined) {
-    void deps.publishWaitingResourceWhileQueued(runId);
-  }
   return activation;
 }
 
@@ -205,10 +205,16 @@ export async function doActivateSessionRuntime(
   );
   // While the activation queues for capacity, publish waiting-resource so
   // clients see the constraint instead of silence (ADR 0040 §4).
+  const waiterAbort = new AbortController();
   if (runId !== undefined) {
-    void deps.publishWaitingResourceWhileQueued(runId);
+    void deps.publishWaitingResourceWhileQueued(runId, waiterAbort.signal);
   }
-  const admission = await admissionPromise;
+  let admission: Awaited<typeof admissionPromise>;
+  try {
+    admission = await admissionPromise;
+  } finally {
+    waiterAbort.abort();
+  }
   if (!admission.ok) {
     if (admission.code === 'memory-pressure') {
       const memoryError = new Error(`runtime-memory-pressure: ${admission.message}`);
@@ -473,9 +479,20 @@ export async function refreshWorkerRssSample(
 export async function publishWaitingResourceWhileQueued(
   deps: HostRuntimeKernel,
   runId: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (signal?.aborted) {
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 10));
+    if (signal?.aborted) {
+      return;
+    }
+    const run = deps.runRegistry.get(runId);
+    if (!run || run.phase !== 'accepted') {
+      return;
+    }
     if (deps.residencyController.getCounts().waiterCount > 0) {
       deps.runRegistry.updatePhase(runId, 'waiting-resource', 'runtime-capacity');
       return;

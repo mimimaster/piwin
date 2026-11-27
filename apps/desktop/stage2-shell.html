@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>piwin Stage 2 — Workbench Shell</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #14171d;
+        color: #e6ebf2;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+        font-size: 12px;
+      }
+      #shell-app {
+        height: 100%;
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-bottom: 1px solid #2b3240;
+      }
+      .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .pill {
+        padding: 2px 8px;
+        border-radius: 6px;
+        background: #202633;
+        border: 1px solid #364154;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      #composer-textarea {
+        width: 100%;
+        height: 68px;
+        resize: none;
+        border-radius: 8px;
+        border: 1px solid #3b465c;
+        background: #1b202b;
+        color: #eef3fa;
+        padding: 8px 10px;
+        font-size: 13px;
+      }
+      #stage2-log {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: #93a4be;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="shell-app" role="region" aria-label="piwin lightweight workbench shell">
+      <div class="row">
+        <strong>piwin Stage 2 — Content Surface Authority</strong>
+        <span class="pill" id="s2-phase">phase=boot</span>
+        <span class="pill" id="s2-gen">gen=0</span>
+        <span class="pill" id="s2-host">host=starting</span>
+        <span class="pill" id="s2-job">job=pending</span>
+        <span class="pill" id="s2-ime">ime=idle</span>
+      </div>
+      <textarea
+        id="composer-textarea"
+        aria-label="Conversation composer input"
+        placeholder="Composer draft & IME input verification surface"
+      ></textarea>
+      <div id="stage2-log" role="status" aria-live="polite">initializing...</div>
+    </main>
+    <script type="module" src="/src/content-surface/stage2-shell-main.ts"></script>
+  </body>
+</html>

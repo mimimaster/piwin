@@ -30,6 +30,7 @@ export const OAUTH_TRAY_PROVIDER_ORDER: readonly SubscriptionOauthProviderId[] =
   'xai',
   'github-copilot',
   'devin',
+  'google-ai-plan',
 ];
 
 export type TrayProviderMeta = {
@@ -108,6 +109,15 @@ const BUILTIN_PROVIDER_META: Record<SubscriptionOauthProviderId, TrayProviderMet
     iconId: 'devin',
     markClass: 'devin',
     supportsLiveQuota: true,
+  },
+  'google-ai-plan': {
+    title: 'Google AI Ultra',
+    titleEn: 'Google AI Ultra',
+    tagline: 'Google AI Ultra 订阅',
+    taglineEn: 'Google AI Ultra Subscription',
+    iconId: 'google-ai-plan',
+    markClass: 'google-ai-plan',
+    supportsLiveQuota: false,
   },
 };
 

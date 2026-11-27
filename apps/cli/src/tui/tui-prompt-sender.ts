@@ -95,6 +95,7 @@ export class TuiPromptSender {
     if (this.waiting.length === 0) return false;
     const taken = this.waiting.splice(0);
     this.handBack(taken);
+    taken[0]?.settle();
     this.options.onHint(`已取回 ${taken.length} 条未发出的消息`);
     return true;
   }

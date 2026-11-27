@@ -373,4 +373,19 @@ describe('ArtifactStatic', () => {
     expect(base?.textContent).not.toContain('contain: paint');
     expect(base?.textContent).toContain('overflow-y: visible');
   });
+
+  it('strips CSS-escaped unsafe urls in style blocks and inline styles including SVG elements', async () => {
+    const htmlWithEscapedStyle =
+      '<style>.bad { background: u\\72l("asset://localhost/secret"); }</style><p>ok</p>';
+    const sanitizedHtml = await sanitizeStaticArtifactSource(htmlWithEscapedStyle);
+    expect(sanitizedHtml).not.toContain('<style');
+    expect(sanitizedHtml).not.toContain('asset://');
+    expect(sanitizedHtml).toContain('<p>ok</p>');
+
+    const svgWithUnsafeInlineStyle =
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" style="fill: \\75rl(https://evil.test/x)"></rect></svg>';
+    const sanitizedSvg = await sanitizeStaticArtifactSource(svgWithUnsafeInlineStyle);
+    expect(sanitizedSvg).not.toContain('evil.test');
+    expect(sanitizedSvg).toContain('<rect');
+  });
 });

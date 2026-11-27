@@ -12,10 +12,10 @@ export async function extractReadableText(
   signal?: AbortSignal,
 ): Promise<ExtractedReadable> {
   const outline = extractOutlineFromHtml(html);
+  if (signal?.aborted) {
+    throw new Error('fetch timed out before page parsing');
+  }
   try {
-    if (signal?.aborted) {
-      throw new Error('fetch timed out before page parsing');
-    }
     const linkedom = await import('linkedom');
     if (signal?.aborted) {
       throw new Error('fetch timed out before page parsing');
@@ -35,7 +35,10 @@ export async function extractReadableText(
         outline,
       };
     }
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error;
+    }
     // optional deps missing or parse failed
   }
   return {

@@ -123,6 +123,11 @@ const ENGLISH = {
       degraded: 'Stripped (IOSurface reclaim)',
     },
   },
+  contentUnitSection: 'Content unit reclamation',
+  contentUnitMode: 'Policy mode',
+  contentUnitNativeState: 'Native authority',
+  contentUnitCounts: 'Evaluations / would-discard / retired',
+  contentUnitSkipTop: 'Top skip / protection reasons',
 };
 
 const CHINESE: typeof ENGLISH = {
@@ -248,6 +253,11 @@ const CHINESE: typeof ENGLISH = {
       degraded: '已剥离（释放 IOSurface 显存）',
     },
   },
+  contentUnitSection: '内容单元回收观测 Content unit',
+  contentUnitMode: '策略模式 Mode',
+  contentUnitNativeState: '原生权威 Authority',
+  contentUnitCounts: '评估 / 可回收命中 / 已退役',
+  contentUnitSkipTop: '主要保护/跳过原因',
 };
 
 export function memoryDiagnosticsCopy(locale: DesktopLocale) {

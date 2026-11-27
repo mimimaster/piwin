@@ -80,6 +80,9 @@ export function CustomPresetsPanel(props: {
   const [readItemsByPath, setReadItemsByPath] = useState<ReadonlyMap<string, SystemPromptFileReadItem>>(
     () => new Map(),
   );
+  const readItemsRef = useRef(readItemsByPath);
+  readItemsRef.current = readItemsByPath;
+  const stackRequestSeqRef = useRef(0);
   const initializedRef = useRef(false);
   const lastSyncedPresetRef = useRef<{
     id: string;
@@ -185,11 +188,19 @@ export function CustomPresetsPanel(props: {
   }, [refreshCandidates]);
 
   const refreshStackContents = useCallback(
-    async (paths: readonly string[]): Promise<ReadonlyMap<string, SystemPromptFileReadItem>> => {
+    async (
+      paths: readonly string[],
+      options?: { mergeSingle?: boolean },
+    ): Promise<ReadonlyMap<string, SystemPromptFileReadItem>> => {
+      const mergeSingle = options?.mergeSingle === true;
+      const requestSeq = mergeSingle ? stackRequestSeqRef.current : ++stackRequestSeqRef.current;
       if (!hostRequest || paths.length === 0) {
-        const empty = new Map<string, SystemPromptFileReadItem>();
-        setReadItemsByPath(empty);
-        return empty;
+        if (!mergeSingle) {
+          const empty = new Map<string, SystemPromptFileReadItem>();
+          setReadItemsByPath(empty);
+          return empty;
+        }
+        return readItemsRef.current;
       }
       try {
         const response = await hostRequest({
@@ -197,19 +208,32 @@ export function CustomPresetsPanel(props: {
           paths: [...paths],
           ...(!isRemote && effectiveProjectPath ? { projectPath: effectiveProjectPath } : {}),
         });
-        if (!response.success) return readItemsByPath;
+        if (!response.success) return readItemsRef.current;
         const data = response.data as SystemPromptFilesReadData | undefined;
-        const map = new Map<string, SystemPromptFileReadItem>();
+        const incoming = new Map<string, SystemPromptFileReadItem>();
         for (const item of data?.files ?? []) {
-          map.set(item.path, item);
+          incoming.set(item.path, item);
         }
-        setReadItemsByPath(map);
-        return map;
+        if (mergeSingle) {
+          setReadItemsByPath((prev) => {
+            const next = new Map(prev);
+            for (const [key, item] of incoming) {
+              next.set(key, item);
+            }
+            return next;
+          });
+          return incoming;
+        }
+        if (stackRequestSeqRef.current !== requestSeq) {
+          return readItemsRef.current;
+        }
+        setReadItemsByPath(incoming);
+        return incoming;
       } catch {
-        return readItemsByPath;
+        return readItemsRef.current;
       }
     },
-    [effectiveProjectPath, hostRequest, isRemote, readItemsByPath],
+    [effectiveProjectPath, hostRequest, isRemote],
   );
 
   useEffect(() => {
@@ -263,7 +287,7 @@ export function CustomPresetsPanel(props: {
   }
 
   async function openSingleFilePreview(filePath: string): Promise<void> {
-    const latestMap = await refreshStackContents([filePath]);
+    const latestMap = await refreshStackContents([filePath], { mergeSingle: true });
     const item = latestMap.get(filePath);
     const fileName = item?.fileName ?? promptFileDisplayName(filePath);
     props.onOpenPreview({
@@ -479,10 +503,10 @@ export function CustomPresetsPanel(props: {
       return;
     }
     setScopeMode('projects');
-    pendingProjectsPresetRef.current = null;
     const nextPaths = checked
       ? Array.from(new Set([...savedScopeInfo.boundPaths, targetPath]))
       : savedScopeInfo.boundPaths.filter((item) => item !== targetPath);
+    pendingProjectsPresetRef.current = nextPaths.length === 0 ? activePreset.id : null;
     void props.onApplyPresetScope(activePreset.id, activePreset.name, {
       scope: 'projects',
       projectPaths: nextPaths,

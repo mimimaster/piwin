@@ -152,6 +152,8 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
   );
   const stateRef = useRef(state);
   stateRef.current = state;
+  const localeRef = useRef(props.locale);
+  localeRef.current = props.locale;
   const [composer, setComposer] = useState('');
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const [resumeModel, setResumeModel] = useState<ModelRef | null>(null);
@@ -255,6 +257,9 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
 
   useEffect(() => {
     let cancelled = false;
+    if (stateRef.current.activeSessionId !== props.sessionId) {
+      dispatch({ type: 'session/set', sessionId: props.sessionId, awaitTranscript: true });
+    }
     dispatch({ type: 'host/status', ready: props.hostClient.isReady(), mock: false });
     setComposer('');
     setResumeModel(null);
@@ -293,7 +298,7 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
           dispatch({
             type: 'error',
             message:
-              props.locale === 'zh-CN'
+              localeRef.current === 'zh-CN'
                 ? '多窗格只能打开有效的 Chat 或项目会话。'
                 : 'Multi-pane can only open valid Chat or project conversations.',
           });
@@ -340,7 +345,7 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
     return () => {
       cancelled = true;
     };
-  }, [hydrateForegroundRun, props.hostClient, props.locale, props.sessionId]);
+  }, [hydrateForegroundRun, props.hostClient, props.sessionId]);
 
   useEffect(() => {
     const streamEventBuffer = createStreamEventBuffer({

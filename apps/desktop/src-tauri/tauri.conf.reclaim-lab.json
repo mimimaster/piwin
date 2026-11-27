@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "piwin-reclaim-lab",
+  "identifier": "app.piwinwin.desktop.reclaim-lab",
+  "build": {
+    "beforeBuildCommand": {
+      "script": "PIWIN_RECLAIM_LAB=1 pnpm exec tsc -b && PIWIN_RECLAIM_LAB=1 pnpm exec vite build",
+      "cwd": ".."
+    }
+  },
+  "app": {
+    "windows": []
+  },
+  "bundle": {
+    "targets": ["app"]
+  }
+}

@@ -21,6 +21,15 @@ export function MemoryDiagnosticsDetails(props: {
   const episode = data?.episode;
   const time = sample?.timestampMs === undefined ? undefined : new Date(sample.timestampMs);
   const motionPolicy = describeVisualDegradationPolicy(data, locale);
+  const policy = data?.contentUnitPolicy;
+  const nativeUnit = data?.contentUnitNative;
+  const topSkipReasons = policy
+    ? Object.entries(policy.skippedByReason)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([reason, count]) => `${reason} (${count})`)
+        .join(', ')
+    : '';
   return (
     <div className="memory-diag-technical">
       <section>
@@ -62,6 +71,35 @@ export function MemoryDiagnosticsDetails(props: {
         ))}
         <MemoryDiagNote>{copy.motionPolicyNote}</MemoryDiagNote>
       </section>
+      {policy === undefined && nativeUnit === undefined ? null : (
+        <section data-testid="memory-diag-content-unit">
+          <h3>{copy.contentUnitSection}</h3>
+          {policy === undefined ? null : (
+            <>
+              <MemoryDiagRow label={copy.contentUnitMode}>
+                {policy.effectiveMode}
+                {policy.mode !== policy.effectiveMode ? ` (configured: ${policy.mode})` : ''}
+                {policy.circuitOpen ? ' · circuit-open' : ''}
+              </MemoryDiagRow>
+              <MemoryDiagRow label={copy.contentUnitCounts}>
+                {`${policy.evaluations} / ${policy.wouldDiscardCount} / ${policy.executedDiscardCount}`}
+              </MemoryDiagRow>
+              <MemoryDiagRow label={copy.contentUnitSkipTop}>
+                {topSkipReasons || '—'}
+              </MemoryDiagRow>
+            </>
+          )}
+          {nativeUnit === undefined ? null : (
+            <MemoryDiagRow label={copy.contentUnitNativeState}>
+              {`${nativeUnit.state} · gen ${nativeUnit.generation}`}
+              {nativeUnit.activePid === undefined ? '' : ` · PID ${nativeUnit.activePid}`}
+              {nativeUnit.activeFootprintBytes === undefined
+                ? ''
+                : ` · ${formatBytes(nativeUnit.activeFootprintBytes)}`}
+            </MemoryDiagRow>
+          )}
+        </section>
+      )}
       <section data-testid="memory-diag-recovery-detail">
         <h3>{copy.checks}</h3>
         {props.checks.map((check) => (

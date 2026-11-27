@@ -457,6 +457,44 @@ estimates, explains protected content and disabled recovery actions, and keeps
 native/episode/check codes in a collapsed technical section. The classifier,
 reclamation authority and task/draft/visibility protection remain unchanged.
 
+## Desktop content-unit reclamation addendum (2026-11-26)
+
+Packaged macOS experiments (`docs/notes/2026-11-26-desktop-reclaim-phase1-experiment.md`,
+`docs/notes/2026-11-26-desktop-reclaim-stage2-verification.md`,
+`docs/notes/2026-11-26-desktop-reclaim-stage3-rollout.md`) established the
+exact physical and lifecycle boundary for reclaiming Desktop WebContent memory:
+
+- **Cross-layer contract (`@piwin/contracts`)**: `desktop-content-unit.ts`
+  defines the content-unit lifecycle state machine (`visible` / `paused` /
+  `releasing` / `released` / `restoring` / `failed`), protection reasons,
+  versioned checkpoints (`ContentUnitCheckpoint`), teardown receipts with
+  OS-confirmed old-process retirement (`ContentUnitTeardownReceipt`), restore
+  receipts with Host subscription `revision`/`fenceSeq` catch-up
+  (`ContentUnitRestoreReceipt`), unexpected termination notices, and native
+  authority snapshots.
+- **Native teardown authority (`apps/desktop/src-tauri/src/content_surface/`)**:
+  Default builds keep `tauri/unstable` disabled; enabling `content-surface-child`
+  activates `Window::add_child` physical child WebViews, serialized transition
+  authorization (generation, checkpoint, protection, cooldown/backoff, and
+  shared-PID peer checks), and graceful shutdown cleanup in `app_shutdown`.
+  On macOS, `wry 0.57.1`'s `InnerWebView::drop` retains the underlying
+  `WKWebView`, so authorized teardown invokes `-[WKWebView _close]` before
+  `webview.close()` plus peer `_clearWebProcessCache` (retiring 2+ GiB
+  WebContent processes in ~35 ms and reducing steady WebContent footprint by
+  >60% vs in-place reload). Unexpected WebContent crashes are monitored via
+  XNU `kqueue(EVFILT_PROC | NOTE_EXIT)` + `EVFILT_USER` wakeups so detection is
+  sub-millisecond and immune to macOS App Nap `nanosleep` timer coalescing.
+- **Observation-first rollout & hard protections**: Automatic whole-window
+  recycle remains paused (`enabled: false`, visible-but-blurred trigger removed).
+  The workbench mounts `content-unit-policy.ts` in `'observe'` mode by default
+  (`piwin.desktop.content-surface.policy.v1`), recording eligibility and skip
+  reasons in the Memory diagnostics panel without destroying views. Rolling
+  back from `'active'` to `'observe'` or `'off'` switches only the policy flag
+  and leaves stored checkpoints readable. Visible views, IME/active input,
+  >16,000-char unpersistable drafts, pending attachment chips, active PTYs,
+  recordings, and unverified interactive canvases remain protected. Windows
+  WebView2 requires separate packaged validation before opting in.
+
 ## Disjoint transcript recovery addendum (2026-11-08)
 
 A bounded Host tail may have no resident message ids after a delivery gap.

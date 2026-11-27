@@ -89,19 +89,19 @@ export function isSafeRemoteCommand(command: HostCommand): boolean {
       // Shape/spawn-override rejection is shared with contracts; remote still
       // applies opaque project-id policy and session-id length bounds.
       return isAgentCliOpenInput(input) &&
-        (input.sessionId === undefined || isSafeRemoteId(input.sessionId)) &&
+        (input.sessionId === undefined || isSafeRemoteSegmentId(input.sessionId)) &&
         isSafeRemoteProjectLocator(input.projectPath);
     }
     case 'tui/open': {
       const input: unknown = command.input;
       return isEmbeddedTuiOpenInput(input) &&
-        (input.sessionId === undefined || isSafeRemoteId(input.sessionId)) &&
+        (input.sessionId === undefined || isSafeRemoteSegmentId(input.sessionId)) &&
         isSafeRemoteProjectLocator(input.projectPath);
     }
-    case 'agents/cli-sync': return isSafeRemoteId(command.sessionId) &&
+    case 'agents/cli-sync': return isSafeRemoteSegmentId(command.sessionId) &&
       (command.preserveNative === undefined || typeof command.preserveNative === 'boolean');
-    case 'agents/cli-snapshot': return isSafeRemoteId(command.sessionId);
-    case 'agents/cli-status': return isSafeRemoteId(command.sessionId);
+    case 'agents/cli-snapshot': return isSafeRemoteSegmentId(command.sessionId);
+    case 'agents/cli-status': return isSafeRemoteSegmentId(command.sessionId);
     case 'session/backend-input-respond':
       return isBackendUserInputRespondCommand(command) && isSafeRemoteId(command.sessionId) &&
         isSafeRemoteId(command.requestId) && isSafeRemoteId(command.generationId) &&
@@ -664,12 +664,7 @@ export function isSafeRemoteCommand(command: HostCommand): boolean {
         Array.isArray(command.paths) &&
         command.paths.length > 0 &&
         command.paths.length <= MAX_SYSTEM_PROMPT_STACK_FILES &&
-        command.paths.every(
-          (entry) =>
-            typeof entry === 'string' &&
-            entry.length <= 4096 &&
-            isSupportedSystemPromptFilePath(entry),
-        )
+        command.paths.every(isSafeRemoteSystemPromptRelativePath)
       );
     case 'preview/read-trusted-text':
       // Config-root-relative only. Reject absolute paths, traversal, and
@@ -789,7 +784,39 @@ export function isSafeQueuedTurnCommand(
 }
 
 export function isSafeRemoteId(value: string): boolean {
-  return value.length > 0 && value.length <= 256;
+  return (
+    value.length > 0 &&
+    value.length <= 256 &&
+    !value.includes('\0') &&
+    !value.includes('\\') &&
+    !value.includes('..')
+  );
+}
+
+export function isSafeRemoteSegmentId(value: string): boolean {
+  return isSafeRemoteId(value) && !value.includes('/') && value !== '.';
+}
+
+export function isSafeRemoteSystemPromptRelativePath(entry: unknown): boolean {
+  if (typeof entry !== 'string' || entry.length > 4096) {
+    return false;
+  }
+  const trimmed = entry.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.includes('\0') ||
+    trimmed.includes('\\') ||
+    trimmed.startsWith('~') ||
+    trimmed.startsWith('/') ||
+    /^[A-Za-z]:/.test(trimmed)
+  ) {
+    return false;
+  }
+  const segments = trimmed.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    return false;
+  }
+  return isSupportedSystemPromptFilePath(trimmed);
 }
 
 /**

@@ -57,7 +57,7 @@ describe('auth CLI', () => {
       data: { loginId: 'unused' },
     });
     await expect(runAuthCommand(client, ['login', 'Not/Valid'])).rejects.toThrow(
-      /kimi-coding\|openai-codex\|anthropic\|xai\|github-copilot\|devin\|<extension-provider>/,
+      /kimi-coding\|openai-codex\|anthropic\|xai\|github-copilot\|devin\|google-ai-plan\|<extension-provider>/,
     );
     expect(client.handleCommand).not.toHaveBeenCalled();
   });

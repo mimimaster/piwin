@@ -5,6 +5,7 @@ export type SubscriptionAuthServiceOptions = {
   piwinRoot?: string;
   piAgentDir?: string;
   port?: SubscriptionAuthPort;
+  allowPublicModelNetwork?: boolean;
   now?: () => number;
   /** Pi CLI opens the auth URL itself. Host must do the same on this machine. */
   openAuthUrl?: (url: string) => void;

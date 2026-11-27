@@ -141,7 +141,7 @@ describe('OauthPage & SubscriptionAccountsPanel', () => {
     expect(container!.querySelector('[data-testid="settings-oauth"]')).toBeTruthy();
     expect(container!.querySelector('[data-testid="subscription-accounts"]')).toBeTruthy();
 
-    for (const id of ['kimi-coding', 'openai-codex', 'anthropic', 'anthropic-claude-code', 'xai', 'github-copilot', 'devin']) {
+    for (const id of ['kimi-coding', 'openai-codex', 'anthropic', 'anthropic-claude-code', 'xai', 'github-copilot', 'devin', 'google-ai-plan']) {
       const card = container!.querySelector(`[data-testid="subscription-account-${id}"]`);
       expect(card).toBeTruthy();
       const stateBadge = container!.querySelector(`[data-testid="subscription-account-state-${id}"]`);

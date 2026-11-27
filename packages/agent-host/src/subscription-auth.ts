@@ -20,6 +20,7 @@ import {
 } from './subscription-auth-credentials.js';
 import { thinkingLevelsFromPiMap } from './map-thinking-level.js';
 import { registerDevinOauthProvider } from './devin/register-devin-provider.js';
+import { registerGoogleAiPlanOauthProvider } from './google-ai-plan/register-google-ai-plan-provider.js';
 
 export type SubscriptionCredentialType = 'oauth' | 'api_key';
 
@@ -167,6 +168,7 @@ export type CreateSubscriptionAuthPortOptions = {
   /** Host shutdown cancels the first public-provider catalog pull. */
   signal?: AbortSignal;
   modelsPath?: string;
+  allowPublicModelNetwork?: boolean;
   /**
    * Enabled, immutable provider extension entries selected by Host Runtime,
    * each with the one provider id it claimed. Only that id is registered
@@ -206,6 +208,7 @@ export async function createSubscriptionAuthPort(
         extensionProviders,
         extensionProviderNames,
         options.signal,
+        options.allowPublicModelNetwork,
       );
   const entitlements = new Map<string, ReadonlySet<string>>();
 
@@ -353,6 +356,7 @@ async function createDefaultRuntime(
   /** Filled with each claimed provider's `registerProvider` display name. */
   providerNames: Map<string, string>,
   signal?: AbortSignal,
+  allowPublicModelNetwork = true,
 ): Promise<PiModelRuntimeLike> {
   signal?.throwIfAborted();
   const piModule = (await import('@earendil-works/pi-coding-agent')) as unknown as {
@@ -384,6 +388,9 @@ async function createDefaultRuntime(
     // Pass the runtime itself: Pi's `registerProvider` reads `this.builtins`,
     // so a detached method reference throws "reading 'get'" of undefined.
     registerDevinOauthProvider(runtime as { registerProvider(id: string, config: object): void });
+    registerGoogleAiPlanOauthProvider(
+      runtime as { registerProvider(id: string, config: object): void },
+    );
     if (extensionProviders.length > 0) {
       await registerSubscriptionExtensions(
         runtime as { registerProvider(id: string, config: object): void; refresh(options: { allowNetwork: boolean; providers?: string[] }): Promise<unknown> },
@@ -393,7 +400,7 @@ async function createDefaultRuntime(
         providerNames,
       );
       const publicIds = extensionProviders.filter((entry) => entry.kind === 'model').map((entry) => entry.providerId);
-      if (publicIds.length > 0) {
+      if (allowPublicModelNetwork && publicIds.length > 0) {
         signal?.throwIfAborted();
         const result = await runtime.refresh({
           providers: publicIds, allowNetwork: true,

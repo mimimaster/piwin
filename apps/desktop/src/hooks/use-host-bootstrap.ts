@@ -102,14 +102,19 @@ export function useHostBootstrap(args: UseHostBootstrapArgs) {
   const extensionUi = useExtensionUiRequests(args.activeSessionId);
   const backendInput = useBackendUserInput(args.activeSessionId);
 
+  const argsRef = useRef(args);
+  argsRef.current = args;
+
   useEffect(() => {
     const streamEventBuffer = createStreamEventBuffer({
-      dispatch: args.dispatch,
-      slimSettledShellOutput: () => args.hostClient.supportsCommand('session/tool-output'),
+      dispatch: argsRef.current.dispatch,
+      slimSettledShellOutput: () => argsRef.current.hostClient.supportsCommand('session/tool-output'),
     });
     let cancelled = false;
     const runtime = {
-      args,
+      get args() {
+        return argsRef.current;
+      },
       isCancelled: () => cancelled,
       localeRef,
       streamEventBuffer,

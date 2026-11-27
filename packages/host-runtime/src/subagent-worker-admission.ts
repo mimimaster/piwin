@@ -8,7 +8,7 @@ import type { SessionRuntimeResidencyController } from './sessions/session-runti
 
 export type SubagentWorkerAdmissionDeps = {
   refreshWorkerRssSample: () => Promise<void>;
-  publishWaitingResourceWhileQueued: (runId: string) => Promise<void>;
+  publishWaitingResourceWhileQueued: (runId: string, signal?: AbortSignal) => Promise<void>;
   residencyController: SessionRuntimeResidencyController;
 };
 
@@ -18,15 +18,21 @@ export function createSubagentWorkerAdmission(
   return {
     async begin(input): Promise<WorkerAdmission> {
       await deps.refreshWorkerRssSample();
+      const waiterAbort = new AbortController();
       if (input.runId !== undefined) {
-        void deps.publishWaitingResourceWhileQueued(input.runId);
+        void deps.publishWaitingResourceWhileQueued(input.runId, waiterAbort.signal);
       }
-      const result = await deps.residencyController.beginActivation(
-        input.sessionId,
-        input.runtimeGenerationId,
-        input.signal,
-        { ephemeral: true },
-      );
+      let result: Awaited<ReturnType<SessionRuntimeResidencyController['beginActivation']>>;
+      try {
+        result = await deps.residencyController.beginActivation(
+          input.sessionId,
+          input.runtimeGenerationId,
+          input.signal,
+          { ephemeral: true },
+        );
+      } finally {
+        waiterAbort.abort();
+      }
       if (!result.ok) {
         if (result.code === 'memory-pressure') {
           throw Object.assign(new Error(`runtime-memory-pressure: ${result.message}`), {

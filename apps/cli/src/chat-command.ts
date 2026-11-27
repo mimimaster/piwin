@@ -33,6 +33,23 @@ import {
  * `piwin chat` subcommand: argv handling, host lifecycle, and output.
  */
 
+function matchesTargetSessionPush(
+  push: HostPush,
+  targetSessionId: string | undefined,
+  targetRunId: string | undefined,
+): boolean {
+  if (targetSessionId === undefined) return false;
+  if (push.type === 'run/terminal' || push.type === 'run/updated') {
+    if (push.run.sessionId !== targetSessionId) return false;
+    if (targetRunId !== undefined && push.run.runId !== targetRunId) return false;
+    return true;
+  }
+  if ('sessionId' in push && typeof push.sessionId === 'string') {
+    return push.sessionId === targetSessionId;
+  }
+  return false;
+}
+
 export function printCliWaitingResource(push: HostPush, seen: { printed: boolean }): void {
   if (seen.printed || push.type !== 'run/updated' || push.run.phase !== 'waiting-resource') {
     return;
@@ -103,6 +120,7 @@ export async function commandChat(argv: string[]): Promise<void> {
     }
   }
 
+  const rawProjectArg = readOption(argv, '--project')?.trim();
   const projectPath = parseOptionalProject(argv);
   const mock = parseMock(argv);
   const mode = parseMode(argv);
@@ -129,13 +147,14 @@ export async function commandChat(argv: string[]): Promise<void> {
     return;
   }
   if (attachTarget) {
-    if (projectPath && !/^project-[a-f0-9]{24}$/.test(projectPath)) {
+    if (rawProjectArg && !/^project-[a-f0-9]{24}$/.test(rawProjectArg)) {
       console.error(
         'Attached to a Host; --project must be a Host projectId, not a local folder.',
       );
       process.exitCode = 1;
       return;
     }
+    const attachedProjectId = rawProjectArg || null;
     const client = await connectCliAttachedHost(attachTarget);
     let resolveAttachedCompletion: (() => void) | undefined;
     let rejectAttachedCompletion: ((error: Error) => void) | undefined;
@@ -153,6 +172,9 @@ export async function commandChat(argv: string[]): Promise<void> {
     }, attachedPromptTimeoutMs);
     const attachedOutput = createChatOutput(outputFormat);
     const attachedWaiting = { printed: false };
+    let targetSessionId: string | undefined;
+    let targetRunId: string | undefined;
+    const bufferedAttachedEvents: Array<Extract<HostPush, { type: 'event' }>> = [];
     const answerAttachedExtensionUi = createCliExtensionUiPushResponder((command) =>
       client.request(command),
     );
@@ -163,7 +185,18 @@ export async function commandChat(argv: string[]): Promise<void> {
     const answerAttachedBackendInput = createCliBackendUserInputResponder((command) =>
       client.request(command),
     );
+    const pushMatchesTarget = (push: HostPush): boolean =>
+      matchesTargetSessionPush(push, targetSessionId, targetRunId);
     const unsubscribe = client.subscribePush((push) => {
+      if (targetSessionId === undefined) {
+        if (push.type === 'event') {
+          bufferedAttachedEvents.push(push);
+        }
+        return;
+      }
+      if (!pushMatchesTarget(push)) {
+        return;
+      }
       if (push.type === 'run/terminal') {
         resolveAttachedCompletion?.();
         return;
@@ -188,7 +221,7 @@ export async function commandChat(argv: string[]): Promise<void> {
         {
           type: 'session/create',
           input: {
-            ...(projectPath ? { projectId: projectPath } : { scope: { kind: 'general' as const } }),
+            ...(attachedProjectId ? { projectId: attachedProjectId } : { scope: { kind: 'general' as const } }),
             ...(agent !== 'pi' ? { agentId: agent } : {}),
           },
         },
@@ -198,6 +231,12 @@ export async function commandChat(argv: string[]): Promise<void> {
         throw new Error(createResponse.error);
       }
       const sessionId = (createResponse.data as { sessionId: string }).sessionId;
+      targetSessionId = sessionId;
+      for (const buffered of bufferedAttachedEvents.splice(0)) {
+        if (buffered.sessionId === sessionId) {
+          attachedOutput.event(buffered.event);
+        }
+      }
       console.error(`session ${sessionId}`);
       if (imagePath) {
         const saved = await saveAttachedCliImageAttachment({
@@ -211,7 +250,7 @@ export async function commandChat(argv: string[]): Promise<void> {
       const schemeId = readOption(argv, '--scheme')?.trim();
       const refArgs = collectRefArgs(argv);
       const refsResult =
-        refArgs.length > 0 ? await buildCliContextRefs(projectPath, refArgs) : null;
+        refArgs.length > 0 ? await buildCliContextRefs(attachedProjectId, refArgs) : null;
       if (refsResult && !refsResult.ok) {
         console.error(`[ref] ${refsResult.reason}`);
         process.exitCode = 1;
@@ -239,6 +278,7 @@ export async function commandChat(argv: string[]): Promise<void> {
       }
       const attachedRunId = (promptResponse.data as { runId?: string } | undefined)?.runId;
       if (typeof attachedRunId === 'string') {
+        targetRunId = attachedRunId;
         console.error(`run ${attachedRunId}`);
       }
       await attachedCompletion;
@@ -281,10 +321,24 @@ export async function commandChat(argv: string[]): Promise<void> {
     runtime.handleCommand(command),
   );
   await applyHostNetworkProxyFromConfig();
+  let localTargetSessionId: string | undefined;
+  let localTargetRunId: string | undefined;
+  const bufferedLocalEvents: Array<Extract<HostPush, { type: 'event' }>> = [];
+  const localPushMatchesTarget = (push: HostPush): boolean =>
+    matchesTargetSessionPush(push, localTargetSessionId, localTargetRunId);
   const runtime: HostRuntime = new HostRuntime({
     mode,
     mock,
     onPush: (push) => {
+      if (localTargetSessionId === undefined) {
+        if (push.type === 'event') {
+          bufferedLocalEvents.push(push);
+        }
+        return;
+      }
+      if (!localPushMatchesTarget(push)) {
+        return;
+      }
       if (push.type === 'run/terminal') {
         resolvePromptCompletion?.();
         return;
@@ -321,6 +375,12 @@ export async function commandChat(argv: string[]): Promise<void> {
       throw new Error(createResponse.error);
     }
     const sessionId = (createResponse.data as { sessionId: string }).sessionId;
+    localTargetSessionId = sessionId;
+    for (const buffered of bufferedLocalEvents.splice(0)) {
+      if (buffered.sessionId === sessionId) {
+        output.event(buffered.event);
+      }
+    }
     console.error(`session ${sessionId}`);
     const schemeId = readOption(argv, '--scheme')?.trim();
     // CM-18: `--ref <path>` (repeatable) maps to structured context refs.
@@ -349,6 +409,7 @@ export async function commandChat(argv: string[]): Promise<void> {
     }
     const localRunId = (promptResponse.data as { runId?: string } | undefined)?.runId;
     if (typeof localRunId === 'string') {
+      localTargetRunId = localRunId;
       console.error(`run ${localRunId}`);
     }
     await promptCompletion;

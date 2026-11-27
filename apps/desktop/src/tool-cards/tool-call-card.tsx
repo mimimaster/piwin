@@ -174,9 +174,9 @@ export function ToolCallCard(props: ToolCallCardProps): ReactElement {
     props.collapseWhenTerminal === true && tool.status !== 'running';
   const hasExpandableBody = toolHasExpandableBody(tool);
   const isShellTool = isShellFamilyTool(tool);
-  const canLazyReadToolOutput = Boolean(
-    useContext(ToolOutputReaderContext) && useContext(ToolOutputMessageContext),
-  );
+  const toolOutputReader = useContext(ToolOutputReaderContext);
+  const toolOutputMessage = useContext(ToolOutputMessageContext);
+  const canLazyReadToolOutput = Boolean(toolOutputReader && toolOutputMessage);
   const displayName = tool.presentation?.title ?? tool.toolName;
   const kind = tool.presentation?.kind ?? 'unknown';
   const recoveredArgs = recoverToolArgsFromInputPreview(tool.presentation?.inputPreview);

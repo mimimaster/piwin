@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>piwin Reclaim Lab — Shell</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+        background: #14161a;
+        color: #e6ebf2;
+        font-size: 12px;
+      }
+      #shell-root {
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        border-bottom: 1px solid #2b313c;
+        height: 100%;
+      }
+      .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .badge {
+        padding: 2px 8px;
+        border-radius: 6px;
+        background: #232833;
+        border: 1px solid #384152;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      #draft-input {
+        flex: 1;
+        min-width: 260px;
+        background: #1c2028;
+        color: #e6ebf2;
+        border: 1px solid #384152;
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 12px;
+      }
+      #status-log {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        color: #9aa8bd;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="shell-root">
+      <div class="row">
+        <strong id="lab-title">piwin-reclaim-lab (Shell)</strong>
+        <span class="badge" id="badge-group">group=?</span>
+        <span class="badge" id="badge-workload">workload=?</span>
+        <span class="badge" id="badge-host">host=starting</span>
+        <span class="badge" id="badge-job">job=pending</span>
+        <span class="badge" id="badge-phase">phase=boot</span>
+      </div>
+      <div class="row">
+        <span class="badge" id="badge-mem">content=?</span>
+        <input id="draft-input" type="text" readonly value="Composer draft holder" />
+      </div>
+      <div id="status-log">initializing...</div>
+    </div>
+    <script type="module" src="/src/reclaim-lab/lab-shell-main.ts"></script>
+  </body>
+</html>

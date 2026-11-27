@@ -4,7 +4,6 @@ import {
   AUTO_RECYCLE_COOLDOWN_MS,
   AUTO_RECYCLE_HIDDEN_MS,
   AUTO_RECYCLE_RETRY_MS,
-  AUTO_RECYCLE_UNFOCUSED_IDLE_MS,
   installMemoryAutoRecycle,
 } from './memory-auto-recycle.js';
 import { MEMORY_PRESSURE_CRITICAL_BYTES } from './memory-pressure.js';
@@ -28,9 +27,25 @@ describe('installMemoryAutoRecycle', () => {
     setVisibility('visible');
   });
 
-  it('recycles after 60s hidden when footprint is critical, idle, and no modal is open', () => {
+  it('stays paused by default unless explicitly enabled', () => {
     const recover = vi.fn(() => ({ allowed: true, checks: [] }));
     const dispose = installMemoryAutoRecycle({
+      isRunActive: () => false,
+      getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES + 1,
+      isUiBlockingModalOpen: () => false,
+      recover,
+    });
+
+    setVisibility('hidden');
+    vi.advanceTimersByTime(AUTO_RECYCLE_HIDDEN_MS * 10);
+    expect(recover).not.toHaveBeenCalled();
+    dispose();
+  });
+
+  it('recycles after 60s hidden when explicitly enabled, footprint is critical, idle, and no modal is open', () => {
+    const recover = vi.fn(() => ({ allowed: true, checks: [] }));
+    const dispose = installMemoryAutoRecycle({
+      enabled: true,
       isRunActive: () => false,
       getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES + 1,
       isUiBlockingModalOpen: () => false,
@@ -49,6 +64,7 @@ describe('installMemoryAutoRecycle', () => {
   it('cancels scheduled recycle when window becomes visible before timeout', () => {
     const recover = vi.fn(() => ({ allowed: true, checks: [] }));
     const dispose = installMemoryAutoRecycle({
+      enabled: true,
       isRunActive: () => false,
       getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES + 1,
       recover,
@@ -68,6 +84,7 @@ describe('installMemoryAutoRecycle', () => {
     let modalOpen = false;
     const recover = vi.fn(() => ({ allowed: true, checks: [] }));
     const dispose = installMemoryAutoRecycle({
+      enabled: true,
       isRunActive: () => runActive,
       getFootprintBytes: () => footprint,
       isUiBlockingModalOpen: () => modalOpen,
@@ -99,6 +116,7 @@ describe('installMemoryAutoRecycle', () => {
   it('skips auto-recycle when protected renderer surfaces (open PTY/settings/subpage) are active', () => {
     const recover = vi.fn(() => ({ allowed: true, checks: [] }));
     const dispose = installMemoryAutoRecycle({
+      enabled: true,
       isRunActive: () => false,
       getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES,
       isUiBlockingModalOpen: () => false,
@@ -116,6 +134,7 @@ describe('installMemoryAutoRecycle', () => {
     let now = 1_000_000;
     const recover = vi.fn(() => ({ allowed: true, checks: [] }));
     const dispose = installMemoryAutoRecycle({
+      enabled: true,
       isRunActive: () => false,
       getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES,
       isUiBlockingModalOpen: () => false,
@@ -145,6 +164,7 @@ describe('installMemoryAutoRecycle', () => {
     let runActive = true;
     const recover = vi.fn(() => ({ allowed: true, checks: [] }));
     const dispose = installMemoryAutoRecycle({
+      enabled: true,
       isRunActive: () => runActive,
       getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES,
       isUiBlockingModalOpen: () => false,
@@ -163,41 +183,19 @@ describe('installMemoryAutoRecycle', () => {
     dispose();
   });
 
-  it('recycles after unfocused idle on visible macOS windows and resets on focus or input', () => {
-    let runActive = false;
+  it('never recycles a visible window merely because it lost focus', () => {
     const recover = vi.fn(() => ({ allowed: true, checks: [] }));
     const dispose = installMemoryAutoRecycle({
-      isRunActive: () => runActive,
-      getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES,
+      enabled: true,
+      isRunActive: () => false,
+      getFootprintBytes: () => MEMORY_PRESSURE_CRITICAL_BYTES + 1,
       isUiBlockingModalOpen: () => false,
       recover,
     });
 
     window.dispatchEvent(new Event('blur'));
-    vi.advanceTimersByTime(AUTO_RECYCLE_UNFOCUSED_IDLE_MS - 1);
+    vi.advanceTimersByTime(60 * 60_000);
     expect(recover).not.toHaveBeenCalled();
-
-    // User focus cancels the scheduled unfocused recycle.
-    window.dispatchEvent(new Event('focus'));
-    vi.advanceTimersByTime(AUTO_RECYCLE_UNFOCUSED_IDLE_MS);
-    expect(recover).not.toHaveBeenCalled();
-
-    // Input activity while blurred also cancels.
-    window.dispatchEvent(new Event('blur'));
-    vi.advanceTimersByTime(AUTO_RECYCLE_UNFOCUSED_IDLE_MS / 2);
-    window.dispatchEvent(new Event('keydown'));
-    vi.advanceTimersByTime(AUTO_RECYCLE_UNFOCUSED_IDLE_MS);
-    expect(recover).not.toHaveBeenCalled();
-
-    // Active run skips then retries once run ends while still blurred.
-    runActive = true;
-    window.dispatchEvent(new Event('blur'));
-    vi.advanceTimersByTime(AUTO_RECYCLE_UNFOCUSED_IDLE_MS);
-    expect(recover).not.toHaveBeenCalled();
-
-    runActive = false;
-    vi.advanceTimersByTime(AUTO_RECYCLE_RETRY_MS);
-    expect(recover).toHaveBeenCalledTimes(1);
     dispose();
   });
 });

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "piwin-stage2-lab",
+  "identifier": "app.piwinwin.desktop.stage2-lab",
+  "build": {
+    "beforeBuildCommand": {
+      "script": "PIWIN_STAGE2_LAB=1 pnpm exec tsc -b && PIWIN_STAGE2_LAB=1 pnpm exec vite build",
+      "cwd": ".."
+    }
+  },
+  "app": {
+    "windows": []
+  },
+  "bundle": {
+    "targets": ["app"]
+  }
+}

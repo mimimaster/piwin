@@ -208,6 +208,7 @@ export function useSessionResume(input: {
         if (!ticketMatches()) return;
         if (!activation.ok) {
           dispatchNotification(pushError(activation.error));
+          dispatch({ type: 'session/load-messages', sessionId, messages: [] });
           return;
         }
         if (!activation.trusted && context?.quiet !== true) {

@@ -27,6 +27,7 @@ export type LocalShellAccessOptions = {
 export class LocalShellAccess {
   private opening: Promise<LocalShellAccessData> | undefined;
   private server: HostServer | undefined;
+  private generation = 0;
 
   public constructor(private readonly options: LocalShellAccessOptions) {}
 
@@ -40,13 +41,17 @@ export class LocalShellAccess {
   }
 
   public async dispose(): Promise<void> {
+    this.generation += 1;
+    const opening = this.opening;
+    this.opening = undefined;
+    await opening?.catch(() => undefined);
     const server = this.server;
     this.server = undefined;
-    this.opening = undefined;
     await server?.stop();
   }
 
   private async start(): Promise<LocalShellAccessData> {
+    const myGeneration = this.generation;
     const options = this.options;
     const authToken = randomUUID();
     const server = new HostServer({
@@ -65,6 +70,10 @@ export class LocalShellAccess {
         : { idempotencyRegistry: options.idempotencyRegistry }),
     });
     const address = await server.start();
+    if (this.generation !== myGeneration) {
+      await server.stop();
+      throw new Error('LocalShellAccess disposed');
+    }
     this.server = server;
     return { endpoint: address.url, authToken };
   }
