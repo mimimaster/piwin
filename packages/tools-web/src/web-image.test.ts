@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_WEB_IMAGE_BYTES,
   fetchWebImage,
+  findPageImageCandidates,
   findPageImageUrl,
   formatWebImageOutput,
   normalizeWebImageMimeType,
@@ -65,11 +66,38 @@ describe('findPageImageUrl', () => {
   it('returns undefined when a page has no usable image', () => {
     expect(findPageImageUrl('<p>no pictures here</p>', 'https://example.com/')).toBeUndefined();
   });
+
+  it('collects deduplicated page image candidates with alt metadata', () => {
+    const html = `
+      <html><head><title>Gallery</title>
+        <meta property="og:image" content="/hero.png" />
+      </head><body>
+        <img src="/pixel.gif" width="1" height="1" />
+        <img src="/hero.png" alt="Dup" />
+        <img src="/detail.jpg" alt="Close up" />
+      </body></html>`;
+    expect(findPageImageCandidates(html, 'https://example.com/p', 4)).toEqual([
+      {
+        imageUrl: 'https://example.com/hero.png',
+        pageUrl: 'https://example.com/p',
+        pageTitle: 'Gallery',
+      },
+      {
+        imageUrl: 'https://example.com/detail.jpg',
+        pageUrl: 'https://example.com/p',
+        pageTitle: 'Gallery',
+        alt: 'Close up',
+      },
+    ]);
+  });
 });
 
 describe('pageTitleForImage', () => {
-  it('reads the page title', () => {
+  it('reads the page title and decodes HTML entities', () => {
     expect(pageTitleForImage('<title> NVIDIA B300 </title>')).toBe('NVIDIA B300');
+    expect(pageTitleForImage('<title>&quot;Cosmic Cliffs&quot; &amp; Stars &#39;22</title>')).toBe(
+      '"Cosmic Cliffs" & Stars \'22',
+    );
   });
 });
 
@@ -142,6 +170,36 @@ describe('fetchWebImage', () => {
 
   it('caps the downloaded bytes', () => {
     expect(MAX_WEB_IMAGE_BYTES).toBe(8 * 1024 * 1024);
+  });
+
+  it('allows images larger than the 1 MiB text fetch cap up to 8 MiB', async () => {
+    const largeImage = new Uint8Array(1_500_000);
+    largeImage[0] = 0x89;
+    largeImage[1] = 0x50;
+    const result = await fetchWebImage({
+      url: 'https://cdn.example.com/large.png',
+      fetchImpl: async () =>
+        new Response(largeImage, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        }),
+    });
+    expect(result.bytes.byteLength).toBe(1_500_000);
+  });
+
+  it('reports a clear timeout error when fetchTimeoutMs elapses', async () => {
+    await expect(
+      fetchWebImage({
+        url: 'https://cdn.example.com/slow.png',
+        config: { fetchTimeoutMs: 15 },
+        fetchImpl: (_input, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new DOMException('The operation was aborted.', 'AbortError'));
+            });
+          }),
+      }),
+    ).rejects.toThrow('web image timed out after 15ms');
   });
 });
 

@@ -71,8 +71,71 @@ describe('createWebImageTool', () => {
     expect(new Uint8Array(bytes)).toEqual(PNG_BYTES);
     if (result.ok) {
       expect(result.output).toContain(`mediaId: ${attachment.id}`);
+      expect(result.output).toContain(`piwin-media://${attachment.id}`);
+      expect(result.output).toContain(`data-piwin-media="${attachment.id}"`);
       expect(result.details?.imageUrl).toBe('https://cdn.example.com/b300.png');
       expect(result.details?.pageUrl).toBe('https://example.com/b300');
+      expect(attachment.sourceUrl).toBe('https://example.com/b300');
+      expect(attachment.sourceTitle).toBe('B300');
+    }
+  });
+
+  it('supports batch items with attribution, partial success, and max-batch cap', async () => {
+    const tool = createWebImageTool({
+      mediaRoot,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url === 'https://cdn.example.com/fail.png') {
+          return new Response('missing', { status: 404 });
+        }
+        return new Response(PNG_PAYLOAD, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      },
+    });
+
+    const tooMany = await tool.prepareArgs?.(
+      {
+        items: [
+          { url: 'https://cdn.example.com/1.png' },
+          { url: 'https://cdn.example.com/2.png' },
+          { url: 'https://cdn.example.com/3.png' },
+          { url: 'https://cdn.example.com/4.png' },
+          { url: 'https://cdn.example.com/5.png' },
+        ],
+      },
+      context,
+      new AbortController().signal,
+    );
+    expect(tooMany?.ok).toBe(false);
+
+    const result = await tool.execute(
+      {
+        items: [
+          {
+            url: 'https://cdn.example.com/ok.png',
+            pageUrl: 'https://example.com/article',
+            title: 'Article Title',
+            caption: 'Hero view',
+          },
+          { url: 'https://cdn.example.com/fail.png' },
+        ],
+      },
+      new AbortController().signal,
+      context,
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const attachments = result.details?.attachments as MediaAttachmentRef[];
+      expect(attachments).toHaveLength(1);
+      expect(attachments[0]?.sourceUrl).toBe('https://example.com/article');
+      expect(attachments[0]?.sourceTitle).toBe('Article Title');
+      expect(attachments[0]?.caption).toBe('Hero view');
+      expect(result.output).toContain('status: partial');
+      expect(result.output).toContain('piwin-media://<mediaId>');
+      expect(result.output).toContain('data-piwin-media="<mediaId>"');
     }
   });
 

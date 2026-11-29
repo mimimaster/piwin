@@ -187,7 +187,9 @@ function omitExternalWebSearch(policy: SessionToolPolicy): SessionToolPolicy {
   return {
     ...policy,
     enabledFamilies: policy.enabledFamilies.filter((family) => family !== 'web-search'),
-    hostTools: policy.hostTools.filter((tool) => tool.name !== 'web_search'),
+    hostTools: policy.hostTools.filter(
+      (tool) => tool.name !== 'web_search' && tool.name !== 'web_image_search',
+    ),
   };
 }
 

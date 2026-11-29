@@ -14,7 +14,7 @@
 import type { WebConfig } from '@piwin/contracts';
 import { resolveFetchCaps } from './fetch-caps.js';
 import { anySignal, fetchHttpDocument, looksLikeHtml, type FetchHostResolver } from './fetch-transport.js';
-import { extractTitleFallback } from './readable-extract.js';
+import { decodeHtmlEntities, extractTitleFallback } from './readable-extract.js';
 import { resolveWebConfig } from './search-provider.js';
 
 /** Bitmap types the media vault accepts for a fetched web image. */
@@ -66,11 +66,40 @@ export function normalizeWebImageMimeType(
   return WEB_IMAGE_MIME_TYPES.find((allowed) => allowed === normalized);
 }
 
+export type PageImageCandidate = {
+  imageUrl: string;
+  pageUrl: string;
+  pageTitle?: string;
+  alt?: string;
+};
+
 /**
- * Pick the image a page presents as its own (`og:image` and friends), falling
- * back to the first usable `<img>`. Returns an absolute http(s) URL.
+ * Pick representative images a page presents (`og:image` / `twitter:image`
+ * first, then usable `<img>` elements), deduplicated by URL.
  */
-export function findPageImageUrl(html: string, baseUrl: string): string | undefined {
+export function findPageImageCandidates(
+  html: string,
+  baseUrl: string,
+  limit = 3,
+): PageImageCandidate[] {
+  const max = Math.min(Math.max(limit, 1), 10);
+  const pageTitle = pageTitleForImage(html);
+  const candidates: PageImageCandidate[] = [];
+  const seen = new Set<string>();
+  const push = (imageUrl: string | undefined, alt?: string): void => {
+    if (!imageUrl || seen.has(imageUrl) || candidates.length >= max) {
+      return;
+    }
+    seen.add(imageUrl);
+    const trimmedAlt = alt?.trim();
+    candidates.push({
+      imageUrl,
+      pageUrl: baseUrl,
+      ...(pageTitle !== undefined ? { pageTitle } : {}),
+      ...(trimmedAlt ? { alt: trimmedAlt } : {}),
+    });
+  };
+
   const metaCandidates = new Map<string, string>();
   for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
     const attributes = readTagAttributes(tag);
@@ -83,27 +112,79 @@ export function findPageImageUrl(html: string, baseUrl: string): string | undefi
   for (const key of PAGE_IMAGE_META_KEYS) {
     const meta = metaCandidates.get(key);
     const resolved = meta === undefined ? undefined : resolveImageCandidate(meta, baseUrl);
-    if (resolved) {
-      return resolved;
-    }
+    push(resolved);
   }
 
   for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
+    if (candidates.length >= max) {
+      break;
+    }
     const attributes = readTagAttributes(tag);
+    if (attributes['width'] === '1' || attributes['height'] === '1') {
+      continue;
+    }
     const source =
       attributes['src']?.trim() || firstSrcsetCandidate(attributes['srcset']);
     const resolved = source ? resolveImageCandidate(source, baseUrl) : undefined;
-    if (resolved) {
-      return resolved;
-    }
+    const alt = attributes['alt'] ? decodeHtmlEntities(attributes['alt']).trim() : undefined;
+    push(resolved, alt);
   }
-  return undefined;
+  return candidates;
+}
+
+/**
+ * Pick the image a page presents as its own (`og:image` and friends), falling
+ * back to the first usable `<img>`. Returns an absolute http(s) URL.
+ */
+export function findPageImageUrl(html: string, baseUrl: string): string | undefined {
+  return findPageImageCandidates(html, baseUrl, 1)[0]?.imageUrl;
 }
 
 /** Page title for tool output; never used as a file name. */
 export function pageTitleForImage(html: string): string | undefined {
-  const title = extractTitleFallback(html)?.trim();
-  return title ? title : undefined;
+  const raw = extractTitleFallback(html)?.trim();
+  if (!raw) return undefined;
+  const decoded = decodeHtmlEntities(raw).trim();
+  return decoded ? decoded : undefined;
+}
+
+/**
+ * Fetch HTML for a page (or inspect a direct image URL) and return candidate
+ * image URLs under the same SSRF rules without downloading image bodies.
+ */
+export async function fetchPageImageCandidates(
+  options: FetchWebImageOptions & { maxCandidates?: number },
+): Promise<PageImageCandidate[]> {
+  const config = resolveWebConfig(options.config);
+  const caps = resolveFetchCaps(config);
+  const maxHtmlBytes = Math.min(caps.bodyMaxBytes, 512 * 1024);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.fetchTimeoutMs);
+  const signal = options.signal
+    ? anySignal([options.signal, controller.signal])
+    : controller.signal;
+  try {
+    const document = await fetchDocument(options, config, maxHtmlBytes, signal);
+    const directMimeType = normalizeWebImageMimeType(document.contentType);
+    if (directMimeType) {
+      return [{ imageUrl: document.finalUrl, pageUrl: document.finalUrl }];
+    }
+    if (!document.contentType.toLowerCase().includes('html') && !looksLikeHtml(document.rawText)) {
+      return [];
+    }
+    return findPageImageCandidates(
+      document.rawText,
+      document.finalUrl,
+      options.maxCandidates ?? 3,
+    );
+  } catch (error) {
+    if (controller.signal.aborted && !options.signal?.aborted) {
+      throw new Error(`web image timed out after ${config.fetchTimeoutMs}ms: ${options.url}`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /**
@@ -113,8 +194,7 @@ export function pageTitleForImage(html: string): string | undefined {
  */
 export async function fetchWebImage(options: FetchWebImageOptions): Promise<FetchedWebImage> {
   const config = resolveWebConfig(options.config);
-  const caps = resolveFetchCaps(config);
-  const maxBytes = Math.min(caps.bodyMaxBytes, MAX_WEB_IMAGE_BYTES);
+  const maxBytes = MAX_WEB_IMAGE_BYTES;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), config.fetchTimeoutMs);
   const signal = options.signal
@@ -163,12 +243,17 @@ export async function fetchWebImage(options: FetchWebImageOptions): Promise<Fetc
       bytes: requireImageBytes(imageDocument.rawBytes),
       discovery: 'page',
     };
+  } catch (error) {
+    if (controller.signal.aborted && !options.signal?.aborted) {
+      throw new Error(`web image timed out after ${config.fetchTimeoutMs}ms: ${options.url}`);
+    }
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-/** Model-facing output: facts plus the rule that the user already sees it. */
+/** Model-facing output: facts plus inline/Artifact placement guidance. */
 export function formatWebImageOutput(result: FetchedWebImage, mediaId: string): string {
   const lines = [
     'status: success',
@@ -184,7 +269,7 @@ export function formatWebImageOutput(result: FetchedWebImage, mediaId: string): 
   lines.push(`byteSize: ${String(result.bytes.byteLength)}`);
   lines.push(`mediaId: ${mediaId}`);
   lines.push(
-    'note: the image is already attached to this message and visible to the user. Do not repeat the URL as markdown or paste base64.',
+    `note: the image is already attached to this message and visible to the user. Do not repeat external URLs or paste base64. To place it inline inside prose, use ![caption](piwin-media://${mediaId}). To embed it in an HTML Artifact, use <img data-piwin-media="${mediaId}" alt="...">.`,
   );
   return lines.join('\n');
 }

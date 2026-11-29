@@ -19,8 +19,12 @@ describe('web_search tool definition', () => {
     expect(plain.note).toBeUndefined();
   });
 
-  it('still registers web_search and web_fetch', () => {
-    expect(createWebToolDefinitions().map((tool) => tool.descriptor.name)).toEqual(['web_search', 'web_fetch']);
+  it('registers web_search, web_fetch, and web_image_search', () => {
+    expect(createWebToolDefinitions().map((tool) => tool.descriptor.name)).toEqual([
+      'web_search',
+      'web_fetch',
+      'web_image_search',
+    ]);
   });
 });
 

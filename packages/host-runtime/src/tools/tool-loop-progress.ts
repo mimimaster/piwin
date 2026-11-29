@@ -87,6 +87,8 @@ const INSPECT_NAMES = new Set([
   'tree',
   'web_search',
   'web-search',
+  'web_image_search',
+  'web-image-search',
   'web_fetch',
   'web-fetch',
   'fetch_url',

@@ -21,6 +21,7 @@ import type { FetchHostResolver } from './fetch-transport.js';
 import { WebSearchError, webSearchWithDiagnostics } from './search-provider.js';
 import type { WebRuntimeCredentials } from './runtime-credentials.js';
 import type { WebSearchModelDelegate } from './model-search-delegate.js';
+import { createWebImageSearchToolDefinition } from './image-search-tool-definition.js';
 
 /**
  * Model-visible `web_search` output. JSON (hits drive citation cards); a native
@@ -291,5 +292,11 @@ export function createWebToolDefinitions(
         return { ok: true, output: formatWebFetchOutput(result) };
       },
     },
+    createWebImageSearchToolDefinition({
+      config,
+      credentials,
+      delegate,
+      resolveHostAddresses,
+    }),
   ];
 }

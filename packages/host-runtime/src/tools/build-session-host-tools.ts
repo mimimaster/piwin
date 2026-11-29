@@ -294,7 +294,7 @@ export async function buildSessionHostTools(
     const webSearchReady = shouldExposeExternalWebSearch(searchRoute);
     tools.push(
       ...webRegistration.tools.filter(
-        (tool) => tool.descriptor.name !== 'web_search' || webSearchReady,
+        (tool) => tool.family !== 'web-search' || webSearchReady,
       ),
     );
     // web_image turns a page/image URL into a session media asset so a reply can

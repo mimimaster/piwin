@@ -152,6 +152,12 @@ export type MediaAttachmentRef = {
   width?: number;
   height?: number;
   source: 'paste' | 'drop' | 'file-picker' | 'generated';
+  /** Original web page URL where a fetched web image came from (http/https only). */
+  sourceUrl?: string;
+  /** Display title of the source page or image attribution label. */
+  sourceTitle?: string;
+  /** Short caption or description for display beneath/alongside the image. */
+  caption?: string;
 };
 
 export type PromptInput = {

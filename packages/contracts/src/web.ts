@@ -791,3 +791,5 @@ export function planDevinLogoutSearch(
   const otherEnabled = sources.some((source) => source.enabled && source.kind !== 'devin');
   return { disableDevin: true, enableDuckDuckGo: !otherEnabled };
 }
+
+export * from './web-image-search.js';

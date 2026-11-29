@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { SearchHit, WebSearchSource, WebSearchSourceAttempt } from '@piwin/contracts';
 import { createDevinProvider } from './devin-search-provider.js';
+import { decodeHtmlEntities } from './readable-extract.js';
 
 export type SearchProviderOptions = {
   limit: number;
@@ -248,7 +249,7 @@ function mergeSpawnEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
   return merged;
 }
 
-function runCliCapture(
+export function runCliCapture(
   command: string,
   argv: string[],
   signal?: AbortSignal,
@@ -540,15 +541,4 @@ function unwrapDuckDuckGoRedirect(href: string): string {
 
 function stripTags(value: string): string {
   return value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-}
-
-function decodeHtmlEntities(value: string): string {
-  return value
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#x27;/g, "'")
-    .replace(/&nbsp;/g, ' ');
 }
