@@ -1442,6 +1442,36 @@ describe('MarkdownView file references', () => {
     expect(container.querySelector('annotation')?.textContent).toContain('E=mc^2');
   });
 
+  it('renders single-dollar, \\(...\\), and \\[...\\] math while preserving prose prices', async () => {
+    const sample = [
+      '总人数为 $5 + 4 + 1 = 10$ 人。',
+      '当 $0<x<1$ 时，行内 \\(a^2 + b^2 = c^2\\) 成立。',
+      '\\[\nP = \\frac{20}{120} = \\frac{1}{6}\n\\]',
+      '答案：$\\dfrac{1}{6}$',
+      '价格是 $100，折扣后 $50。',
+    ].join('\n\n');
+
+    const { container } = renderMarkdown(
+      <MarkdownView text={sample} renderingPhase="completed" />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const annotations = [...container.querySelectorAll('annotation')].map((el) =>
+      (el.textContent ?? '').trim(),
+    );
+    expect(annotations).toContain('5 + 4 + 1 = 10');
+    expect(annotations).toContain('0<x<1');
+    expect(annotations).toContain('a^2 + b^2 = c^2');
+    expect(annotations).toContain('P = \\frac{20}{120} = \\frac{1}{6}');
+    expect(annotations).toContain('\\dfrac{1}{6}');
+    expect(container.querySelector('.katex-display')).not.toBeNull();
+    expect(container.textContent).toContain('$100');
+    expect(container.textContent).toContain('$50');
+  });
+
   it('shows HTML tag mentions as text instead of creating DOM nodes', () => {
     const { container } = renderMarkdown(
       <MarkdownView text="Use the <div> element and </div> to wrap." renderingPhase="completed" />,

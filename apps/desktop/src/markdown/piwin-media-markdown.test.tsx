@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { MediaAttachmentRef } from '@piwin/contracts';
+import * as mediaUtils from '../media/media-utils';
+import * as previewBitmap from '../media/media-preview-bitmap';
+import { MarkdownView } from './MarkdownView';
+import { extractInlinePiwinMediaIds, parsePiwinMediaId } from './piwin-media-markdown';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+describe('piwin-media-markdown helpers', () => {
+  it('parses valid piwin-media:// ids and rejects traversal or unsafe schemes', () => {
+    expect(parsePiwinMediaId('piwin-media://asset_1-a.png')).toBe('asset_1-a.png');
+    expect(parsePiwinMediaId('piwin-media://../secret')).toBeUndefined();
+    expect(parsePiwinMediaId('piwin-media://a/b')).toBeUndefined();
+    expect(parsePiwinMediaId('piwin-media://a?x=1')).toBeUndefined();
+    expect(parsePiwinMediaId('https://example.com/a.png')).toBeUndefined();
+    expect(parsePiwinMediaId('javascript:alert(1)')).toBeUndefined();
+  });
+
+  it('extracts inline media ids while ignoring fenced and inline code spans', () => {
+    const markdown = [
+      'Here is one: ![Nebula](piwin-media://media-1)',
+      'With title: ![Chart](piwin-media://media-2 "Title")',
+      'Inline code `![Ignored](piwin-media://media-3)` should not match.',
+      '```markdown',
+      '![Also ignored](piwin-media://media-4)',
+      '```',
+    ].join('\n');
+    expect([...extractInlinePiwinMediaIds(markdown)]).toEqual(['media-1', 'media-2']);
+  });
+});
+
+describe('MarkdownView inline piwin-media rendering', () => {
+  let container: HTMLElement;
+  let root: Root;
+  let previousActEnvironment: boolean | undefined;
+
+  beforeEach(() => {
+    previousActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    globalThis.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+    vi.restoreAllMocks();
+  });
+
+  it('preserves piwin-media:// through Streamdown sanitize/harden and renders InlineSessionMediaImage', async () => {
+    const resolveSpy = vi
+      .spyOn(mediaUtils, 'resolveMediaPreviewUrl')
+      .mockResolvedValue('asset://nebula.png');
+    const limitSpy = vi
+      .spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref')
+      .mockResolvedValue({ url: 'blob:inline-thumb', owned: true });
+
+    const attachments: MediaAttachmentRef[] = [
+      {
+        id: 'media-1',
+        kind: 'media',
+        path: '/tmp/piwin/media/s1/nebula.png',
+        mimeType: 'image/png',
+        byteSize: 1024,
+        source: 'generated',
+        sourceUrl: 'https://example.com/nebula-page',
+        sourceTitle: 'NASA Nebula',
+      },
+    ];
+
+    await act(async () => {
+      root.render(
+        <MarkdownView
+          text={'Look at this:\n\n![Carina Nebula](piwin-media://media-1)'}
+          mediaAttachments={attachments}
+          locale="en"
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const figure = container.querySelector<HTMLElement>('[data-testid="md-inline-media"]');
+    expect(figure).not.toBeNull();
+    expect(figure?.getAttribute('data-piwin-media-id')).toBe('media-1');
+    expect(container.querySelector('.md-inline-media-caption')?.textContent).toBe('Carina Nebula');
+    expect(container.querySelector('[data-testid="media-preview-source"]')?.textContent).toContain(
+      'NASA Nebula',
+    );
+    expect(resolveSpy).toHaveBeenCalledWith('/tmp/piwin/media/s1/nebula.png');
+    expect(limitSpy).toHaveBeenCalled();
+  });
+});

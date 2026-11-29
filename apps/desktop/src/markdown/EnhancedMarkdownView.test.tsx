@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { PiwinUiProvider } from '@piwin/ui-kit';
 import { PIWIN_APPEARANCE_DARK } from '../theme/appearance-tokens';
 import { EnhancedMarkdownView } from './EnhancedMarkdownView';
+import { loadStreamdownMathPlugin } from './streamdown-math-plugin.js';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -202,5 +203,26 @@ describe('EnhancedMarkdownView', () => {
   it('opts out of the shell-wide user-select: none', () => {
     const article = renderView('hello').querySelector('[data-testid="enhanced-markdown"]');
     expect(article?.hasAttribute('data-selectable')).toBe(true);
+  });
+
+  it('renders single-dollar and LaTeX bracket math without shifting line IDs', async () => {
+    await loadStreamdownMathPlugin();
+    const doc = ['第一行 $5 + 4 + 1 = 10$ 结束', '', '第二段 \\[x = 1\\]', '', '第三段 \\(y = 2\\)'].join(
+      '\n',
+    );
+    const elem = renderView(doc);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const annotations = [...elem.querySelectorAll('annotation')].map((el) =>
+      (el.textContent ?? '').trim(),
+    );
+    expect(annotations).toContain('5 + 4 + 1 = 10');
+    expect(annotations).toContain('x = 1');
+    expect(annotations).toContain('y = 2');
+    const lineIds = [...elem.querySelectorAll('.enhanced-line-wrapper')].map((el) =>
+      el.getAttribute('data-line-id'),
+    );
+    expect(lineIds[2]).toMatch(/^paragraph-5-/);
   });
 });

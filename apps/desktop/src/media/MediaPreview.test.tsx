@@ -9,6 +9,7 @@ import { MediaPreview } from './MediaPreview';
 import * as mediaUtils from './media-utils';
 import * as previewBitmap from './media-preview-bitmap';
 import * as previewUrlCache from './media-preview-url-cache';
+import * as externalUrl from '../platform/open-external-url';
 import { clearMediaAspectsForTests, readMediaAspect } from './media-aspect-memory';
 
 declare global {
@@ -516,5 +517,54 @@ describe('MediaPreview', () => {
 
     resolveSpy.mockRestore();
     limitSpy.mockRestore();
+  });
+
+  it('renders clickable http(s) source attribution for assistant images and ignores unsafe schemes', () => {
+    const openSpy = vi.spyOn(externalUrl, 'openExternalLink').mockResolvedValue(true);
+    const validAttachment: MediaAttachmentRef = {
+      id: 'web-img-1',
+      kind: 'media',
+      path: '/tmp/piwin/media/session-1/web-image.png',
+      mimeType: 'image/png',
+      byteSize: 2048,
+      source: 'generated',
+      sourceUrl: 'https://www.example.com/gallery/cat',
+      sourceTitle: 'Example Gallery',
+    };
+
+    act(() => {
+      root.render(
+        <MediaPreview attachment={validAttachment} role="assistant" previewUrl="asset://cat.png" />,
+      );
+    });
+
+    const sourceButton = container.querySelector<HTMLButtonElement>(
+      '[data-testid="media-preview-source"]',
+    );
+    expect(sourceButton).not.toBeNull();
+    expect(sourceButton?.textContent).toContain('Example Gallery');
+    expect(sourceButton?.textContent).toContain('example.com');
+
+    act(() => {
+      sourceButton?.click();
+    });
+    expect(openSpy).toHaveBeenCalledWith('https://www.example.com/gallery/cat');
+
+    const unsafeAttachment: MediaAttachmentRef = {
+      ...validAttachment,
+      id: 'web-img-unsafe',
+      sourceUrl: 'javascript:alert(1)',
+    };
+    act(() => {
+      root.render(
+        <MediaPreview
+          attachment={unsafeAttachment}
+          role="assistant"
+          previewUrl="asset://cat.png"
+        />,
+      );
+    });
+    expect(container.querySelector('[data-testid="media-preview-source"]')).toBeNull();
+    openSpy.mockRestore();
   });
 });

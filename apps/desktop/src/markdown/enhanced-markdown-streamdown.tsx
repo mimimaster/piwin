@@ -16,6 +16,7 @@ import { rehypeEmojiIcons } from './rehype-emoji-icons.js';
 import { PathChip } from '../files/path-chip';
 import { MermaidBlock } from './MermaidBlock';
 import { escapeRawHtmlInMarkdown } from './markdown-html-escape';
+import { normalizeMathDelimiters } from './markdown-math-delimiters.js';
 import { isMermaidFenceLanguage, isMathFenceLanguage } from './markdown-math';
 import { MathView } from './markdown-math-view.js';
 import { commentsRenderKey } from '../documents/doc-comments';
@@ -159,7 +160,11 @@ export function EnhancedStreamdownContent({
   onCommentLine,
   lineOffset = 0,
 }: EnhancedStreamdownContentProps): ReactElement {
-  const escapedText = useMemo(() => escapeRawHtmlInMarkdown(text), [text]);
+  const escapedText = useMemo(
+    () =>
+      escapeRawHtmlInMarkdown(normalizeMathDelimiters(text, { preserveLineNumbers: true })),
+    [text],
+  );
   const components = useMemo(
     () =>
       createEnhancedStreamdownComponents({

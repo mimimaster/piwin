@@ -714,3 +714,36 @@ button.att:focus-visible {
   white-space: nowrap;
   border: 0;
 }
+
+.media-preview-source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: 100%;
+  margin-top: var(--s-2);
+  padding: 3px var(--s-3);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-chip);
+  background: var(--surface-2, var(--hover));
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  text-align: left;
+}
+
+.media-preview-source:hover {
+  color: var(--text-1);
+  border-color: var(--line-2, var(--line-1));
+}
+
+.media-preview-source-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-preview-source-host {
+  flex-shrink: 0;
+  opacity: 0.75;
+}

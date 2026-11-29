@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import type { ArtifactActionMessage } from '@piwin/artifact';
 import type {
   FlashcardReviewCard,
+  MediaAttachmentRef,
   ModelProviderConfig,
   ModelRef,
   ThemeManifest,
 } from '@piwin/contracts';
+import { extractInlinePiwinMediaIds } from '../markdown/piwin-media-markdown.js';
 import { AgentLocatorMark } from '../agents/agent-locator.js';
 import { pickArtifactFenceSecurity } from '../artifact/artifact-fence-security';
 import type { ArtifactCanvasTarget } from '../artifact/artifact-canvas-model';
@@ -224,6 +226,27 @@ export function ConversationResponseContent(props: {
   const showHeader = props.showHeader !== false;
   // Toggled from the turn header; only this row's body text swaps.
   const displayText = useReplyWriterDisplayText(message);
+  const mediaAttachments = useMemo(
+    () =>
+      message.attachments.filter(
+        (attachment): attachment is MediaAttachmentRef => attachment.kind === 'media',
+      ),
+    [message.attachments],
+  );
+  const inlineMediaIds = useMemo(
+    () => extractInlinePiwinMediaIds(displayText),
+    [displayText],
+  );
+  const trailingAttachments = useMemo(
+    () =>
+      inlineMediaIds.size === 0
+        ? message.attachments
+        : message.attachments.filter(
+            (attachment) =>
+              attachment.kind !== 'media' || !inlineMediaIds.has(attachment.id),
+          ),
+    [message.attachments, inlineMediaIds],
+  );
   const renderMediaChrome = props.renderMediaChrome === true;
 
   return (
@@ -345,6 +368,7 @@ export function ConversationResponseContent(props: {
           {...(props.onOpenDocument ? { onOpenDocument: props.onOpenDocument } : {})}
           {...(props.projectPath ? { projectPath: props.projectPath } : {})}
           knowledgeCitations={knowledgeCitations}
+          mediaAttachments={mediaAttachments}
         />
       ) : null}
 
@@ -414,7 +438,7 @@ export function ConversationResponseContent(props: {
       ) : null}
       {renderMediaChrome ? (
         <MessageAttachments
-          attachments={message.attachments}
+          attachments={trailingAttachments}
           {...(message.contextRefs ? { contextRefs: message.contextRefs } : {})}
           role="assistant"
           locale={locale}

@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactElement } from 'react';
+import type { MediaAttachmentRef } from '@piwin/contracts';
 import { cjk } from '@streamdown/cjk';
 import {
   canonicalizeArtifactTagBlocks,
@@ -19,6 +20,7 @@ import {
 import { createMarkdownBlockIndex, createMarkdownStreamBlock } from './markdown-stream-blocks.js';
 import { repairStreamingMarkdownTail } from './markdown-stream-repair.js';
 import { escapeRawHtmlInMarkdown } from './markdown-html-escape.js';
+import { normalizeMathDelimiters } from './markdown-math-delimiters.js';
 import { rewriteLocalFileMarkdownLinks } from './markdown-local-links.js';
 import {
   EMPTY_KNOWLEDGE_CITATION_INDEX,
@@ -98,11 +100,34 @@ type MarkdownViewProps = {
   projectPath?: string | null | undefined;
   /** Knowledge citations retrieved in this turn; `[n]` markers that resolve become inline citations. */
   knowledgeCitations?: KnowledgeCitationIndex | undefined;
+  /** Assistant media attachments so `piwin-media://<mediaId>` resolves inline metadata. */
+  mediaAttachments?: readonly MediaAttachmentRef[] | undefined;
 };
 
 const STREAMDOWN_BASE_PLUGINS = { cjk } as const;
-// ADR 0090: emoji → icons after Streamdown's own raw/sanitize/harden passes.
-const STREAMDOWN_REHYPE_PLUGINS = [...Object.values(defaultRehypePlugins), rehypeEmojiIcons];
+const sanitizeWithPiwinMedia = (() => {
+  const base = defaultRehypePlugins.sanitize;
+  if (!Array.isArray(base)) {
+    return base;
+  }
+  const [plugin, rawSchema] = base as [unknown, Record<string, unknown> | undefined];
+  const rawProtocols = (rawSchema?.protocols as Record<string, unknown> | undefined) ?? {};
+  const rawSrc = Array.isArray(rawProtocols.src) ? (rawProtocols.src as string[]) : ['http', 'https'];
+  return [
+    plugin,
+    {
+      ...(rawSchema ?? {}),
+      protocols: {
+        ...rawProtocols,
+        src: rawSrc.includes('piwin-media') ? rawSrc : [...rawSrc, 'piwin-media'],
+      },
+    },
+  ];
+})();
+// ADR 0090 + ADR 0104: allow `piwin-media://` on img src in sanitize and run emoji→icons after harden.
+const STREAMDOWN_REHYPE_PLUGINS = Object.entries(defaultRehypePlugins)
+  .map(([key, plugin]) => (key === 'sanitize' ? sanitizeWithPiwinMedia : plugin))
+  .concat(rehypeEmojiIcons) as NonNullable<ComponentProps<typeof Streamdown>['rehypePlugins']>;
 const MARKDOWN_LINK_SAFETY = { enabled: false };
 /**
  * Streamdown 2.5: `mode="streaming"` + `animated={false}` defers block
@@ -127,7 +152,9 @@ function projectMarkdownForRender(
     const canonical = canonicalizeArtifactTagBlocks(text);
     return projectArtifactMarkdownForRender(
       escapeRawHtmlInMarkdown(
-        linkKnowledgeCitationMarkers(rewriteLocalFileMarkdownLinks(canonical), knowledgeCitations),
+        normalizeMathDelimiters(
+          linkKnowledgeCitationMarkers(rewriteLocalFileMarkdownLinks(canonical), knowledgeCitations),
+        ),
       ),
       !streamMode,
     );
@@ -166,6 +193,7 @@ export function MarkdownView({
   onOpenDocument,
   projectPath = null,
   knowledgeCitations = EMPTY_KNOWLEDGE_CITATION_INDEX,
+  mediaAttachments,
 }: MarkdownViewProps): ReactElement {
   const phase: MarkdownRenderingPhase = renderingPhase ?? 'completed';
   const streamMode = phase === 'streaming';
@@ -233,6 +261,7 @@ export function MarkdownView({
     onOpenDocument,
     projectPath,
     knowledgeCitations,
+    mediaAttachments,
   };
   const streamdownRendererOptionsRef = useRef(streamdownRendererOptions);
   streamdownRendererOptionsRef.current = streamdownRendererOptions;

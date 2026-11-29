@@ -2,7 +2,9 @@
  * Single chat message row wrapper (Agent vs Conversation, user vs assistant vs system).
  */
 import { memo, useMemo, type ReactElement } from 'react';
+import type { MediaAttachmentRef } from '@piwin/contracts';
 import { pickArtifactFenceSecurity } from '../artifact/artifact-fence-security';
+import { extractInlinePiwinMediaIds } from '../markdown/piwin-media-markdown.js';
 import { isAssistantContentEmpty } from './assistant-message-content';
 import { MarkdownView } from '../markdown/MarkdownView';
 import { CitationCards } from './CitationCards';
@@ -97,6 +99,27 @@ const ChatMessageRowContent = (
         : undefined;
     const contextMenu = useDesktopContextMenu();
     const displayText = useReplyWriterDisplayText(message);
+    const mediaAttachments = useMemo(
+      () =>
+        message.attachments.filter(
+          (attachment): attachment is MediaAttachmentRef => attachment.kind === 'media',
+        ),
+      [message.attachments],
+    );
+    const inlineMediaIds = useMemo(
+      () => extractInlinePiwinMediaIds(displayText),
+      [displayText],
+    );
+    const trailingAssistantAttachments = useMemo(
+      () =>
+        inlineMediaIds.size === 0
+          ? message.attachments
+          : message.attachments.filter(
+              (attachment) =>
+                attachment.kind !== 'media' || !inlineMediaIds.has(attachment.id),
+            ),
+      [message.attachments, inlineMediaIds],
+    );
     const knowledgeCitations = useMemo(() => collectKnowledgeCitations(message), [message]);
     const citedKnowledgeSources = useMemo(
       () =>
@@ -387,6 +410,7 @@ const ChatMessageRowContent = (
                   {...(props.onOpenDocument ? { onOpenDocument: props.onOpenDocument } : {})}
                   {...(props.projectPath ? { projectPath: props.projectPath } : {})}
                   knowledgeCitations={knowledgeCitations}
+                  mediaAttachments={mediaAttachments}
                 />
               ) : null}
               {message.searchEvidence !== undefined ? (
@@ -424,7 +448,7 @@ const ChatMessageRowContent = (
         ) : null}
         {message.role === 'assistant' ? (
           <MessageAttachments
-            attachments={message.attachments}
+            attachments={trailingAssistantAttachments}
             {...(message.contextRefs ? { contextRefs: message.contextRefs } : {})}
             role={message.role}
             {...(props.locale !== undefined ? { locale: props.locale } : {})}

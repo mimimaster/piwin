@@ -33,6 +33,22 @@ function skipLinePrefix(markdown: string, index: number): number {
   return cursor;
 }
 
+function findClosingDoubleDollar(markdown: string, from: number): number {
+  let cursor = from;
+  while (cursor < markdown.length) {
+    const char = markdown[cursor];
+    if (char === '\\') {
+      cursor += 2;
+      continue;
+    }
+    if (char === '$' && markdown[cursor + 1] === '$') {
+      return cursor;
+    }
+    cursor += 1;
+  }
+  return -1;
+}
+
 export function escapeRawHtmlInMarkdown(markdown: string): string {
   let output = '';
   let index = 0;
@@ -83,6 +99,25 @@ export function escapeRawHtmlInMarkdown(markdown: string): string {
       index = consumeTo;
       atLineStart = false;
       continue;
+    }
+
+    if (char === '\\' && (markdown[index + 1] === '\\' || markdown[index + 1] === '$')) {
+      output += markdown.slice(index, index + 2);
+      index += 2;
+      atLineStart = false;
+      continue;
+    }
+
+    if (char === '$' && markdown[index + 1] === '$') {
+      const closer = findClosingDoubleDollar(markdown, index + 2);
+      if (closer !== -1) {
+        const consumeTo = closer + 2;
+        const segment = markdown.slice(index, consumeTo);
+        output += segment;
+        index = consumeTo;
+        atLineStart = segment.endsWith('\n');
+        continue;
+      }
     }
 
     if (char === '<' && isHtmlTagStarter(markdown[index + 1])) {

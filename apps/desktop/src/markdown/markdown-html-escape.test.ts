@@ -20,4 +20,10 @@ describe('escapeRawHtmlInMarkdown', () => {
       'See `<div>` and `Array<T>`',
     );
   });
+
+  it('leaves inequalities inside closed $$ math spans alone while still escaping unclosed HTML', () => {
+    expect(escapeRawHtmlInMarkdown('当 $$0<x<1$$ 时')).toBe('当 $$0<x<1$$ 时');
+    expect(escapeRawHtmlInMarkdown('<div>$$a<b$$</div>')).toBe('&lt;div>$$a<b$$&lt;/div>');
+    expect(escapeRawHtmlInMarkdown('$$<script>alert(1)')).toBe('$$&lt;script>alert(1)');
+  });
 });

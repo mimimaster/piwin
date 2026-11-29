@@ -887,3 +887,21 @@ html:not([data-theme-mode='light']) {
   margin-left: 0.35em;
   text-decoration: none;
 }
+
+.markdown .md-inline-media {
+  display: block;
+  margin: 0.85em 0;
+  max-width: min(540px, 100%);
+}
+
+.markdown .md-inline-media img {
+  margin: 0;
+}
+
+.markdown .md-inline-media-caption {
+  display: block;
+  margin-top: var(--s-2);
+  color: var(--text-3);
+  font-size: 0.85em;
+  line-height: 1.4;
+}

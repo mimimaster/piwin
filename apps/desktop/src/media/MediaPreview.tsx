@@ -16,6 +16,7 @@ import { MediaImageContextMenu } from './media-image-context-menu';
 import { buildMediaImageTarget } from './media-image-target';
 import { saveMediaImageAs } from './media-image-actions';
 import { copyImageToClipboard } from '../platform/copy-image-to-clipboard';
+import { openExternalLink } from '../platform/open-external-url';
 import { useLocalFileActions } from '../files/local-file-actions-context';
 import {
   mediaPreviewAssetId,
@@ -42,6 +43,24 @@ function isImageMimeType(mimeType: string): boolean {
 
 function isVideoMimeType(mimeType: string): boolean {
   return mimeType.toLowerCase().startsWith('video/');
+}
+
+function safeSourceLink(rawUrl: string | undefined): { href: string; host: string } | undefined {
+  if (!rawUrl) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return undefined;
+    }
+    return {
+      href: parsed.toString(),
+      host: parsed.hostname.replace(/^www\./i, ''),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -388,6 +407,11 @@ export function MediaPreview(props: {
   }
 
   const showToolbar = !props.compact && isAssistant && !loadFailed && Boolean(thumbUrl);
+  const sourceLink =
+    !props.compact && isAssistant && !loadFailed && Boolean(thumbUrl)
+      ? safeSourceLink(props.attachment.sourceUrl)
+      : undefined;
+  const sourceLabel = props.attachment.sourceTitle?.trim() || sourceLink?.host;
 
   return (
     <>
@@ -482,6 +506,24 @@ export function MediaPreview(props: {
                 <IconExpand width={14} height={14} />
               </button>
             </div>
+          ) : null}
+          {sourceLink && sourceLabel ? (
+            <button
+              type="button"
+              className="media-preview-source"
+              data-testid="media-preview-source"
+              title={sourceLink.href}
+              onClick={(event) => {
+                event.stopPropagation();
+                void openExternalLink(sourceLink.href);
+              }}
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <span className="media-preview-source-label">{sourceLabel}</span>
+              {sourceLabel !== sourceLink.host ? (
+                <span className="media-preview-source-host">{sourceLink.host}</span>
+              ) : null}
+            </button>
           ) : null}
         </div>
       </MediaImageContextMenu>

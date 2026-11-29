@@ -16,6 +16,9 @@ import {
 import { type Components, type ExtraProps } from 'streamdown';
 import { fileNameFromPath, PathChip } from '../files/path-chip.js';
 import type { ArtifactCanvasTarget } from '../artifact/artifact-canvas-model.js';
+import type { MediaAttachmentRef } from '@piwin/contracts';
+import { InlineSessionMediaImage } from './InlineSessionMediaImage.js';
+import { parsePiwinMediaId } from './piwin-media-markdown.js';
 import { lookupIndexedFence } from './markdown-artifact-fence-lookup.js';
 import { useMarkdownBlockStartOffset } from './markdown-stream-blocks.js';
 import {
@@ -67,6 +70,8 @@ export type StreamdownRendererOptions = {
   projectPath: string | null | undefined;
   /** Resolves `[n]` knowledge citation links to their retrieved passage. */
   knowledgeCitations: KnowledgeCitationIndex | undefined;
+  /** Assistant media attachments so `piwin-media://<mediaId>` resolves inline metadata. */
+  mediaAttachments?: readonly MediaAttachmentRef[] | undefined;
   /** Canonical fence ordinal keyed by Streamdown `node.position.start.offset`. */
   ordinalByProjectedStartOffset: ReadonlyMap<number, number>;
   fences: readonly ArtifactFenceRecord[];
@@ -110,23 +115,56 @@ type StreamdownCodeProps = StreamdownElementProps<'code'> & {
   'data-block'?: boolean | string;
 };
 
+function paragraphHasInlinePiwinMedia(node: unknown): boolean {
+  if (!node || typeof node !== 'object') {
+    return false;
+  }
+  const record = node as {
+    tagName?: unknown;
+    properties?: { src?: unknown };
+    children?: unknown[];
+  };
+  if (
+    record.tagName === 'img' &&
+    typeof record.properties?.src === 'string' &&
+    parsePiwinMediaId(record.properties.src) !== undefined
+  ) {
+    return true;
+  }
+  if (!Array.isArray(record.children)) {
+    return false;
+  }
+  return record.children.some(paragraphHasInlinePiwinMedia);
+}
+
 export function createStreamdownComponents(optionsRef: {
   current: StreamdownRendererOptions;
 }): Components {
   const renderParagraph = ({
     children,
-    node: _node,
+    node,
     className,
     ...props
-  }: StreamdownElementProps<'p'>): ReactElement => (
-    <p {...props} className={mergeMarkdownClassNames('md-p', className)}>
-      {renderMarkdownChildren(
-        children,
-        optionsRef.current.onOpenDocument,
-        optionsRef.current.projectPath,
-      )}
-    </p>
-  );
+  }: StreamdownElementProps<'p'>): ReactElement => {
+    const content = renderMarkdownChildren(
+      children,
+      optionsRef.current.onOpenDocument,
+      optionsRef.current.projectPath,
+    );
+    const mergedClass = mergeMarkdownClassNames('md-p', className);
+    if (paragraphHasInlinePiwinMedia(node)) {
+      return (
+        <div {...(props as ComponentProps<'div'>)} className={mergedClass}>
+          {content}
+        </div>
+      );
+    }
+    return (
+      <p {...props} className={mergedClass}>
+        {content}
+      </p>
+    );
+  };
 
   const renderHeading =
     (level: number) =>
@@ -399,6 +437,20 @@ export function createStreamdownComponents(optionsRef: {
     ...props
   }: StreamdownElementProps<'img'>): ReactElement => {
     if (!src) return <span className="md-image-fallback">{alt || 'Image unavailable'}</span>;
+    const piwinMediaId = parsePiwinMediaId(src);
+    if (piwinMediaId) {
+      const matched = optionsRef.current.mediaAttachments?.find(
+        (attachment) => attachment.id === piwinMediaId,
+      );
+      return (
+        <InlineSessionMediaImage
+          mediaId={piwinMediaId}
+          alt={alt}
+          attachment={matched}
+          locale={optionsRef.current.locale}
+        />
+      );
+    }
     const localImagePath = localMarkdownImagePath(src);
     if (localImagePath) {
       const assetSrc = convertLocalFileSrc(localImagePath);
