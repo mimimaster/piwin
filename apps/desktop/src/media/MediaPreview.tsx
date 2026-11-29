@@ -174,6 +174,7 @@ export function MediaPreview(props: {
   lightboxUrl?: string | undefined;
   compact?: boolean | undefined;
   hero?: boolean | undefined;
+  variant?: 'default' | 'inline-editorial' | undefined;
   role?: 'user' | 'assistant' | 'system' | 'tool' | undefined;
   locale?: 'zh-CN' | 'en' | undefined;
   /** Test override; production bubbles read session identity from context. */
@@ -406,12 +407,21 @@ export function MediaPreview(props: {
     );
   }
 
-  const showToolbar = !props.compact && isAssistant && !loadFailed && Boolean(thumbUrl);
+  const isInlineEditorial = props.variant === 'inline-editorial';
+  const showToolbar =
+    !props.compact && !isInlineEditorial && isAssistant && !loadFailed && Boolean(thumbUrl);
   const sourceLink =
     !props.compact && isAssistant && !loadFailed && Boolean(thumbUrl)
       ? safeSourceLink(props.attachment.sourceUrl)
       : undefined;
   const sourceLabel = props.attachment.sourceTitle?.trim() || sourceLink?.host;
+  const inlineCaption =
+    props.attachment.caption?.trim() || props.attachment.sourceTitle?.trim() || undefined;
+  const showInlineFooter =
+    isInlineEditorial &&
+    !loadFailed &&
+    Boolean(thumbUrl) &&
+    Boolean(inlineCaption || sourceLink || !props.compact);
 
   return (
     <>
@@ -427,7 +437,9 @@ export function MediaPreview(props: {
           className={
             props.compact
               ? 'media-chip-container'
-              : `media-preview-container${props.hero ? ' is-hero' : ''}`
+              : isInlineEditorial
+                ? 'media-preview-container is-inline-editorial'
+                : `media-preview-container${props.hero ? ' is-hero' : ''}`
           }
           data-testid="media-preview-container"
         >
@@ -436,7 +448,9 @@ export function MediaPreview(props: {
             className={
               props.compact
                 ? 'media-chip-thumb-button'
-                : `media-preview-image-button${props.hero ? ' is-hero' : ''}`
+                : isInlineEditorial
+                  ? 'media-preview-image-button is-inline-editorial'
+                  : `media-preview-image-button${props.hero ? ' is-hero' : ''}`
             }
             onClick={openLightbox}
             onMouseDown={(event) => event.stopPropagation()}
@@ -447,7 +461,9 @@ export function MediaPreview(props: {
               className={
                 props.compact
                   ? 'media-chip-thumb'
-                  : `media-preview-image${props.hero ? ' is-hero' : ''}`
+                  : isInlineEditorial
+                    ? 'media-preview-image is-inline-editorial'
+                    : `media-preview-image${props.hero ? ' is-hero' : ''}`
               }
               src={thumbUrl}
               alt={fileLabel}
@@ -507,7 +523,57 @@ export function MediaPreview(props: {
               </button>
             </div>
           ) : null}
-          {sourceLink && sourceLabel ? (
+          {showInlineFooter ? (
+            <div
+              className="media-inline-footer"
+              data-testid="media-inline-footer"
+              onClick={(event) => event.stopPropagation()}
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              {inlineCaption ? (
+                <span className="media-inline-footer-caption" title={inlineCaption}>
+                  {inlineCaption}
+                </span>
+              ) : (
+                <span className="media-inline-footer-caption" />
+              )}
+              <span className="media-inline-footer-actions">
+                {sourceLink ? (
+                  <button
+                    type="button"
+                    className="media-inline-source-link"
+                    data-testid="media-preview-source"
+                    title={sourceLink.href}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void openExternalLink(sourceLink.href);
+                    }}
+                  >
+                    <span>{sourceLink.host}</span>
+                    <span aria-hidden="true">↗</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={`media-inline-action-btn${copied ? ' copied' : ''}`}
+                  title={copied ? (isChinese ? '已复制' : 'Copied!') : isChinese ? '复制图片' : 'Copy image'}
+                  aria-label={isChinese ? '复制图片' : 'Copy image'}
+                  onClick={handleCopy}
+                >
+                  {copied ? <IconCheck width={14} height={14} /> : <IconCopy width={14} height={14} />}
+                </button>
+                <button
+                  type="button"
+                  className="media-inline-action-btn"
+                  title={isChinese ? '下载图片' : 'Download image'}
+                  aria-label={isChinese ? '下载图片' : 'Download image'}
+                  onClick={handleDownload}
+                >
+                  <IconDownload width={14} height={14} />
+                </button>
+              </span>
+            </div>
+          ) : sourceLink && sourceLabel ? (
             <button
               type="button"
               className="media-preview-source"

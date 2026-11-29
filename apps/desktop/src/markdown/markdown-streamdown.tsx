@@ -115,9 +115,9 @@ type StreamdownCodeProps = StreamdownElementProps<'code'> & {
   'data-block'?: boolean | string;
 };
 
-function paragraphHasInlinePiwinMedia(node: unknown): boolean {
+function countInlinePiwinMedia(node: unknown): number {
   if (!node || typeof node !== 'object') {
-    return false;
+    return 0;
   }
   const record = node as {
     tagName?: unknown;
@@ -129,12 +129,16 @@ function paragraphHasInlinePiwinMedia(node: unknown): boolean {
     typeof record.properties?.src === 'string' &&
     parsePiwinMediaId(record.properties.src) !== undefined
   ) {
-    return true;
+    return 1;
   }
   if (!Array.isArray(record.children)) {
-    return false;
+    return 0;
   }
-  return record.children.some(paragraphHasInlinePiwinMedia);
+  let count = 0;
+  for (const child of record.children) {
+    count += countInlinePiwinMedia(child);
+  }
+  return count;
 }
 
 export function createStreamdownComponents(optionsRef: {
@@ -151,8 +155,12 @@ export function createStreamdownComponents(optionsRef: {
       optionsRef.current.onOpenDocument,
       optionsRef.current.projectPath,
     );
-    const mergedClass = mergeMarkdownClassNames('md-p', className);
-    if (paragraphHasInlinePiwinMedia(node)) {
+    const inlineMediaCount = countInlinePiwinMedia(node);
+    const mergedClass = mergeMarkdownClassNames(
+      'md-p',
+      inlineMediaCount >= 2 ? mergeMarkdownClassNames('md-inline-media-grid', className) : className,
+    );
+    if (inlineMediaCount > 0) {
       return (
         <div {...(props as ComponentProps<'div'>)} className={mergedClass}>
           {content}

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { REMOTE_MEDIA_ASSET_PREFIX, type MediaAttachmentRef } from '@piwin/contracts';
 import { MediaPreview } from '../media/MediaPreview.js';
+import { useTurnMediaAttachments } from '../media/turn-media-context.js';
 
 const GENERIC_IMAGE_LABEL = /^(?:web-image(?:\.[a-z0-9]+)?|image|photo|picture)$/i;
 
@@ -11,7 +12,10 @@ export type InlineSessionMediaImageProps = {
   locale?: 'zh-CN' | 'en' | undefined;
 };
 
-function normalizeCaption(alt: string | undefined, attachment: MediaAttachmentRef | undefined): string | undefined {
+function normalizeCaption(
+  alt: string | undefined,
+  attachment: MediaAttachmentRef | undefined,
+): string | undefined {
   const raw = (alt?.trim() || attachment?.caption?.trim() || '').trim();
   if (!raw || GENERIC_IMAGE_LABEL.test(raw)) {
     return undefined;
@@ -20,18 +24,18 @@ function normalizeCaption(alt: string | undefined, attachment: MediaAttachmentRe
 }
 
 /**
- * Render an inline `piwin-media://<mediaId>` markdown image through MediaPreview
- * so local vault assets, remote Host `media/read`, lightbox, toolbar, and web
- * source attribution behave identically to assistant attachment cards.
+ * Render an inline `piwin-media://<mediaId>` markdown image as an editorial
+ * media card without an overlay toolbar. Falls back to the turn-level media
+ * map so cross-step tool attachments retain their source attribution.
  */
 export function InlineSessionMediaImage(props: InlineSessionMediaImageProps): ReactElement {
-  const caption = normalizeCaption(props.alt, props.attachment);
-  const resolved: MediaAttachmentRef = props.attachment
+  const turnMedia = useTurnMediaAttachments();
+  const baseAttachment = props.attachment ?? turnMedia.attachmentsById.get(props.mediaId);
+  const caption = normalizeCaption(props.alt, baseAttachment);
+  const resolved: MediaAttachmentRef = baseAttachment
     ? {
-        ...props.attachment,
-        ...(caption !== undefined && props.attachment.caption === undefined
-          ? { caption }
-          : {}),
+        ...baseAttachment,
+        ...(caption !== undefined && baseAttachment.caption === undefined ? { caption } : {}),
       }
     : {
         id: props.mediaId,
@@ -49,15 +53,15 @@ export function InlineSessionMediaImage(props: InlineSessionMediaImageProps): Re
       role="figure"
       data-testid="md-inline-media"
       data-piwin-media-id={props.mediaId}
-      aria-label={caption ?? props.mediaId}
+      aria-label={caption ?? baseAttachment?.sourceTitle ?? props.mediaId}
     >
       <MediaPreview
         attachment={resolved}
         role="assistant"
         hero={false}
+        variant="inline-editorial"
         {...(props.locale !== undefined ? { locale: props.locale } : {})}
       />
-      {caption ? <span className="md-inline-media-caption">{caption}</span> : null}
     </span>
   );
 }

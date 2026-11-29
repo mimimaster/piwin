@@ -142,14 +142,14 @@ describe('Inline web image & deduplication acceptance', () => {
     const inlineFigure = container.querySelector<HTMLElement>('[data-testid="md-inline-media"]');
     expect(inlineFigure).not.toBeNull();
     expect(inlineFigure?.getAttribute('data-piwin-media-id')).toBe('img-inline');
-    expect(inlineFigure?.querySelector('.md-inline-media-caption')?.textContent).toBe(
+    expect(inlineFigure?.querySelector('.media-preview-toolbar')).toBeNull();
+    expect(inlineFigure?.querySelector('.media-inline-footer-caption')?.textContent).toBe(
       'Carina Nebula',
     );
 
     const inlineSource = inlineFigure?.querySelector<HTMLButtonElement>(
       '[data-testid="media-preview-source"]',
     );
-    expect(inlineSource?.textContent).toContain('NASA Carina');
     expect(inlineSource?.textContent).toContain('nasa.gov');
     act(() => {
       inlineSource?.click();

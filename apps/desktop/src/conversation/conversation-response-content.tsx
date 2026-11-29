@@ -8,6 +8,7 @@ import type {
   ThemeManifest,
 } from '@piwin/contracts';
 import { extractInlinePiwinMediaIds } from '../markdown/piwin-media-markdown.js';
+import { useTurnMediaAttachments } from '../media/turn-media-context.js';
 import { AgentLocatorMark } from '../agents/agent-locator.js';
 import { pickArtifactFenceSecurity } from '../artifact/artifact-fence-security';
 import type { ArtifactCanvasTarget } from '../artifact/artifact-canvas-model';
@@ -233,19 +234,21 @@ export function ConversationResponseContent(props: {
       ),
     [message.attachments],
   );
+  const turnMedia = useTurnMediaAttachments();
   const inlineMediaIds = useMemo(
     () => extractInlinePiwinMediaIds(displayText),
     [displayText],
   );
   const trailingAttachments = useMemo(
     () =>
-      inlineMediaIds.size === 0
+      inlineMediaIds.size === 0 && turnMedia.inlineMediaIds.size === 0
         ? message.attachments
         : message.attachments.filter(
             (attachment) =>
-              attachment.kind !== 'media' || !inlineMediaIds.has(attachment.id),
+              attachment.kind !== 'media' ||
+              (!inlineMediaIds.has(attachment.id) && !turnMedia.inlineMediaIds.has(attachment.id)),
           ),
-    [message.attachments, inlineMediaIds],
+    [message.attachments, inlineMediaIds, turnMedia.inlineMediaIds],
   );
   const renderMediaChrome = props.renderMediaChrome === true;
 

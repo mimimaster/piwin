@@ -5,6 +5,7 @@ import { memo, useMemo, type ReactElement } from 'react';
 import type { MediaAttachmentRef } from '@piwin/contracts';
 import { pickArtifactFenceSecurity } from '../artifact/artifact-fence-security';
 import { extractInlinePiwinMediaIds } from '../markdown/piwin-media-markdown.js';
+import { useTurnMediaAttachments } from '../media/turn-media-context.js';
 import { isAssistantContentEmpty } from './assistant-message-content';
 import { MarkdownView } from '../markdown/MarkdownView';
 import { CitationCards } from './CitationCards';
@@ -106,19 +107,21 @@ const ChatMessageRowContent = (
         ),
       [message.attachments],
     );
+    const turnMedia = useTurnMediaAttachments();
     const inlineMediaIds = useMemo(
       () => extractInlinePiwinMediaIds(displayText),
       [displayText],
     );
     const trailingAssistantAttachments = useMemo(
       () =>
-        inlineMediaIds.size === 0
+        inlineMediaIds.size === 0 && turnMedia.inlineMediaIds.size === 0
           ? message.attachments
           : message.attachments.filter(
               (attachment) =>
-                attachment.kind !== 'media' || !inlineMediaIds.has(attachment.id),
+                attachment.kind !== 'media' ||
+                (!inlineMediaIds.has(attachment.id) && !turnMedia.inlineMediaIds.has(attachment.id)),
             ),
-      [message.attachments, inlineMediaIds],
+      [message.attachments, inlineMediaIds, turnMedia.inlineMediaIds],
     );
     const knowledgeCitations = useMemo(() => collectKnowledgeCitations(message), [message]);
     const citedKnowledgeSources = useMemo(

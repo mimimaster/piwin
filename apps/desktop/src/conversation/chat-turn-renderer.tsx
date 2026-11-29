@@ -4,8 +4,10 @@ import { TurnWorkEarlier } from '../turn-changes/turn-work-earlier.js';
  * Session-level state stays in chat-thread.tsx; this module owns one turn's DOM.
  */
 import { Fragment, type Dispatch, type ReactElement, type SetStateAction } from 'react';
-import { isBackendWorkflowActive, type BackendWorkflowSnapshot, type PlanExecutionMode } from '@piwin/contracts';
+import { isBackendWorkflowActive, type BackendWorkflowSnapshot, type MediaAttachmentRef, type PlanExecutionMode } from '@piwin/contracts';
 import { BackendWorkflowSequence } from '../agents/backend-workflows.js';
+import { extractInlinePiwinMediaIds } from '../markdown/piwin-media-markdown.js';
+import { TurnMediaAttachmentsProvider } from '../media/turn-media-context.js';
 
 import type { ChatMessageUi } from './chat-reducer';
 import type { ChatThreadProps } from './chat-thread-types.js';
@@ -652,28 +654,52 @@ export function renderChatTurn(input: ChatTurnRenderInput): ReactElement {
         );
       }
 
+      const turnMediaById = new Map<string, MediaAttachmentRef>();
+      for (const turnMessage of turnMessages) {
+        for (const attachment of turnMessage.attachments) {
+          if (attachment.kind !== 'media') {
+            continue;
+          }
+          const existing = turnMediaById.get(attachment.id);
+          if (!existing || (!existing.sourceUrl && attachment.sourceUrl)) {
+            turnMediaById.set(attachment.id, attachment);
+          }
+        }
+      }
+      const turnInlineMediaIds = new Set<string>();
+      for (const assistantMessage of assistantMessages) {
+        for (const mediaId of extractInlinePiwinMediaIds(assistantMessage.text)) {
+          turnInlineMediaIds.add(mediaId);
+        }
+      }
+
       return (
         <SettledTurnDietProvider compactSettled={input.compactSettled === true}>
-          <ChatTurnSection
-            key={turn.id}
-            turnId={turn.id}
-            isCurrentResponse={turn.id === currentResponseTurnId}
-            userMessages={userMessages}
-            assistantMessages={assistantMessages}
-            turnMessages={turnMessages}
-            userItems={renderedUserItems}
-            assistantItems={renderedAssistantItems}
-            assistantPending={currentTurnStreaming && props.activeRunId !== null}
-            liveState={
-              currentTurnStreaming ? (props.permissionPrompt ? 'waiting' : 'running') : workflowActive ? 'running' : null
-            }
-            editingMessageId={props.editingMessageId}
-            locale={props.locale}
-            isConversationSession={conversationSession}
-            model={turnModel}
-            backendAgentId={props.composerCard.activeAgentId}
-            contextUsage={props.contextUsage}
-          />
+          <TurnMediaAttachmentsProvider
+            attachmentsById={turnMediaById}
+            inlineMediaIds={turnInlineMediaIds}
+          >
+            <ChatTurnSection
+              key={turn.id}
+              turnId={turn.id}
+              isCurrentResponse={turn.id === currentResponseTurnId}
+              userMessages={userMessages}
+              assistantMessages={assistantMessages}
+              turnMessages={turnMessages}
+              userItems={renderedUserItems}
+              assistantItems={renderedAssistantItems}
+              assistantPending={currentTurnStreaming && props.activeRunId !== null}
+              liveState={
+                currentTurnStreaming ? (props.permissionPrompt ? 'waiting' : 'running') : workflowActive ? 'running' : null
+              }
+              editingMessageId={props.editingMessageId}
+              locale={props.locale}
+              isConversationSession={conversationSession}
+              model={turnModel}
+              backendAgentId={props.composerCard.activeAgentId}
+              contextUsage={props.contextUsage}
+            />
+          </TurnMediaAttachmentsProvider>
         </SettledTurnDietProvider>
       );
 }

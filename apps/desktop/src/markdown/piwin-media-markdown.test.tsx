@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { MediaAttachmentRef } from '@piwin/contracts';
 import * as mediaUtils from '../media/media-utils';
 import * as previewBitmap from '../media/media-preview-bitmap';
+import { TurnMediaAttachmentsProvider } from '../media/turn-media-context';
 import { MarkdownView } from './MarkdownView';
 import { extractInlinePiwinMediaIds, parsePiwinMediaId } from './piwin-media-markdown';
 
@@ -93,11 +94,78 @@ describe('MarkdownView inline piwin-media rendering', () => {
     const figure = container.querySelector<HTMLElement>('[data-testid="md-inline-media"]');
     expect(figure).not.toBeNull();
     expect(figure?.getAttribute('data-piwin-media-id')).toBe('media-1');
-    expect(container.querySelector('.md-inline-media-caption')?.textContent).toBe('Carina Nebula');
-    expect(container.querySelector('[data-testid="media-preview-source"]')?.textContent).toContain(
-      'NASA Nebula',
+    expect(container.querySelector('.media-preview-toolbar')).toBeNull();
+    expect(container.querySelector('.media-inline-footer-caption')?.textContent).toBe(
+      'Carina Nebula',
     );
+    expect(container.querySelector('[data-testid="media-preview-source"]')?.textContent).toContain(
+      'example.com',
+    );
+    expect(container.querySelectorAll('.media-inline-action-btn')).toHaveLength(2);
     expect(resolveSpy).toHaveBeenCalledWith('/tmp/piwin/media/s1/nebula.png');
     expect(limitSpy).toHaveBeenCalled();
+  });
+
+  it('resolves cross-step source attribution from TurnMediaAttachmentsProvider and grids consecutive images', async () => {
+    vi.spyOn(mediaUtils, 'resolveMediaPreviewUrl').mockResolvedValue('asset://nebula.png');
+    vi.spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref').mockResolvedValue({
+      url: 'blob:inline-thumb',
+      owned: true,
+    });
+
+    const attachmentsById = new Map<string, MediaAttachmentRef>([
+      [
+        'media-a',
+        {
+          id: 'media-a',
+          kind: 'media',
+          path: '/tmp/piwin/media/s1/a.png',
+          mimeType: 'image/png',
+          byteSize: 1024,
+          source: 'generated',
+          sourceUrl: 'https://www.nvidia.com/blackwell',
+          sourceTitle: 'NVIDIA Blackwell',
+        },
+      ],
+      [
+        'media-b',
+        {
+          id: 'media-b',
+          kind: 'media',
+          path: '/tmp/piwin/media/s1/b.png',
+          mimeType: 'image/png',
+          byteSize: 1024,
+          source: 'generated',
+          sourceUrl: 'https://nvidianews.nvidia.com/gb200',
+          sourceTitle: 'GB200 News',
+        },
+      ],
+    ]);
+
+    await act(async () => {
+      root.render(
+        <TurnMediaAttachmentsProvider
+          attachmentsById={attachmentsById}
+          inlineMediaIds={new Set(['media-a', 'media-b'])}
+        >
+          <MarkdownView
+            text={'![Blackwell Die](piwin-media://media-a) ![GB200](piwin-media://media-b)'}
+            mediaAttachments={[]}
+            locale="en"
+          />
+        </TurnMediaAttachmentsProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('.md-inline-media-grid')).not.toBeNull();
+    const sources = Array.from(
+      container.querySelectorAll('[data-testid="media-preview-source"]'),
+    ).map((el) => el.textContent);
+    expect(sources[0]).toContain('nvidia.com');
+    expect(sources[1]).toContain('nvidianews.nvidia.com');
   });
 });
