@@ -10,16 +10,20 @@
 import type { ThemeMode } from '../theme/theme-mode.js';
 import type { CacheBudget } from '../notes/cache-budget.js';
 import { anyOwnerLive, registerDisposableCache } from '../notes/cache-budget.js';
+import { notifyIdleCacheActivity } from '../notes/idle-cache-activity.js';
 import { desktopMetrics } from '../run-activity/diagnostic-metrics.js';
 
 export const MAX_MERMAID_DIAGRAM_SVG_CACHE_ENTRIES = 64;
 export const MAX_MERMAID_DIAGRAM_HEIGHT_CACHE_ENTRIES = 256;
 /** SVG byte budget at normal pressure (entry count cap stays 64). */
 export const MAX_MERMAID_DIAGRAM_SVG_CACHE_BYTES = 4 * 1024 * 1024;
+/** Unaccessed Mermaid SVGs age out after 10 minutes. */
+export const MERMAID_CACHE_IDLE_TTL_MS = 10 * 60 * 1000;
 export const MERMAID_DIAGRAM_MIN_CACHED_HEIGHT_PX = 40;
 export const MERMAID_DIAGRAM_MAX_CACHED_HEIGHT_PX = 4_000;
 
 const svgByKey = new Map<string, string>();
+const svgLastAccessedAt = new Map<string, number>();
 const heightPxByKey = new Map<string, number>();
 type InflightRender = {
   promise: Promise<string>;
@@ -57,7 +61,12 @@ function writeLruEntry<T>(map: Map<string, T>, key: string, value: T, maxEntries
 }
 
 export function readMermaidDiagramSvg(source: string, themeMode: ThemeMode): string | null {
-  return readLruEntry(svgByKey, mermaidDiagramCacheKey(source, themeMode)) ?? null;
+  const key = mermaidDiagramCacheKey(source, themeMode);
+  const value = readLruEntry(svgByKey, key);
+  if (value === undefined) return null;
+  svgLastAccessedAt.delete(key);
+  svgLastAccessedAt.set(key, Date.now());
+  return value;
 }
 
 export function rememberMermaidDiagramSvg(source: string, themeMode: ThemeMode, svg: string): void {
@@ -69,8 +78,12 @@ export function rememberMermaidDiagramSvg(source: string, themeMode: ThemeMode, 
   const key = mermaidDiagramCacheKey(source, themeMode);
   deleteSvgEntry(key);
   svgByKey.set(key, svg);
+  svgLastAccessedAt.set(key, Date.now());
   totalSvgBytes += svg.length;
   trimMermaidDiagramCache({});
+  if (svgByKey.size > 0) {
+    notifyIdleCacheActivity();
+  }
 }
 
 /** Remove an SVG entry and its byte accounting, if present. */
@@ -78,6 +91,7 @@ function deleteSvgEntry(key: string): void {
   const value = svgByKey.get(key);
   if (value !== undefined) {
     svgByKey.delete(key);
+    svgLastAccessedAt.delete(key);
     totalSvgBytes -= value.length;
   }
 }
@@ -125,6 +139,7 @@ export function trimMermaidDiagramCache(budget: CacheBudget): void {
   }
   if (budget.evictAll) {
     svgByKey.clear();
+    svgLastAccessedAt.clear();
     heightPxByKey.clear();
     totalSvgBytes = 0;
     return;
@@ -190,8 +205,31 @@ export function getOrCreateMermaidDiagramRender(
   return pending;
 }
 
+export function nextMermaidDiagramExpiryMs(
+  maxAgeMs: number = MERMAID_CACHE_IDLE_TTL_MS,
+): number | null {
+  const oldestAt = svgLastAccessedAt.values().next().value;
+  if (oldestAt === undefined) return null;
+  return maxAgeMs <= 0 ? 0 : oldestAt + maxAgeMs;
+}
+
+export function sweepExpiredMermaidDiagrams(
+  now: number = Date.now(),
+  maxAgeMs: number = MERMAID_CACHE_IDLE_TTL_MS,
+): number {
+  let evicted = 0;
+  for (const [key, accessedAt] of [...svgLastAccessedAt]) {
+    if (now - accessedAt < maxAgeMs) break;
+    deleteSvgEntry(key);
+    heightPxByKey.delete(key);
+    evicted += 1;
+  }
+  return evicted;
+}
+
 export function clearMermaidDiagramCacheForTests(): void {
   svgByKey.clear();
+  svgLastAccessedAt.clear();
   heightPxByKey.clear();
   inflightSvgByKey.clear();
   totalSvgBytes = 0;

@@ -359,11 +359,14 @@ export function McpPanel(props: McpPanelProps) {
         return [];
       }
       const data = response.data as McpListToolsData;
-      return data.tools ?? [];
+      const nextTools = data.tools ?? [];
+      setToolsByServerId((current) => ({ ...current, [serverId]: nextTools }));
+      void refreshHealth();
+      return nextTools;
     },
     // saveDocument closes over documentRef/saveQueueRef; request is the only external input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [props.request],
+    [props.request, refreshHealth],
   );
 
   const handleTestConnectionFromEditor = useCallback(
@@ -678,6 +681,7 @@ export function McpPanel(props: McpPanelProps) {
         onOpenChange={setEditorOpen}
         serverId={editServerId}
         server={editServer}
+        initialTools={editServerId ? toolsByServerId[editServerId] : undefined}
         document={document}
         prefillDraft={prefillDraft}
         prefillId={prefillId}

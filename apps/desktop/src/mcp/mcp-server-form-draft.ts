@@ -138,3 +138,50 @@ function isHttpUrl(value: string): boolean {
     return false;
   }
 }
+
+const MASKED_CREDENTIAL_VALUE = '••••••••••••';
+const AUTH_SCHEME_PREFIX = /^(Bearer|Basic|Token)\s+/i;
+
+/**
+ * Returns true if any non-comment `key<sep>value` line carries a literal
+ * credential rather than pure `${VAR}` environment interpolation.
+ */
+export function hasLiteralMcpCredential(text: string, separator: '=' | ':'): boolean {
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const index = trimmed.indexOf(separator);
+    if (index <= 0) continue;
+    const rawValue = trimmed.slice(index + 1).trim();
+    if (!rawValue) continue;
+    const withoutScheme = separator === ':' ? rawValue.replace(AUTH_SCHEME_PREFIX, '') : rawValue;
+    const literalPart = withoutScheme.replace(/\$\{[^}]+\}/g, '').trim();
+    if (literalPart.length > 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Masks literal credential values line-by-line while keeping comments, blank
+ * lines, header/env keys, auth scheme prefixes, and pure `${VAR}` refs visible.
+ */
+export function maskMcpCredentialText(text: string, separator: '=' | ':'): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) return line;
+      const index = trimmed.indexOf(separator);
+      if (index <= 0 || !hasLiteralMcpCredential(line, separator)) return line;
+      const key = trimmed.slice(0, index).trim();
+      if (separator === ':') {
+        const value = trimmed.slice(index + 1).trim();
+        const schemeMatch = AUTH_SCHEME_PREFIX.exec(value);
+        return schemeMatch
+          ? `${key}: ${schemeMatch[1]} ${MASKED_CREDENTIAL_VALUE}`
+          : `${key}: ${MASKED_CREDENTIAL_VALUE}`;
+      }
+      return `${key}=${MASKED_CREDENTIAL_VALUE}`;
+    })
+    .join('\n');
+}

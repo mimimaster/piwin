@@ -13,6 +13,7 @@ import {
   loadWorkspaceState,
   saveWorkspaceState,
 } from './persist.js';
+import { isPrimaryDockingLayout, syncPrimarySessionView } from './primary-layout.js';
 import { findViewGroupId, isRightGroupId } from './topology.js';
 import type { WorkspaceState } from './types.js';
 import { createWorkspaceState, openSessionView, openToolView as applyOpenToolView } from './view-commands.js';
@@ -20,6 +21,8 @@ import { isMovableToolKind, type MovableToolKind } from './types.js';
 
 export type DockingWorkspaceController = {
   enabled: boolean;
+  /** False while storage for the requested scopeKey has not hydrated into `state` yet. */
+  scopeSynced?: boolean | undefined;
   state: WorkspaceState;
   notice: string | null;
   /** This layout's live-session contribution (stage/right/hidden-MRU ids; no side chats). */
@@ -28,7 +31,7 @@ export type DockingWorkspaceController = {
   dismissNotice: () => void;
   pushNotice: (message: string) => void;
   setState: (update: (current: WorkspaceState) => WorkspaceState) => void;
-  openOrFocusSession: (sessionId: string) => void;
+  openOrFocusSession: (sessionId: string, targetScopeKey?: string) => void;
   openToolView: (kind: MovableToolKind) => void;
   /** Ask the workbench right panel to show the focused right-group tool. */
   requestRightReveal: () => void;
@@ -72,6 +75,11 @@ export function useDockingWorkspace(args: {
   const [notice, setNotice] = useState<string | null>(null);
   const [loadedScopeKey, setLoadedScopeKey] = useState<string | undefined>(undefined);
   const [hydrated, setHydrated] = useState(false);
+  const hydratedRef = useRef(hydrated);
+  hydratedRef.current = hydrated;
+  const loadedScopeKeyRef = useRef(loadedScopeKey);
+  loadedScopeKeyRef.current = loadedScopeKey;
+  const pendingScopedSessionRef = useRef<{ scopeKey: string; sessionId: string } | null>(null);
   const persistTimer = useRef<number | null>(null);
   const [rightSlot, setRightSlot] = useState<HTMLElement | null>(null);
   const [rightBodyVisible, setRightBodyVisible] = useState(false);
@@ -80,6 +88,8 @@ export function useDockingWorkspace(args: {
   const [revealTick, setRevealTick] = useState(0);
   const revealRef = useRef(args.onRevealRightTool);
   revealRef.current = args.onRevealRightTool;
+  const hasStorage = typeof window !== 'undefined' && Boolean(window.localStorage);
+  const scopeSynced = !args.enabled || !hasStorage || (hydrated && loadedScopeKey === args.scopeKey);
 
   useEffect(() => {
     if (!args.enabled) return;
@@ -88,12 +98,24 @@ export function useDockingWorkspace(args: {
     if (hydrated && loadedScopeKey === args.scopeKey) return;
     backupConversationPaneV1(storage, args.scopeKey);
     const loaded = loadWorkspaceState(createId, storage, args.scopeKey);
-    setState(loaded.state);
+    let nextState = loaded.state;
+    const pending = pendingScopedSessionRef.current;
+    if (pending && pending.scopeKey === args.scopeKey) {
+      pendingScopedSessionRef.current = null;
+      if (nextState.stage.kind === 'group') {
+        nextState = syncPrimarySessionView(nextState, pending.sessionId, createId);
+      }
+      if (!isPrimaryDockingLayout(nextState)) {
+        const focused = openSessionView(nextState, pending.sessionId, createId);
+        if (focused.ok) nextState = focused.state;
+      }
+    }
+    setState(nextState);
     setNotice(loaded.notice);
     setLoadedScopeKey(args.scopeKey);
     setHydrated(true);
-    if (loaded.migrated) {
-      saveWorkspaceState(loaded.state, storage, args.scopeKey);
+    if (loaded.migrated || nextState !== loaded.state) {
+      saveWorkspaceState(nextState, storage, args.scopeKey);
     }
   }, [args.enabled, args.scopeKey, createId, hydrated, loadedScopeKey]);
 
@@ -133,7 +155,17 @@ export function useDockingWorkspace(args: {
   }, []);
 
   const openOrFocusSession = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, targetScopeKey?: string) => {
+      const storageAvailable = typeof window !== 'undefined' && Boolean(window.localStorage);
+      if (
+        targetScopeKey !== undefined &&
+        storageAvailable &&
+        (!hydratedRef.current || loadedScopeKeyRef.current !== targetScopeKey)
+      ) {
+        pendingScopedSessionRef.current = { scopeKey: targetScopeKey, sessionId };
+        return;
+      }
+      pendingScopedSessionRef.current = null;
       setState((current) => {
         const result = openSessionView(current, sessionId, createId);
         return result.ok ? result.state : current;
@@ -211,6 +243,7 @@ export function useDockingWorkspace(args: {
   return useMemo(
     () => ({
       enabled: args.enabled,
+      scopeSynced,
       state,
       notice,
       liveSessionIds,
@@ -239,6 +272,7 @@ export function useDockingWorkspace(args: {
       pushNotice,
       requestRightReveal,
       rightHost,
+      scopeSynced,
       setRightTitlebar,
       state,
     ],

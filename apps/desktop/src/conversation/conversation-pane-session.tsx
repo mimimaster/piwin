@@ -60,6 +60,9 @@ import {
 import type { DocumentOpenInput } from '../tool-cards/tool-call-card.js';
 import { useSessionComposerProfile } from '../hooks/use-session-composer-profile.js';
 import { useConversationPanePermissions } from '../hooks/use-conversation-pane-permissions.js';
+import { useWarmSessionCacheBridge } from '../hooks/use-warm-session-cache-bridge.js';
+import { useHiddenPaneColdPark } from '../hooks/use-hidden-pane-cold-park.js';
+import { sessionCacheHostKey } from '../session/session-cache-host.js';
 import { PermissionBar } from '../settings/permission-bar.js';
 import { attachmentsFromFiles, PANE_COMPOSER_FILE_ACCEPT } from '../composer/pane-composer-attachments.js';
 
@@ -152,6 +155,26 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
   );
   const stateRef = useRef(state);
   stateRef.current = state;
+  useWarmSessionCacheBridge(state.warmSessionCache, dispatch);
+  const [restoreEpoch, setRestoreEpoch] = useState(0);
+  const paneHostKey = sessionCacheHostKey(props.hostClient) ?? 'mock';
+  const handleColdParkRestore = useCallback(() => {
+    setRestoreEpoch((value) => value + 1);
+  }, []);
+  useHiddenPaneColdPark({
+    hostKey: paneHostKey,
+    sessionId: props.sessionId,
+    hasResidentPayload:
+      state.messages.length > 0 ||
+      state.outline.length > 0 ||
+      Object.keys(state.runRecordsById).length > 0 ||
+      Object.keys(state.walkthroughsByMessageId).length > 0 ||
+      state.warmSessionCache.order.length > 0,
+    isBusy: state.streaming || state.activeRunId !== null || state.compacting,
+    dispatch,
+    onRestoreNeeded: handleColdParkRestore,
+  });
+  const prevHydratedSessionIdRef = useRef<string | null>(null);
   const localeRef = useRef(props.locale);
   localeRef.current = props.locale;
   const [composer, setComposer] = useState('');
@@ -257,15 +280,22 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
 
   useEffect(() => {
     let cancelled = false;
+    const sessionChanged = prevHydratedSessionIdRef.current !== props.sessionId;
+    prevHydratedSessionIdRef.current = props.sessionId;
     if (stateRef.current.activeSessionId !== props.sessionId) {
       dispatch({ type: 'session/set', sessionId: props.sessionId, awaitTranscript: true });
     }
     dispatch({ type: 'host/status', ready: props.hostClient.isReady(), mock: false });
-    setComposer('');
-    setResumeModel(null);
-    setResumeThinkingLevel(undefined);
-    setProjectScoped(false);
-    setPaneProjectPath(null);
+    // Waking a cold-parked pane re-hydrates messages for the same sessionId
+    // without wiping the user's unsent composer draft or staged attachments.
+    if (sessionChanged) {
+      setComposer('');
+      setAttachments([]);
+      setResumeModel(null);
+      setResumeThinkingLevel(undefined);
+      setProjectScoped(false);
+      setPaneProjectPath(null);
+    }
     void (async () => {
       try {
         const statusResponse = await props.hostClient.request({ type: 'host/status' });
@@ -345,7 +375,7 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
     return () => {
       cancelled = true;
     };
-  }, [hydrateForegroundRun, props.hostClient, props.sessionId]);
+  }, [hydrateForegroundRun, props.hostClient, props.sessionId, restoreEpoch]);
 
   useEffect(() => {
     const streamEventBuffer = createStreamEventBuffer({
@@ -711,7 +741,11 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
   );
   return (
     <ToolOutputReaderContext.Provider value={toolOutputReader}>
-      <MediaPreviewReadProvider sessionId={props.sessionId} readMedia={props.readMedia}>
+      <MediaPreviewReadProvider
+        sessionId={props.sessionId}
+        readMedia={props.readMedia}
+        resourceHostKey={paneHostKey}
+      >
       <div
         className="conversation-pane-session"
         data-testid="conversation-pane-session"

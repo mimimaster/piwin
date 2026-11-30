@@ -3,7 +3,7 @@ import {
   TRANSCRIPT_THUMB_MAX_EDGE_PX,
 } from '../media/media-preview-bitmap';
 import { isRemoteMediaAssetRef, REMOTE_MEDIA_ASSET_PREFIX } from '../media/media-path';
-import { readMediaObjectUrlViaHost, type MediaHostReadClient } from '../media/media-host-read';
+import { readMediaObjectUrlWithSizeViaHost, type MediaHostReadClient } from '../media/media-host-read';
 import { acquireMediaPreviewUrl } from '../media/media-preview-url-cache';
 import { resolveMediaPreviewUrl } from '../media/media-utils';
 import { createPlayableMediaObjectUrl } from '../artifact/playable-media-url';
@@ -42,7 +42,7 @@ export async function readMediaPreviewViaHost(
   input: { sessionId: string; assetId: string },
 ): Promise<string | null> {
   return acquireMediaPreviewUrl(`${input.sessionId}:${input.assetId}`, () =>
-    readMediaObjectUrlViaHost(host, input),
+    readMediaObjectUrlWithSizeViaHost(host, input),
   );
 }
 

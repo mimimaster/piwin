@@ -330,60 +330,16 @@
   margin-left: auto;
 }
 
-/* Assistant Pair Media Grid (2 Images) */
-.message-attachments.is-pair-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-5);
-  width: 100%;
-  max-width: min(620px, 100%);
-  margin-top: var(--s-4);
-  margin-bottom: var(--s-6);
-}
-
-.message-attachments.is-pair-grid .media-preview-container,
-.message-attachments.is-pair-grid .media-preview-image-button {
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  max-height: 280px;
-  aspect-ratio: 1;
-}
-
-.message-attachments.is-pair-grid .media-preview-image {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  object-fit: cover;
-  border-radius: var(--r-card);
-}
-
-/* Assistant Gallery Grid (3 or 4 Images) */
+/* Assistant Multi-Image Galleries (Pair & 3+ Justified Rows) */
+.message-attachments.is-pair-grid,
 .message-attachments.is-gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
   width: 100%;
-  max-width: min(620px, 100%);
+  max-width: min(640px, 100%);
   margin-top: var(--s-4);
   margin-bottom: var(--s-6);
-}
-
-.message-attachments.is-gallery-grid .media-preview-container,
-.message-attachments.is-gallery-grid .media-preview-image-button {
-  width: 100%;
-  min-width: 0;
-  height: auto;
-  max-height: 220px;
-  aspect-ratio: 4 / 3;
-}
-
-.message-attachments.is-gallery-grid .media-preview-image {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  object-fit: cover;
-  border-radius: var(--r-card);
 }
 
 /* User Message Attachments */

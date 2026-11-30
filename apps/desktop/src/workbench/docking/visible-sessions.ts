@@ -1,4 +1,5 @@
 import { listConversationPaneLeaves, type ConversationPaneLayout } from '../../conversation/conversation-pane-layout.js';
+import { isPrimaryDockingLayout } from './primary-layout.js';
 import { listStageGroupIds } from './topology.js';
 import type { WorkspaceState } from './types.js';
 
@@ -11,6 +12,7 @@ export function selectVisibleSessionIds(input: {
   paneLayout: ConversationPaneLayout | null;
   activeSessionId: string | null;
   conversationCovered: boolean;
+  phoneSinglePane?: boolean;
 }): string[] {
   if (input.conversationCovered) {
     return [];
@@ -26,6 +28,12 @@ export function selectVisibleSessionIds(input: {
       if (view?.kind === 'session' && typeof view.sessionId === 'string') {
         ids.push(view.sessionId);
       }
+    }
+    if (
+      (input.phoneSinglePane === true || isPrimaryDockingLayout(input.dockingState)) &&
+      input.activeSessionId !== null
+    ) {
+      ids.push(input.activeSessionId);
     }
     return uniqueSorted(ids);
   }

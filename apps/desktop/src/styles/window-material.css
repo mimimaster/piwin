@@ -116,31 +116,12 @@ html[data-window-material]
 /* Transcript edge fades. On a solid stage region-transcript.css paints the
    stage colour over the scroller edges. Over a translucent stage that paint
    reads as a band (surface-over-surface is more opaque than the surface
-   around it), so here the scroller itself is masked instead: content fades
-   to transparent and the material shows through unchanged at every opacity.
-   The native scrollbar is hidden (floating chrome lives on the shell), so the
-   mask touches only transcript content. */
-html[data-window-material]
-  .app-shell:not([data-layout='phone'])
-  .chat-column:not(.chat-column-empty)
-  .transcript-viewport
-  > .chat-stream {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 var(--transcript-edge-fade-top),
-    #000 calc(100% - var(--transcript-edge-fade-bottom)),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 var(--transcript-edge-fade-top),
-    #000 calc(100% - var(--transcript-edge-fade-bottom)),
-    transparent 100%
-  );
-}
-
+   around it), so the shell pseudo-elements stay hidden here. Do NOT apply
+   mask-image directly to `.chat-stream` (`overflow-y: auto`): in macOS
+   WKWebView, combining a scrollport mask with `_setAggressiveTileRetentionEnabled: false`
+   and memory-degradation mask toggling causes off-screen mask tiles to drop
+   painting (blank transcript until remount); bottom softening keeps using
+   `.transcript-edge-blur`. */
 html[data-window-material]
   .app-shell:not([data-layout='phone'])
   .transcript-viewport::before,

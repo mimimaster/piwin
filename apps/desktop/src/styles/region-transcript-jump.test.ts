@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readFileSync(join(here, 'region-transcript.css'), 'utf8');
+const windowMaterialCss = readFileSync(join(here, 'window-material.css'), 'utf8');
 
 describe('jump-to-latest chrome', () => {
   it('does not center or enter with transform, which snaps the control on mount', () => {
@@ -33,5 +34,16 @@ describe('transcript scrollport', () => {
     expect(css).toContain('.transcript-viewport::before,');
     expect(css).toContain('pointer-events: none');
     expect(css).toContain('var(--s2, var(--surface-2))');
+  });
+
+  it('does not mask .chat-stream in window-material.css either', () => {
+    const clean = windowMaterialCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    const chatStreamRules = [...clean.matchAll(/([^{}]*\.chat-stream[^{}]*)\{([^}]*)\}/g)];
+    for (const [, , body] of chatStreamRules) {
+      expect(body).not.toMatch(/-webkit-mask-image\s*:/);
+      expect(body).not.toMatch(/(?<!-)mask-image\s*:/);
+    }
+    expect(clean).toContain('.transcript-viewport::before');
+    expect(clean).toContain('.transcript-viewport::after');
   });
 });

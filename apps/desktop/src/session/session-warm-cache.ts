@@ -28,6 +28,7 @@ import type {
 import type { ChatMessageUi, ChatUiState, RunRecordUi } from '../conversation/chat-reducer.js';
 import type { CacheBudget } from '../notes/cache-budget.js';
 import { registerDisposableCache } from '../notes/cache-budget.js';
+import { notifyIdleCacheActivity } from '../notes/idle-cache-activity.js';
 import { desktopMetrics, utf8ByteLength } from '../run-activity/diagnostic-metrics.js';
 
 /** Inactive sessions kept warm. Active is always extra on top. */
@@ -142,6 +143,9 @@ export function trimWarmSessionCache(
   }
   const next = { byId: nextById, order: nextOrder };
   reportWarmSessionCacheEstimate(next);
+  if (next.order.length > 0) {
+    notifyIdleCacheActivity();
+  }
   return next;
 }
 
@@ -161,6 +165,16 @@ const warmCacheHandles = new Set<WarmCacheHandle>();
  * unregistered instances cannot grow past it.
  */
 let warmAdmissionBudget: Pick<CacheBudget, 'maxBytes' | 'maxAgeMs'> = {};
+let configuredMaxInactiveSessions: number | undefined;
+
+/** Set an explicit user-configured cap on inactive warm snapshots (undefined restores default). */
+export function setConfiguredMaxWarmInactiveSessions(maxInactive: number | undefined): void {
+  if (maxInactive === undefined || !Number.isFinite(maxInactive)) {
+    configuredMaxInactiveSessions = undefined;
+    return;
+  }
+  configuredMaxInactiveSessions = Math.max(0, Math.floor(maxInactive));
+}
 
 /** Set the module-wide admission budget (governor calls on every transition). */
 export function applyGlobalWarmAdmissionBudget(
@@ -172,6 +186,9 @@ export function applyGlobalWarmAdmissionBudget(
 /** Register one warm-cache instance for GLOBAL trims. Dedupes by identity. */
 export function registerWarmCache(handle: WarmCacheHandle): () => void {
   warmCacheHandles.add(handle);
+  if (handle.get().order.length > 0) {
+    notifyIdleCacheActivity();
+  }
   return () => {
     warmCacheHandles.delete(handle);
   };
@@ -318,6 +335,71 @@ export function evictWarmSessionSnapshot(sessionId: string): number {
   return droppedBytes;
 }
 
+/**
+ * Earliest expiration timestamp (ms since epoch) across all registered warm
+ * caches, or null when no warm snapshots are resident.
+ */
+export function nextWarmSessionExpiryMs(
+  maxAgeMs: number = warmAdmissionBudget.maxAgeMs ?? WARM_SNAPSHOT_MAX_AGE_MS,
+): number | null {
+  let earliest: number | null = null;
+  for (const handle of warmCacheHandles) {
+    const cache = handle.get();
+    for (const id of cache.order) {
+      const snapshot = cache.byId[id];
+      if (snapshot === undefined) continue;
+      const expiry = maxAgeMs <= 0 ? 0 : snapshot.touchedAt + maxAgeMs;
+      if (earliest === null || expiry < earliest) {
+        earliest = expiry;
+      }
+    }
+  }
+  return earliest;
+}
+
+/**
+ * Evict expired snapshots across all registered warm caches using `>=` so a
+ * timer waking at `touchedAt + maxAgeMs` reclaims immediately in one shot.
+ * Returns the number of unique session ids evicted.
+ */
+export function sweepExpiredWarmSessionCaches(
+  now: number = Date.now(),
+  maxAgeMs: number = warmAdmissionBudget.maxAgeMs ?? WARM_SNAPSHOT_MAX_AGE_MS,
+): number {
+  const evictedIds = new Set<string>();
+  for (const handle of warmCacheHandles) {
+    const cache = handle.get();
+    if (cache.order.length === 0) continue;
+    const nextById: Record<string, SessionWarmSnapshot> = {};
+    const nextOrder: string[] = [];
+    for (const id of cache.order) {
+      const snapshot = cache.byId[id];
+      if (snapshot === undefined) continue;
+      if (now - snapshot.touchedAt >= maxAgeMs) {
+        evictedIds.add(id);
+        continue;
+      }
+      nextById[id] = snapshot;
+      nextOrder.push(id);
+    }
+    if (nextOrder.length !== cache.order.length) {
+      handle.set({ byId: nextById, order: nextOrder });
+    }
+  }
+  if (evictedIds.size > 0) {
+    const remaining = listWarmSnapshots();
+    let remainingBytes = 0;
+    for (const descriptor of remaining) {
+      remainingBytes += descriptor.bytes;
+    }
+    desktopMetrics.setCacheEstimate('warmSessions', {
+      entries: remaining.length,
+      bytes: remainingBytes,
+    });
+  }
+  return evictedIds.size;
+}
+
 registerDisposableCache({
   name: 'warmSessions',
   applyBudget(budget: CacheBudget): void {
@@ -404,7 +486,7 @@ export function stashOwnedTranscript(
 export function putWarmSessionSnapshot(
   cache: WarmSessionCache,
   snapshot: Omit<SessionWarmSnapshot, 'touchedAt'> & { touchedAt?: number },
-  maxInactive: number = MAX_WARM_INACTIVE_SESSIONS,
+  maxInactive: number = configuredMaxInactiveSessions ?? MAX_WARM_INACTIVE_SESSIONS,
 ): WarmSessionCache {
   if (snapshot.messages.length === 0) {
     return removeWarmSessionSnapshot(cache, snapshot.sessionId);
@@ -465,6 +547,9 @@ export function putWarmSessionSnapshot(
 
   const next = { byId: nextById, order: nextOrder };
   reportWarmSessionCacheEstimate(next);
+  if (next.order.length > 0) {
+    notifyIdleCacheActivity();
+  }
   return next;
 }
 

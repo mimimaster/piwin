@@ -45,6 +45,14 @@ export function McpToolCatalogRow(props: McpToolCatalogRowProps): ReactElement {
           : 'pin only'
         : null;
 
+  const isPinned = entry.exposure === 'direct' || entry.exposure === 'dormant-pin';
+  const summaryDescription =
+    entry.source === 'pinned-dormant' && entry.description === entry.name
+      ? isChinese
+        ? '已固定，点击「探测工具」加载参数与说明'
+        : 'Pinned — probe tools to load schema and description'
+      : entry.description;
+
   return (
     <li
       className={`mcp-tool-catalog-row${expanded ? ' is-expanded' : ''}`}
@@ -54,13 +62,9 @@ export function McpToolCatalogRow(props: McpToolCatalogRowProps): ReactElement {
       <div className="mcp-tool-catalog-row-head">
         {props.onTogglePinned ? (
           <IconButton
-            className={
-              entry.exposure === 'direct'
-                ? 'mcp-tool-pin-btn mcp-tool-pin-btn--active'
-                : 'mcp-tool-pin-btn'
-            }
+            className={isPinned ? 'mcp-tool-pin-btn mcp-tool-pin-btn--active' : 'mcp-tool-pin-btn'}
             label={
-              entry.exposure === 'direct'
+              isPinned
                 ? isChinese
                   ? '取消固定直接调用'
                   : 'Unpin direct call'
@@ -69,7 +73,7 @@ export function McpToolCatalogRow(props: McpToolCatalogRowProps): ReactElement {
                   : 'Pin as direct tool'
             }
             title={
-              entry.exposure === 'direct'
+              isPinned
                 ? isChinese
                   ? '取消固定直接调用'
                   : 'Unpin direct call'
@@ -77,18 +81,16 @@ export function McpToolCatalogRow(props: McpToolCatalogRowProps): ReactElement {
                   ? '固定为直接调用工具'
                   : 'Pin as direct tool'
             }
-            aria-pressed={entry.exposure === 'direct'}
+            aria-pressed={isPinned}
             disabled={props.pinning === true}
             data-testid={`mcp-pin-${entry.selector}`}
             onClick={() => {
-              props.onTogglePinned?.(entry.selector, entry.exposure !== 'direct');
+              props.onTogglePinned?.(entry.selector, !isPinned);
             }}
           >
             <IconPin
               className={
-                entry.exposure === 'direct'
-                  ? 'mcp-tool-pin-icon mcp-tool-pin-icon--filled'
-                  : 'mcp-tool-pin-icon'
+                isPinned ? 'mcp-tool-pin-icon mcp-tool-pin-icon--filled' : 'mcp-tool-pin-icon'
               }
               width={16}
               height={16}
@@ -102,31 +104,33 @@ export function McpToolCatalogRow(props: McpToolCatalogRowProps): ReactElement {
           data-testid={`mcp-tool-catalog-toggle-${entry.selector}`}
           onClick={() => setExpanded((current) => !current)}
         >
-          <div className="mcp-tool-catalog-title">
-            <strong>{entry.name}</strong>
-            <span
-              className={
-                entry.exposure === 'direct'
-                  ? 'mcp-tool-pin-pill'
-                  : entry.exposure === 'dormant-pin'
-                    ? 'mcp-tool-dormant-pill'
-                    : 'mcp-tool-gateway-pill'
-              }
-            >
-              {exposureLabel}
-            </span>
-            {sourceLabel ? <span className="mcp-meta-badge">{sourceLabel}</span> : null}
+          <div className="mcp-tool-catalog-toggle-main">
+            <div className="mcp-tool-catalog-title">
+              <strong>{entry.name}</strong>
+              <span
+                className={
+                  entry.exposure === 'direct'
+                    ? 'mcp-tool-pin-pill'
+                    : entry.exposure === 'dormant-pin'
+                      ? 'mcp-tool-dormant-pill'
+                      : 'mcp-tool-gateway-pill'
+                }
+              >
+                {exposureLabel}
+              </span>
+              {sourceLabel ? <span className="mcp-meta-badge">{sourceLabel}</span> : null}
+            </div>
+            <span className="muted mcp-tool-catalog-desc">{summaryDescription}</span>
+            <code className="mcp-tool-selector muted">{entry.selector}</code>
           </div>
-          <span className="muted mcp-tool-catalog-desc">{entry.description}</span>
-          <code className="mcp-tool-selector muted">{entry.selector}</code>
+          <span className="mcp-tool-catalog-chevron" aria-hidden>
+            {expanded ? <IconChevronDown /> : <IconChevronRight />}
+          </span>
         </button>
-        <span className="mcp-tool-catalog-chevron" aria-hidden>
-          {expanded ? <IconChevronDown /> : <IconChevronRight />}
-        </span>
       </div>
       {expanded ? (
         <div className="mcp-tool-catalog-body" data-testid={`mcp-tool-catalog-body-${entry.selector}`}>
-          <p className="mcp-tool-catalog-full-desc">{entry.description}</p>
+          <p className="mcp-tool-catalog-full-desc">{summaryDescription}</p>
           <p className="muted mcp-tool-catalog-exposed">
             {isChinese ? 'Agent 名称：' : 'Agent name: '}
             <code>{entry.exposedName}</code>

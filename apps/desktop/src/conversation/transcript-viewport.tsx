@@ -8,9 +8,9 @@
  * - History ticks + floating scrollbar are absolute children of the shell,
  *   never of the scrollport, so they stay pinned while content scrolls.
  * - Edge fades are pointer-transparent overlays on `.transcript-viewport`;
- *   the translucent window material masks `.chat-stream` instead
- *   (styles/window-material.css). The bottom edge also gets a progressive
- *   blur strip (styles/transcript-edge-blur.css).
+ *   the translucent window material hides those colour bands
+ *   (styles/window-material.css) without masking `.chat-stream`. The bottom
+ *   edge also gets a progressive blur strip (styles/transcript-edge-blur.css).
  *
  * Scroll metrics come from `useTranscriptScroll` (ResizeObserver + activity),
  * not mount/unmount of the floating track. The track places the resident

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   emptyMcpServerFormDraft,
+  hasLiteralMcpCredential,
   hasMcpServerEndpoint,
+  maskMcpCredentialText,
   mcpFormDraftToServer,
   mcpServerToFormDraft,
   validateMcpServerFormDraft,
@@ -70,5 +72,24 @@ describe('MCP server form draft', () => {
       command: 'Command is required.',
     });
     expect(hasMcpServerEndpoint(stdio)).toBe(false);
+  });
+
+  it('detects and masks literal credentials while leaving env placeholders readable', () => {
+    expect(hasLiteralMcpCredential('Authorization: Bearer ${LINEAR}', ':')).toBe(false);
+    expect(maskMcpCredentialText('Authorization: Bearer ${LINEAR}', ':')).toBe(
+      'Authorization: Bearer ${LINEAR}',
+    );
+    expect(hasLiteralMcpCredential('API_KEY=${API_KEY}', '=')).toBe(false);
+    expect(maskMcpCredentialText('API_KEY=${API_KEY}', '=')).toBe('API_KEY=${API_KEY}');
+
+    const rawHeaders = '# auth header\nAuthorization: Bearer pam_secret_token\nX-Env: ${VAR}';
+    expect(hasLiteralMcpCredential(rawHeaders, ':')).toBe(true);
+    expect(maskMcpCredentialText(rawHeaders, ':')).toBe(
+      '# auth header\nAuthorization: Bearer ••••••••••••\nX-Env: ${VAR}',
+    );
+
+    const rawEnv = 'API_TOKEN=secret_val\nSAFE=${ENV_VAR}';
+    expect(hasLiteralMcpCredential(rawEnv, '=')).toBe(true);
+    expect(maskMcpCredentialText(rawEnv, '=')).toBe('API_TOKEN=••••••••••••\nSAFE=${ENV_VAR}');
   });
 });

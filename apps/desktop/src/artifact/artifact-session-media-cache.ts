@@ -2,6 +2,7 @@ import { createLimitedDataUrlFromHref } from '../media/media-preview-bitmap.js';
 import { releaseMediaPreviewUrl } from '../media/media-preview-url-cache.js';
 import type { CacheBudget } from '../notes/cache-budget.js';
 import { anyOwnerLive, registerDisposableCache } from '../notes/cache-budget.js';
+import { notifyIdleCacheActivity } from '../notes/idle-cache-activity.js';
 import { desktopMetrics } from '../run-activity/diagnostic-metrics.js';
 import { ARTIFACT_MEDIA_MAX_EDGE_PX } from './artifact-media-compression.js';
 import {
@@ -34,6 +35,8 @@ const LOCAL_VAULT_IMAGE_MIME_TYPES = [
  */
 const MAX_CACHED_MEDIA_DATA_URLS = 32;
 const MAX_MEDIA_DATA_URL_CACHE_BYTES = 16 * 1024 * 1024;
+/** Idle (refs === 0) artifact data URLs expire after 5 minutes. */
+export const ARTIFACT_MEDIA_IDLE_TTL_MS = 5 * 60 * 1000;
 
 type MediaDataUrlEntry = {
   /** Shared decode. Cache-hit callers join this same promise (lease dedup). */
@@ -53,6 +56,8 @@ type MediaDataUrlEntry = {
   pixelBytes: number;
   /** One staleness probe per caller that supplied one. */
   staleChecks: Set<() => boolean>;
+  /** Timestamp when `refs` last dropped to 0 while admitted in cache. */
+  idleSinceMs?: number;
 };
 
 const mediaDataUrlCache = new Map<string, MediaDataUrlEntry>();
@@ -187,9 +192,14 @@ export function resolveMediaDataUrl(
     mediaDataUrlCache.delete(key);
     mediaDataUrlCache.set(key, cached);
     cached.refs += 1;
+    delete cached.idleSinceMs;
     if (isStale !== undefined) cached.staleChecks.add(isStale);
     return cached.promise.finally(() => {
       cached.refs = Math.max(0, cached.refs - 1);
+      if (cached.refs === 0 && !cached.unleased && mediaDataUrlCache.get(key) === cached) {
+        cached.idleSinceMs = Date.now();
+        notifyIdleCacheActivity();
+      }
     });
   }
   const staleChecks = new Set<() => boolean>();
@@ -237,7 +247,45 @@ export function resolveMediaDataUrl(
   trimArtifactMediaDataUrlCache({});
   return entry.promise.finally(() => {
     entry.refs = Math.max(0, entry.refs - 1);
+    if (entry.refs === 0 && !entry.unleased && mediaDataUrlCache.get(key) === entry) {
+      entry.idleSinceMs = Date.now();
+      notifyIdleCacheActivity();
+    }
   });
+}
+
+/** Earliest expiry timestamp among idle (refs === 0) artifact data URLs, or null. */
+export function nextIdleArtifactMediaExpiryMs(
+  ttlMs: number = ARTIFACT_MEDIA_IDLE_TTL_MS,
+): number | null {
+  let earliest: number | null = null;
+  for (const entry of mediaDataUrlCache.values()) {
+    if (entry.unleased || entry.refs > 0 || entry.idleSinceMs === undefined) continue;
+    const expiry = ttlMs <= 0 ? 0 : entry.idleSinceMs + ttlMs;
+    if (earliest === null || expiry < earliest) {
+      earliest = expiry;
+    }
+  }
+  return earliest;
+}
+
+/** Evict idle (refs === 0) artifact data URLs older than `ttlMs`. */
+export function sweepExpiredArtifactMediaDataUrls(
+  now: number = Date.now(),
+  ttlMs: number = ARTIFACT_MEDIA_IDLE_TTL_MS,
+): number {
+  let evicted = 0;
+  for (const [key, entry] of [...mediaDataUrlCache]) {
+    if (entry.unleased || entry.refs > 0 || entry.idleSinceMs === undefined) continue;
+    if (now - entry.idleSinceMs >= ttlMs) {
+      evictArtifactMediaEntry(key);
+      evicted += 1;
+    }
+  }
+  if (evicted > 0) {
+    reportArtifactMediaBudgetOverflow();
+  }
+  return evicted;
 }
 
 export function resetArtifactMediaDataUrlCacheForTests(): void {

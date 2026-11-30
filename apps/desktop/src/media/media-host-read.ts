@@ -57,10 +57,15 @@ async function requestMediaRead(
   return asMediaReadData(response.data);
 }
 
+export type MediaObjectUrlPayload = {
+  url: string;
+  byteLength: number;
+};
+
 async function readMediaObjectUrlChunked(
   host: MediaHostReadClient,
   input: { sessionId: string; assetId: string },
-): Promise<string | null> {
+): Promise<MediaObjectUrlPayload | null> {
   const parts: Uint8Array[] = [];
   let offset = 0;
   let total = Number.POSITIVE_INFINITY;
@@ -96,14 +101,17 @@ async function readMediaObjectUrlChunked(
     assembled.set(part, cursor);
     cursor += part.byteLength;
   }
-  return objectUrlFromBytes(mimeType, assembled);
+  return {
+    url: objectUrlFromBytes(mimeType, assembled),
+    byteLength: assembled.byteLength,
+  };
 }
 
 /**
- * Fetch vault bytes through `media/read`. Whole-file first; `too-large`
- * retries as offset/length slices so generated video can cross the wire cap.
+ * Fetch vault bytes through `media/read` and return both the object URL and
+ * its exact payload byte length for idle byte-budget enforcement.
  */
-export async function readMediaObjectUrlViaHost(
+export async function readMediaObjectUrlWithSizeViaHost(
   host: MediaHostReadClient,
   input: {
     sessionId: string;
@@ -111,7 +119,7 @@ export async function readMediaObjectUrlViaHost(
     variant?: MediaReadVariant;
     thumbEdge?: MediaThumbEdge;
   },
-): Promise<string | null> {
+): Promise<MediaObjectUrlPayload | null> {
   if (host.supportsCommand?.('media/read') === false) {
     return null;
   }
@@ -133,5 +141,25 @@ export async function readMediaObjectUrlViaHost(
   if (first.base64Data.length === 0) {
     return null;
   }
-  return objectUrlFromBytes(first.mimeType, decodeBase64ToBytes(first.base64Data));
+  const bytes = decodeBase64ToBytes(first.base64Data);
+  return {
+    url: objectUrlFromBytes(first.mimeType, bytes),
+    byteLength: bytes.byteLength,
+  };
+}
+
+/**
+ * Fetch vault bytes through `media/read`. Whole-file first; `too-large`
+ * retries as offset/length slices so generated video can cross the wire cap.
+ */
+export async function readMediaObjectUrlViaHost(
+  host: MediaHostReadClient,
+  input: {
+    sessionId: string;
+    assetId: string;
+    variant?: MediaReadVariant;
+    thumbEdge?: MediaThumbEdge;
+  },
+): Promise<string | null> {
+  return (await readMediaObjectUrlWithSizeViaHost(host, input))?.url ?? null;
 }

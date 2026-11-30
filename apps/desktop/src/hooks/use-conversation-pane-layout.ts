@@ -58,7 +58,12 @@ export function useConversationPaneLayout(args: {
   useEffect(() => {
     if (!args.enabled) return;
     if (loadedScopeKey !== args.scopeKey) {
-      setLayout(loadConversationPaneLayout(undefined, args.scopeKey));
+      const loaded = loadConversationPaneLayout(undefined, args.scopeKey);
+      setLayout(
+        args.primarySessionId !== null
+          ? replacePrimaryConversationSession(loaded, args.primarySessionId)
+          : loaded,
+      );
       setLoadedScopeKey(args.scopeKey);
       return;
     }

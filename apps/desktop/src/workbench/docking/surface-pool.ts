@@ -62,6 +62,14 @@ export function useDockingSurfaceHosts(viewIds: readonly string[]): Map<string, 
   const [, bump] = useState(0);
   const signature = viewIds.join('\u0000');
 
+  if (typeof document !== 'undefined') {
+    for (const viewId of viewIds) {
+      if (!hostsRef.current.has(viewId)) {
+        hostsRef.current.set(viewId, createHost(viewId));
+      }
+    }
+  }
+
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const changed = acquireSurfaceHosts(hostsRef.current, signature === '' ? [] : signature.split('\u0000'));

@@ -296,109 +296,8 @@
   border-top: 1px solid var(--line-1);
 }
 
-/* ── MCP editor dialog ────────────────────────────────────────────────── */
+/* MCP editor dialog styles live in settings-mcp-editor.css. */
 
-.modal.ui-dialog-content:has(.cherry-dialog--mcp-editor) {
-  width: min(560px, calc(100vw - 32px));
-  max-width: min(560px, calc(100vw - 32px));
-  padding: var(--s-7) var(--s-8);
-}
-
-.cherry-dialog--mcp-editor .mcp-editor-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-6);
-}
-
-/* Field component adds margin-bottom; gap handles spacing in dialog context. */
-.cherry-dialog--mcp-editor .ui-field {
-  margin-bottom: 0;
-}
-
-.mcp-editor-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--s-5);
-  width: 100%;
-}
-
-.mcp-editor-spacer {
-  flex: 1;
-}
-
-.cherry-dialog--mcp-editor .mcp-tools-preview {
-  margin-top: var(--s-2);
-  padding: var(--s-5);
-  background: var(--void);
-  border: 0;
-  box-shadow: inset 0 0 0 1px var(--line-1);
-  border-radius: var(--r-chip);
-}
-
-.mcp-tools-preview-header {
-  display: flex;
-  align-items: center;
-  gap: var(--s-4);
-  margin-bottom: var(--s-3);
-}
-
-/* Actions hug the right edge; the title + count keep their natural width. */
-.mcp-tools-preview-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  margin-left: auto;
-}
-
-.mcp-tools-count {
-  font-size: var(--fs-micro);
-  line-height: 1.3;
-  padding: 1px var(--s-3);
-  border-radius: var(--r-pill);
-  color: var(--text-3);
-  background: var(--hover);
-  white-space: nowrap;
-}
-
-.cherry-dialog--mcp-editor .mcp-tools-preview h5,
-.mcp-tools-preview-header h5 {
-  margin: 0 0 var(--s-4);
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  color: var(--text-3);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-micro);
-}
-
-.mcp-tools-preview-header h5 {
-  margin: 0;
-}
-
-.mcp-tools-preview-hint {
-  margin: 0 0 var(--s-5);
-  font-size: var(--fs-micro);
-  line-height: var(--lh-normal);
-}
-
-.mcp-tools-empty {
-  margin: 0;
-  font-size: var(--fs-chrome);
-  line-height: var(--lh-normal);
-}
-
-.cherry-dialog--mcp-editor .mcp-tools-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-3);
-  max-height: 232px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.cherry-dialog--mcp-editor .mcp-tools-list li,
 .mcp-tool-row {
   display: flex;
   flex-direction: row;
@@ -478,55 +377,6 @@
 .mcp-tool-gateway-pill {
   color: var(--text-3);
   background: var(--hover);
-}
-
-.cherry-dialog--mcp-editor .mcp-tools-list strong {
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-}
-
-.cherry-dialog--mcp-editor .mcp-tools-list .muted {
-  font-size: var(--fs-micro);
-}
-
-/* MCP raw JSON editor (used in dialog and legacy) */
-.mcp-raw-editor {
-  /* Inline-block textareas leave a baseline gap under the control. */
-  display: block;
-  width: 100%;
-  border: 0;
-  box-shadow: inset 0 0 0 1px var(--line-1);
-  background: var(--void);
-  color: var(--text-1);
-  border-radius: var(--r-chip);
-  padding: var(--s-5);
-  font: inherit;
-  font-family: var(--font-mono);
-  font-size: var(--fs-chrome);
-  line-height: 1.6;
-  outline: none;
-  transition: box-shadow var(--t-2) var(--ease-out);
-}
-
-.mcp-raw-editor:focus {
-  box-shadow: inset 0 0 0 1px var(--iris);
-}
-
-.mcp-raw-document {
-  min-height: 280px;
-  resize: vertical;
-}
-
-/* Env is usually one or two lines; keep it from dominating the dialog. */
-.mcp-env-editor {
-  min-height: 72px;
-  resize: vertical;
-}
-
-.mcp-form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--s-6);
 }
 
 .mcp-tab-content {
@@ -704,6 +554,7 @@
 }
 
 .mcp-tool-catalog-row {
+  flex-shrink: 0;
   border: 1px solid var(--line-1);
   border-radius: var(--r-card);
   background: var(--void);
@@ -726,6 +577,16 @@
   min-width: 0;
   padding: 0;
   cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  color: inherit;
+  font: inherit;
+}
+
+.mcp-tool-catalog-toggle-main {
+  flex: 1;
+  min-width: 0;
 }
 
 .mcp-tool-catalog-title {

@@ -151,4 +151,71 @@ describe('selectVisibleSessionIds', () => {
       }),
     ).toEqual(['sess-m', 'sess-z']);
   });
+
+  it('includes activeSessionId in primary unsplit layout even when dockingState lags behind or is empty', () => {
+    const emptyPrimary = dockingState({
+      stage: { kind: 'group', groupId: 'g-left' },
+      groups: {
+        'g-left': { groupId: 'g-left', viewIds: [], activeViewId: null },
+      },
+      views: {},
+    });
+    expect(
+      selectVisibleSessionIds({
+        dockingState: emptyPrimary,
+        paneLayout: null,
+        activeSessionId: 'sess-current',
+        conversationCovered: false,
+      }),
+    ).toEqual(['sess-current']);
+
+    const stalePrimary = dockingState({
+      stage: { kind: 'group', groupId: 'g-left' },
+      groups: {
+        'g-left': { groupId: 'g-left', viewIds: ['v-stale'], activeViewId: 'v-stale' },
+      },
+      views: {
+        'v-stale': { viewId: 'v-stale', kind: 'session', sessionId: 'sess-stale' },
+      },
+    });
+    expect(
+      selectVisibleSessionIds({
+        dockingState: stalePrimary,
+        paneLayout: null,
+        activeSessionId: 'sess-current',
+        conversationCovered: false,
+      }),
+    ).toEqual(['sess-current', 'sess-stale']);
+  });
+
+  it('includes activeSessionId when phoneSinglePane is true even if dockingState is split', () => {
+    const splitState = dockingState({
+      stage: {
+        kind: 'split',
+        splitId: 'split-1',
+        orientation: 'row',
+        ratio: 0.5,
+        first: { kind: 'group', groupId: 'g-left' },
+        second: { kind: 'group', groupId: 'g-right' },
+      },
+      groups: {
+        'g-left': { groupId: 'g-left', viewIds: ['v-left'], activeViewId: 'v-left' },
+        'g-right': { groupId: 'g-right', viewIds: ['v-right'], activeViewId: 'v-right' },
+      },
+      views: {
+        'v-left': { viewId: 'v-left', kind: 'session', sessionId: 'sess-left' },
+        'v-right': { viewId: 'v-right', kind: 'session', sessionId: 'sess-right' },
+      },
+    });
+
+    expect(
+      selectVisibleSessionIds({
+        dockingState: splitState,
+        paneLayout: null,
+        activeSessionId: 'sess-active',
+        conversationCovered: false,
+        phoneSinglePane: true,
+      }),
+    ).toEqual(['sess-active', 'sess-left', 'sess-right']);
+  });
 });

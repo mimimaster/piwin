@@ -9,11 +9,14 @@
 import { desktopMetrics } from '../run-activity/diagnostic-metrics';
 import type { CacheBudget } from '../notes/cache-budget.js';
 import { registerDisposableCache } from '../notes/cache-budget.js';
+import { notifyIdleCacheActivity } from '../notes/idle-cache-activity.js';
 import type { TokenLine } from './highlight-protocol';
 
 const DEFAULT_MAX_ENTRIES = 100;
 const DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_MAX_SOURCE_BYTES_PER_ENTRY = 1 * 1024 * 1024;
+/** Unaccessed highlight results age out after 10 minutes. */
+export const HIGHLIGHT_CACHE_IDLE_TTL_MS = 10 * 60 * 1000;
 
 export type HighlightCacheEntry = {
   tokenLines: TokenLine[];
@@ -100,6 +103,32 @@ export class HighlightLruCache {
     });
     this.totalBytes += estimatedEntryBytes;
     desktopMetrics.setHighlightCacheBytes(this.totalBytes);
+    notifyIdleCacheActivity();
+  }
+
+  /** Earliest idle expiry timestamp across cached entries (O(1) LRU head peek). */
+  public nextExpiryMs(maxAgeMs: number = HIGHLIGHT_CACHE_IDLE_TTL_MS): number | null {
+    const oldest = this.entries.values().next().value;
+    if (oldest === undefined) return null;
+    return maxAgeMs <= 0 ? 0 : oldest.lastAccessedAt + maxAgeMs;
+  }
+
+  /** Evict cached highlight entries unaccessed for at least `maxAgeMs`. */
+  public sweepExpired(
+    now: number = Date.now(),
+    maxAgeMs: number = HIGHLIGHT_CACHE_IDLE_TTL_MS,
+  ): number {
+    let evicted = 0;
+    for (const [key, entry] of [...this.entries]) {
+      if (now - entry.lastAccessedAt < maxAgeMs) break;
+      this.totalBytes -= entry.byteSize;
+      this.entries.delete(key);
+      evicted += 1;
+    }
+    if (evicted > 0) {
+      desktopMetrics.setHighlightCacheBytes(this.totalBytes);
+    }
+    return evicted;
   }
 
   /**

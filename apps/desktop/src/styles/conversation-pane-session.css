@@ -262,26 +262,8 @@
     margin-left: 0;
   }
 
-  .conversation-pane-session .message-attachments.is-pair-grid,
-  .conversation-pane-session .message-attachments.is-gallery-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s-4);
-  }
-
-  .conversation-pane-session .message-attachments.is-pair-grid
-    .media-preview-container,
-  .conversation-pane-session .message-attachments.is-pair-grid
-    .media-preview-image-button {
-    max-height: 220px;
-    aspect-ratio: 16 / 10;
-  }
-
-  .conversation-pane-session .message-attachments.is-gallery-grid
-    .media-preview-container,
-  .conversation-pane-session .message-attachments.is-gallery-grid
-    .media-preview-image-button {
-    max-height: 190px;
-    aspect-ratio: 16 / 10;
+  .conversation-pane-session .media-justified-gallery {
+    --gallery-gap: var(--s-4);
   }
 
   .conversation-pane-session .fc-h,

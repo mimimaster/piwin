@@ -1,4 +1,5 @@
 import {
+  Children,
   cloneElement,
   createContext,
   isValidElement,
@@ -6,6 +7,7 @@ import {
   type ComponentProps,
   type JSX,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 import {
   STREAMING_ARTIFACT_FENCE_MARKER,
@@ -17,7 +19,14 @@ import { type Components, type ExtraProps } from 'streamdown';
 import { fileNameFromPath, PathChip } from '../files/path-chip.js';
 import type { ArtifactCanvasTarget } from '../artifact/artifact-canvas-model.js';
 import type { MediaAttachmentRef } from '@piwin/contracts';
-import { InlineSessionMediaImage } from './InlineSessionMediaImage.js';
+import {
+  InlineSessionMediaImage,
+  type InlineSessionMediaImageProps,
+} from './InlineSessionMediaImage.js';
+import {
+  InlineMediaJustifiedGrid,
+  type InlineMediaGridEntry,
+} from './InlineMediaJustifiedGrid.js';
 import { parsePiwinMediaId } from './piwin-media-markdown.js';
 import { lookupIndexedFence } from './markdown-artifact-fence-lookup.js';
 import { useMarkdownBlockStartOffset } from './markdown-stream-blocks.js';
@@ -141,9 +150,95 @@ function countInlinePiwinMedia(node: unknown): number {
   return count;
 }
 
+function extractPureInlineMediaEntries(
+  content: ReactNode,
+  renderImageComponent: unknown,
+  mediaAttachments: readonly MediaAttachmentRef[] | undefined,
+): InlineMediaGridEntry[] | null {
+  const entries: InlineMediaGridEntry[] = [];
+  for (const child of Children.toArray(content)) {
+    if (typeof child === 'string') {
+      if (child.trim() === '') {
+        continue;
+      }
+      return null;
+    }
+    if (!isValidElement(child)) {
+      return null;
+    }
+    if (child.type === 'br') {
+      continue;
+    }
+    if (child.type === InlineSessionMediaImage) {
+      const props = child.props as InlineSessionMediaImageProps;
+      entries.push({
+        mediaId: props.mediaId,
+        element: child,
+        attachment: props.attachment,
+      });
+      continue;
+    }
+    if (child.type === renderImageComponent) {
+      const src = (child.props as { src?: unknown }).src;
+      const mediaId = typeof src === 'string' ? parsePiwinMediaId(src) : undefined;
+      if (!mediaId) {
+        return null;
+      }
+      const matched = mediaAttachments?.find((attachment) => attachment.id === mediaId);
+      entries.push({
+        mediaId,
+        element: child,
+        attachment: matched,
+      });
+      continue;
+    }
+    return null;
+  }
+  return entries.length >= 2 ? entries : null;
+}
+
 export function createStreamdownComponents(optionsRef: {
   current: StreamdownRendererOptions;
 }): Components {
+  const renderImage = ({
+    node: _node,
+    alt,
+    src,
+    ...props
+  }: StreamdownElementProps<'img'>): ReactElement => {
+    if (!src) return <span className="md-image-fallback">{alt || 'Image unavailable'}</span>;
+    const piwinMediaId = parsePiwinMediaId(src);
+    if (piwinMediaId) {
+      const matched = optionsRef.current.mediaAttachments?.find(
+        (attachment) => attachment.id === piwinMediaId,
+      );
+      return (
+        <InlineSessionMediaImage
+          mediaId={piwinMediaId}
+          alt={alt}
+          attachment={matched}
+          locale={optionsRef.current.locale}
+        />
+      );
+    }
+    const localImagePath = localMarkdownImagePath(src);
+    if (localImagePath) {
+      const assetSrc = convertLocalFileSrc(localImagePath);
+      if (assetSrc && mediaKindForPath(localImagePath) === 'video') {
+        return <LocalMarkdownVideo assetSrc={assetSrc} path={localImagePath} label={alt ?? ''} />;
+      }
+      return assetSrc ? (
+        <img {...props} src={assetSrc} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
+      ) : (
+        <span className="md-image-fallback">{alt || 'Image unavailable'}</span>
+      );
+    }
+    if (isLocalFilesystemMarkdownMediaSrc(src)) {
+      return <></>;
+    }
+    return <img {...props} src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />;
+  };
+
   const renderParagraph = ({
     children,
     node,
@@ -160,6 +255,30 @@ export function createStreamdownComponents(optionsRef: {
       'md-p',
       inlineMediaCount >= 2 ? mergeMarkdownClassNames('md-inline-media-grid', className) : className,
     );
+    if (inlineMediaCount >= 2) {
+      const pureEntries = extractPureInlineMediaEntries(
+        content,
+        renderImage,
+        optionsRef.current.mediaAttachments,
+      );
+      if (pureEntries) {
+        return (
+          <InlineMediaJustifiedGrid
+            className={mergedClass}
+            items={pureEntries}
+            divProps={props as ComponentProps<'div'>}
+          />
+        );
+      }
+      return (
+        <div
+          {...(props as ComponentProps<'div'>)}
+          className={mergeMarkdownClassNames(mergedClass, 'is-mixed-inline')}
+        >
+          {content}
+        </div>
+      );
+    }
     if (inlineMediaCount > 0) {
       return (
         <div {...(props as ComponentProps<'div'>)} className={mergedClass}>
@@ -437,45 +556,6 @@ export function createStreamdownComponents(optionsRef: {
         </blockquote>
       );
     })();
-
-  const renderImage = ({
-    node: _node,
-    alt,
-    src,
-    ...props
-  }: StreamdownElementProps<'img'>): ReactElement => {
-    if (!src) return <span className="md-image-fallback">{alt || 'Image unavailable'}</span>;
-    const piwinMediaId = parsePiwinMediaId(src);
-    if (piwinMediaId) {
-      const matched = optionsRef.current.mediaAttachments?.find(
-        (attachment) => attachment.id === piwinMediaId,
-      );
-      return (
-        <InlineSessionMediaImage
-          mediaId={piwinMediaId}
-          alt={alt}
-          attachment={matched}
-          locale={optionsRef.current.locale}
-        />
-      );
-    }
-    const localImagePath = localMarkdownImagePath(src);
-    if (localImagePath) {
-      const assetSrc = convertLocalFileSrc(localImagePath);
-      if (assetSrc && mediaKindForPath(localImagePath) === 'video') {
-        return <LocalMarkdownVideo assetSrc={assetSrc} path={localImagePath} label={alt ?? ''} />;
-      }
-      return assetSrc ? (
-        <img {...props} src={assetSrc} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
-      ) : (
-        <span className="md-image-fallback">{alt || 'Image unavailable'}</span>
-      );
-    }
-    if (isLocalFilesystemMarkdownMediaSrc(src)) {
-      return <></>;
-    }
-    return <img {...props} src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />;
-  };
 
   const renderInput = ({
     node: _node,

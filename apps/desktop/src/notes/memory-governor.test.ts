@@ -292,4 +292,35 @@ describe('MemoryGovernor cache budgets (S05)', () => {
       applyBudget: trimArtifactMediaDataUrlCache,
     });
   });
+
+  it('setConfiguredMaxWarmSessions trims registered warm caches and resets cleanly', () => {
+    warmCache = putWarmSessionSnapshot(warmCache, {
+      sessionId: 'cfg-1',
+      messages: [msg('m1', 'first')],
+      transcriptWindow: null,
+      outline: [],
+      runRecordsById: {},
+      walkthroughsByMessageId: {},
+      contextUsage: null,
+      touchedAt: Date.now() - 200,
+    });
+    warmCache = putWarmSessionSnapshot(warmCache, {
+      sessionId: 'cfg-2',
+      messages: [msg('m2', 'second')],
+      transcriptWindow: null,
+      outline: [],
+      runRecordsById: {},
+      walkthroughsByMessageId: {},
+      contextUsage: null,
+      touchedAt: Date.now() - 100,
+    });
+    expect(warmCache.order).toEqual(['cfg-1', 'cfg-2']);
+
+    globalMemoryGovernor.setConfiguredMaxWarmSessions(1);
+    expect(warmCache.order).toEqual(['cfg-2']);
+    expect(globalMemoryGovernor.getDisposableBudget('warmSessions')?.maxEntries).toBe(1);
+
+    globalMemoryGovernor.reset();
+    expect(globalMemoryGovernor.getDisposableBudget('warmSessions')?.maxEntries).toBe(2);
+  });
 });

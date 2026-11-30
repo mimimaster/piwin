@@ -79,8 +79,10 @@ export function DockingWorkspace(props: DockingWorkspaceProps): ReactElement {
     phoneSinglePane || state.displayMode === 'focused' || state.displayMode === 'maximized';
   const soloGroupId = state.displayMode === 'maximized' ? state.maximizedGroupId : state.activeGroupId;
   const multiple = stageGroupIds.length > 1 && !phoneSinglePane && state.displayMode !== 'focused';
+  const scopeSynced = controller.scopeSynced !== false;
   // A phone-width stage shows one chat at a time: that is the workbench chat.
-  const primaryLayout = phoneSinglePane || isPrimaryDockingLayout(state);
+  // Keep primaryPane inline while a newly selected scope hydrates from storage.
+  const primaryLayout = phoneSinglePane || !scopeSynced || isPrimaryDockingLayout(state);
   const primarySessionId = props.primarySessionId;
   const { onPromoteSession } = props;
 
@@ -140,14 +142,29 @@ export function DockingWorkspace(props: DockingWorkspaceProps): ReactElement {
   const layoutSessionId = isPrimaryDockingLayout(state) ? activeUnsplitSessionId : undefined;
   const promoteSessionRef = useRef(onPromoteSession);
   promoteSessionRef.current = onPromoteSession;
-  const syncRef = useRef<{ primary: string | null; view: string | null | undefined } | null>(null);
+  const syncRef = useRef<{
+    scopeKey: string | undefined;
+    primary: string | null;
+    view: string | null | undefined;
+  } | null>(null);
   const { setState: setWorkspaceState, createId: createWorkspaceId } = controller;
   useEffect(() => {
+    if (!scopeSynced) return;
     const previous = syncRef.current;
-    const workbenchChanged = previous !== null && previous.primary !== primarySessionId;
-    syncRef.current = { primary: primarySessionId, view: layoutSessionId };
+    const scopeChanged =
+      previous !== null && previous.scopeKey !== props.activeProjectScopeKey;
+    const workbenchChanged =
+      previous !== null && (previous.primary !== primarySessionId || scopeChanged);
+    syncRef.current = {
+      scopeKey: props.activeProjectScopeKey,
+      primary: primarySessionId,
+      view: layoutSessionId,
+    };
     const collapsedToLoneView =
-      previous !== null && previous.primary === primarySessionId && previous.view === undefined;
+      !scopeChanged &&
+      previous !== null &&
+      previous.primary === primarySessionId &&
+      previous.view === undefined;
     const promote = promoteSessionRef.current;
     if (
       collapsedToLoneView &&
@@ -159,10 +176,25 @@ export function DockingWorkspace(props: DockingWorkspaceProps): ReactElement {
       promote(layoutSessionId);
       return;
     }
-    if (!unsplit) return;
+    if (!unsplit) {
+      if (scopeChanged && primarySessionId !== null) {
+        setWorkspaceState((current) => {
+          const opened = openSessionView(current, primarySessionId, createWorkspaceId);
+          return opened.ok ? opened.state : current;
+        });
+      }
+      return;
+    }
     if (unsplitViewCount > 1) {
       const keep = workbenchChanged ? primarySessionId : activeUnsplitSessionId;
-      setWorkspaceState((current) => syncPrimarySessionView(current, keep, createWorkspaceId));
+      setWorkspaceState((current) => {
+        let next = syncPrimarySessionView(current, keep, createWorkspaceId);
+        if (keep !== null && !isPrimaryDockingLayout(next)) {
+          const opened = openSessionView(next, keep, createWorkspaceId);
+          if (opened.ok) next = opened.state;
+        }
+        return next;
+      });
       return;
     }
     if (layoutSessionId === undefined || layoutSessionId === primarySessionId) return;
@@ -172,6 +204,8 @@ export function DockingWorkspace(props: DockingWorkspaceProps): ReactElement {
     createWorkspaceId,
     layoutSessionId,
     primarySessionId,
+    props.activeProjectScopeKey,
+    scopeSynced,
     setWorkspaceState,
     unsplit,
     unsplitViewCount,
@@ -463,7 +497,7 @@ export function DockingWorkspace(props: DockingWorkspaceProps): ReactElement {
         }
         // Always wrap so entering/leaving the titlebar never remounts the view.
         return createPortal(
-          <DeferredDockingSurface visible={view.kind === 'session' || visibleViewIds.has(viewId)}>
+          <DeferredDockingSurface visible={visibleViewIds.has(viewId)}>
             <SurfaceTitlebarProvider value={viewId === rightTitlebarViewId ? rightTitlebar : null}>
               <DockViewContent
                 viewId={viewId}

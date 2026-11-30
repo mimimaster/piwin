@@ -57,10 +57,14 @@ export function useShellSessionOpen(args: ShellSessionOpenArgs): ShellSessionOpe
         conversationPanesEnabled &&
         dockingEnabled &&
         layoutMode !== 'phone' &&
-        clickedScope !== null &&
-        sessionScopeKey(clickedScope) === sessionScopeKey(state.activeScope)
+        clickedScope !== null
       ) {
-        dockingWorkspace.openOrFocusSession(sessionId);
+        const clickedScopeKey = sessionScopeKey(clickedScope);
+        if (clickedScopeKey === sessionScopeKey(state.activeScope)) {
+          dockingWorkspace.openOrFocusSession(sessionId);
+        } else {
+          dockingWorkspace.openOrFocusSession(sessionId, clickedScopeKey);
+        }
       }
       if (conversationPanesEnabled) {
         const leaves = listConversationPaneLeaves(conversationPaneController.layout.root);

@@ -21,7 +21,9 @@ import { formatError } from '@piwin/contracts';
 import { McpToolCatalogRow } from './mcp-tool-catalog-row.js';
 import {
   emptyMcpServerFormDraft,
+  hasLiteralMcpCredential,
   hasMcpServerEndpoint,
+  maskMcpCredentialText,
   mcpFormDraftToServer,
   mcpServerToFormDraft,
   validateMcpServerFormDraft,
@@ -30,6 +32,7 @@ import {
 } from './mcp-server-form-draft.js';
 import { buildMcpToolCatalogEntries } from './mcp-visibility-model.js';
 import { getBehaviorActivitySpec } from '../run-activity/behavior-activity.js';
+import { IconEye, IconEyeOff } from '../tool-cards/shell-icons.js';
 
 export type McpServerEditorDialogProps = {
   open: boolean;
@@ -38,6 +41,8 @@ export type McpServerEditorDialogProps = {
   serverId: string;
   /** Current server config (when editing) or undefined (when adding). */
   server: McpServerConfig | undefined;
+  /** Already-loaded tools for this server from the parent panel, if any. */
+  initialTools?: readonly McpToolSummary[] | undefined;
   /** Full document (for raw JSON tab). */
   document: McpConfigDocument;
   /** Pre-filled draft from marketplace install. */
@@ -60,10 +65,6 @@ export type McpServerEditorDialogProps = {
   onTogglePinned: (selector: string, pinned: boolean) => Promise<boolean>;
 };
 
-function formatToolSelector(serverId: string, toolName: string): string {
-  return `${serverId}.${toolName}`;
-}
-
 export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactElement {
   const isChinese = props.isChinese;
   const [tab, setTab] = useState<'form' | 'raw'>('form');
@@ -77,30 +78,39 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
   const [loadingTools, setLoadingTools] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [togglingPinSelector, setTogglingPinSelector] = useState<string | null>(null);
+  const [revealCredentials, setRevealCredentials] = useState(true);
   const pinnedSelectors = props.document.pinnedSelectors ?? [];
 
   // Reset editor form when the dialog opens or the target server changes.
-  // Intentionally does NOT depend on `document`: pin toggles update the
-  // document and must not wipe the tools list mid-edit.
+  // Intentionally does NOT depend on `document` or `initialTools`: pin toggles
+  // and tool probes update parent state and must not wipe the form mid-edit.
   useEffect(() => {
     if (!props.open) return;
     setError(null);
     setFieldErrors({});
     setInfo(null);
-    setTools([]);
     setTestingConnection(false);
     setTab('form');
     setTogglingPinSelector(null);
 
+    let nextDraft: McpServerFormDraft;
     if (props.prefillDraft) {
-      setDraft(mcpServerToFormDraft(props.prefillId ?? '', props.prefillDraft));
+      nextDraft = mcpServerToFormDraft(props.prefillId ?? '', props.prefillDraft);
     } else if (props.serverId && props.server) {
-      setDraft(mcpServerToFormDraft(props.serverId, props.server));
+      nextDraft = mcpServerToFormDraft(props.serverId, props.server);
     } else {
-      setDraft(emptyMcpServerFormDraft());
+      nextDraft = emptyMcpServerFormDraft();
     }
+    setDraft(nextDraft);
+    setTools(props.serverId && props.initialTools ? [...props.initialTools] : []);
+    const hasStoredLiteralCredential =
+      Boolean(props.serverId && props.server) &&
+      (nextDraft.transport === 'remote'
+        ? hasLiteralMcpCredential(nextDraft.headersText, ':')
+        : hasLiteralMcpCredential(nextDraft.envText, '='));
+    setRevealCredentials(!hasStoredLiteralCredential);
     setRawJson(`${JSON.stringify(props.document, null, 2)}\n`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- document is intentionally omitted; pin saves must not reset the form
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- document/initialTools are intentionally omitted; mid-edit saves must not reset the form
   }, [props.open, props.serverId, props.server, props.prefillDraft, props.prefillId]);
 
   // Keep raw JSON tab in sync when pins change while the dialog is open.
@@ -224,32 +234,10 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
 
   const isEditing = Boolean(props.serverId);
   const draftServerId = draft.id.trim();
-  // Show already-pinned selectors for this server even before probing, so users
-  // can unpin without starting the process.
-  const dormantPinnedTools: McpToolSummary[] =
-    draftServerId.length === 0
-      ? []
-      : pinnedSelectors
-          .filter((selector) => selector.startsWith(`${draftServerId}.`))
-          .filter(
-            (selector) =>
-              !tools.some((tool) => formatToolSelector(tool.serverId, tool.name) === selector),
-          )
-          .map((selector) => {
-            const toolName = selector.slice(draftServerId.length + 1);
-            return {
-              serverId: draftServerId,
-              name: toolName,
-              exposedName: `mcp__${draftServerId}__${toolName}`,
-              description: isChinese
-                ? '已固定（尚未探测到当前工具列表）'
-                : 'Pinned (not yet seen in the current tools probe)',
-            };
-          });
-  const displayTools = [...tools, ...dormantPinnedTools];
+  const activeTools = tools.filter((tool) => !tool.serverId || tool.serverId === draftServerId);
   const catalogEntries = buildMcpToolCatalogEntries({
     serverId: draftServerId || 'server',
-    tools: displayTools,
+    tools: activeTools,
     pinnedSelectors,
     source: 'live',
   });
@@ -260,12 +248,16 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
   // complete id + endpoint (command or URL) before they can run.
   const canProbe = draftServerId.length > 0 && hasMcpServerEndpoint(draft);
   const isRemote = draft.transport === 'remote';
+  const credentialText = isRemote ? draft.headersText : draft.envText;
+  const credentialSep: ':' | '=' = isRemote ? ':' : '=';
+  const hasLiteralSecret = hasLiteralMcpCredential(credentialText, credentialSep);
+  const isCredentialMasked = hasLiteralSecret && !revealCredentials;
   const probeRequirementHint = isChinese
     ? `先填写服务器 ID 与${isRemote ? '地址' : '命令'}`
     : `Fill in the server ID and ${isRemote ? 'URL' : 'command'} first`;
   const pinnedCountLabel =
-    tools.length > 0
-      ? `${pinnedCountForServer}/${tools.length}`
+    activeTools.length > 0
+      ? `${pinnedCountForServer}/${activeTools.length}`
       : pinnedCountForServer > 0
         ? isChinese
           ? `已固定 ${pinnedCountForServer}`
@@ -285,6 +277,7 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
       }
       open={props.open}
       onOpenChange={props.onOpenChange}
+      className="mcp-editor-modal"
       testId="mcp-editor-dialog"
       size="lg"
     >
@@ -353,91 +346,123 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
               </div>
               {isRemote ? (
                 <>
-                  <div className="mcp-form-grid">
-                    <Field
-                      label={isChinese ? '地址' : 'URL'}
-                      description={
-                        isChinese ? 'MCP 服务器的 HTTP 端点' : 'The MCP server\u2019s HTTP endpoint'
-                      }
-                      error={fieldErrors.url ?? null}
-                      required
-                    >
-                      <TextInput
-                        value={draft.url}
-                        onChange={(event) => {
-                          setDraft({ ...draft, url: event.currentTarget.value });
-                          clearFieldError('url');
-                        }}
-                        placeholder="https://mcp.example.com/mcp"
-                        data-testid="mcp-editor-url"
-                      />
-                    </Field>
-                    <Field
-                      label={isChinese ? '协议' : 'Protocol'}
-                      description={
-                        isChinese
-                          ? '自动：先试 Streamable HTTP，再回退 SSE'
-                          : 'Auto tries Streamable HTTP, then SSE'
-                      }
-                    >
-                      <SegmentedControl
-                        fullWidth
-                        value={draft.remoteType}
-                        onChange={(value) =>
-                          setDraft({
-                            ...draft,
-                            remoteType: value === 'http' || value === 'sse' ? value : 'auto',
-                          })
-                        }
-                        data={[
-                          { value: 'auto', label: isChinese ? '自动' : 'Auto' },
-                          { value: 'http', label: 'HTTP' },
-                          { value: 'sse', label: 'SSE' },
-                        ]}
-                        testId="mcp-editor-remote-type"
-                      />
-                    </Field>
-                  </div>
                   <Field
-                    label={isChinese ? '请求头' : 'Headers'}
+                    label={isChinese ? '地址' : 'URL'}
                     description={
-                      isChinese
-                        ? '每行一条 Name: value，可用 ${VAR} 引用系统变量，避免把密钥写进配置'
-                        : 'One Name: value per line; ${VAR} reads from the environment so keys stay out of the config'
+                      isChinese ? 'MCP 服务器的 HTTP 端点' : 'The MCP server\u2019s HTTP endpoint'
                     }
+                    error={fieldErrors.url ?? null}
+                    required
                   >
-                    <TextArea
-                      rows={3}
-                      value={draft.headersText}
-                      onChange={(nextValue) => setDraft({ ...draft, headersText: nextValue })}
-                      placeholder="Authorization: Bearer ${API_KEY}"
-                      testId="mcp-editor-headers"
-                      nativeProps={{ spellCheck: false }}
+                    <TextInput
+                      value={draft.url}
+                      onChange={(event) => {
+                        setDraft({ ...draft, url: event.currentTarget.value });
+                        clearFieldError('url');
+                      }}
+                      placeholder="https://mcp.example.com/mcp"
+                      data-testid="mcp-editor-url"
                     />
                   </Field>
+                  <Field
+                    label={isChinese ? '协议' : 'Protocol'}
+                    description={
+                      isChinese
+                        ? '自动：先试 Streamable HTTP，再回退 SSE'
+                        : 'Auto tries Streamable HTTP, then SSE'
+                    }
+                  >
+                    <SegmentedControl
+                      fullWidth
+                      value={draft.remoteType}
+                      onChange={(value) =>
+                        setDraft({
+                          ...draft,
+                          remoteType: value === 'http' || value === 'sse' ? value : 'auto',
+                        })
+                      }
+                      data={[
+                        { value: 'auto', label: isChinese ? '自动' : 'Auto' },
+                        { value: 'http', label: 'HTTP' },
+                        { value: 'sse', label: 'SSE' },
+                      ]}
+                      testId="mcp-editor-remote-type"
+                    />
+                  </Field>
+                  <div className="mcp-credentials-field">
+                    <Field
+                      label={isChinese ? '请求头' : 'Headers'}
+                      description={
+                        isChinese
+                          ? '每行一条 Name: value，可用 ${VAR} 引用系统变量，避免把密钥写进配置'
+                          : 'One Name: value per line; ${VAR} reads from the environment so keys stay out of the config'
+                      }
+                    >
+                      {isCredentialMasked ? (
+                        <button
+                          type="button"
+                          className="mcp-masked-credentials"
+                          data-testid="mcp-editor-credentials-masked"
+                          onClick={() => setRevealCredentials(true)}
+                        >
+                          <code className="mcp-masked-credentials-code">
+                            {maskMcpCredentialText(credentialText, credentialSep)}
+                          </code>
+                        </button>
+                      ) : (
+                        <TextArea
+                          rows={3}
+                          value={draft.headersText}
+                          onChange={(nextValue) => setDraft({ ...draft, headersText: nextValue })}
+                          placeholder="Authorization: Bearer ${API_KEY}"
+                          testId="mcp-editor-headers"
+                          nativeProps={{ spellCheck: false }}
+                        />
+                      )}
+                    </Field>
+                    {hasLiteralSecret ? (
+                      <Button
+                        variant="ghost"
+                        size="compact"
+                        className="mcp-credentials-toggle-btn"
+                        data-testid="mcp-editor-toggle-credentials"
+                        onClick={() => setRevealCredentials((current) => !current)}
+                      >
+                        {isCredentialMasked ? (
+                          <>
+                            <IconEye width={13} height={13} />
+                            {isChinese ? '显示并编辑' : 'Show & edit'}
+                          </>
+                        ) : (
+                          <>
+                            <IconEyeOff width={13} height={13} />
+                            {isChinese ? '隐藏' : 'Hide'}
+                          </>
+                        )}
+                      </Button>
+                    ) : null}
+                  </div>
                 </>
               ) : (
                 <>
-                  <div className="mcp-form-grid">
-                    <Field
-                      label={isChinese ? '命令' : 'Command'}
-                      description={
-                        isChinese ? '启动程序，如 npx、uvx、node' : 'Launcher, e.g. npx, uvx, node'
-                      }
-                      error={fieldErrors.command ?? null}
-                      required
-                    >
-                      <TextInput
-                        value={draft.command}
-                        onChange={(event) => {
-                          setDraft({ ...draft, command: event.currentTarget.value });
-                          clearFieldError('command');
-                        }}
-                        placeholder="npx"
-                        data-testid="mcp-editor-command"
-                      />
-                    </Field>
-                  </div>
+                  <Field
+                    label={isChinese ? '命令' : 'Command'}
+                    description={
+                      isChinese ? '启动程序，如 npx、uvx、node' : 'Launcher, e.g. npx, uvx, node'
+                    }
+                    error={fieldErrors.command ?? null}
+                    required
+                  >
+                    <TextInput
+                      value={draft.command}
+                      onChange={(event) => {
+                        setDraft({ ...draft, command: event.currentTarget.value });
+                        clearFieldError('command');
+                      }}
+                      placeholder="npx"
+                      data-testid="mcp-editor-command"
+                    />
+                  </Field>
                   <Field
                     label={isChinese ? '参数' : 'Args'}
                     description={isChinese ? '以空格分隔' : 'Space-separated'}
@@ -451,23 +476,59 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
                       data-testid="mcp-editor-args"
                     />
                   </Field>
-                  <Field
-                    label={isChinese ? '环境变量' : 'Environment'}
-                    description={
-                      isChinese
-                        ? '每行一条 KEY=VALUE，可用 ${VAR} 引用系统变量'
-                        : 'One KEY=VALUE per line; ${VAR} reads from the environment'
-                    }
-                  >
-                    <TextArea
-                      rows={3}
-                      value={draft.envText}
-                      onChange={(nextValue) => setDraft({ ...draft, envText: nextValue })}
-                      placeholder="API_KEY=${API_KEY}"
-                      testId="mcp-editor-env"
-                      nativeProps={{ spellCheck: false }}
-                    />
-                  </Field>
+                  <div className="mcp-credentials-field">
+                    <Field
+                      label={isChinese ? '环境变量' : 'Environment'}
+                      description={
+                        isChinese
+                          ? '每行一条 KEY=VALUE，可用 ${VAR} 引用系统变量'
+                          : 'One KEY=VALUE per line; ${VAR} reads from the environment'
+                      }
+                    >
+                      {isCredentialMasked ? (
+                        <button
+                          type="button"
+                          className="mcp-masked-credentials"
+                          data-testid="mcp-editor-credentials-masked"
+                          onClick={() => setRevealCredentials(true)}
+                        >
+                          <code className="mcp-masked-credentials-code">
+                            {maskMcpCredentialText(credentialText, credentialSep)}
+                          </code>
+                        </button>
+                      ) : (
+                        <TextArea
+                          rows={3}
+                          value={draft.envText}
+                          onChange={(nextValue) => setDraft({ ...draft, envText: nextValue })}
+                          placeholder="API_KEY=${API_KEY}"
+                          testId="mcp-editor-env"
+                          nativeProps={{ spellCheck: false }}
+                        />
+                      )}
+                    </Field>
+                    {hasLiteralSecret ? (
+                      <Button
+                        variant="ghost"
+                        size="compact"
+                        className="mcp-credentials-toggle-btn"
+                        data-testid="mcp-editor-toggle-credentials"
+                        onClick={() => setRevealCredentials((current) => !current)}
+                      >
+                        {isCredentialMasked ? (
+                          <>
+                            <IconEye width={13} height={13} />
+                            {isChinese ? '显示并编辑' : 'Show & edit'}
+                          </>
+                        ) : (
+                          <>
+                            <IconEyeOff width={13} height={13} />
+                            {isChinese ? '隐藏' : 'Hide'}
+                          </>
+                        )}
+                      </Button>
+                    ) : null}
+                  </div>
                 </>
               )}
             </div>
@@ -481,22 +542,6 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
                   </span>
                 ) : null}
                 <div className="mcp-tools-preview-actions">
-                  <Button
-                    variant="ghost"
-                    size="compact"
-                    disabled={testingConnection || !canProbe}
-                    title={canProbe ? undefined : probeRequirementHint}
-                    onClick={() => void handleTestConnection()}
-                    data-testid="mcp-editor-test-connection"
-                  >
-                    {testingConnection
-                      ? isChinese
-                        ? '测试中…'
-                        : 'Testing…'
-                      : isChinese
-                        ? '测试连接'
-                        : 'Test connection'}
-                  </Button>
                   <Button
                     variant="secondary"
                     size="compact"
@@ -520,15 +565,15 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
               </div>
               <p className="mcp-tools-preview-hint muted">
                 {isChinese
-                  ? '钉选的工具以 mcp__server__tool 直接暴露给 Agent；其余仍可通过 piwin_toolbox 搜索调用。'
+                  ? '固定的工具以 mcp__server__tool 直接暴露给 Agent；其余仍可通过 piwin_toolbox 搜索调用。'
                   : 'Pinned tools are exposed to the agent as mcp__server__tool; the rest stay reachable through piwin_toolbox.'}
               </p>
-              {loadingTools && tools.length === 0 ? (
+              {loadingTools && activeTools.length === 0 ? (
                 <p className="mcp-tools-empty muted">
                   {isChinese ? '正在探测工具列表…' : 'Probing tools…'}
                 </p>
               ) : null}
-              {!loadingTools && displayTools.length === 0 ? (
+              {!loadingTools && catalogEntries.length === 0 ? (
                 <p className="mcp-tools-empty muted">
                   {canProbe
                     ? isChinese
@@ -583,6 +628,20 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
         <div className="mcp-editor-actions">
           {tab === 'form' ? (
             <>
+              <Button
+                disabled={testingConnection || !canProbe}
+                title={canProbe ? undefined : probeRequirementHint}
+                onClick={() => void handleTestConnection()}
+                data-testid="mcp-editor-test-connection"
+              >
+                {testingConnection
+                  ? isChinese
+                    ? '测试中…'
+                    : 'Testing…'
+                  : isChinese
+                    ? '测试连接'
+                    : 'Test connection'}
+              </Button>
               <span className="mcp-editor-spacer" />
               <Button onClick={() => props.onOpenChange(false)}>
                 {isChinese ? '取消' : 'Cancel'}

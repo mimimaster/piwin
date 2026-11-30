@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PiwinUiProvider } from '@piwin/ui-kit';
@@ -82,5 +82,32 @@ describe('McpToolCatalogRow', () => {
     expect(body?.textContent).toContain('必填');
     expect(body?.textContent).toContain('Natural language query');
     expect(body?.textContent).toContain('原始 JSON Schema');
+  });
+
+  it('treats dormant-pin entries as active pins and unpins on click', () => {
+    const onTogglePinned = vi.fn();
+    const dormantEntry: McpToolCatalogEntry = {
+      serverId: 'agent-memory',
+      name: 'agent_memory_remember',
+      selector: 'agent-memory.agent_memory_remember',
+      exposedName: 'mcp__agent-memory__agent_memory_remember',
+      description: 'agent_memory_remember',
+      exposure: 'dormant-pin',
+      source: 'pinned-dormant',
+    };
+    const container = renderRow(
+      <McpToolCatalogRow entry={dormantEntry} isChinese onTogglePinned={onTogglePinned} />,
+    );
+    const pinButton = container.querySelector<HTMLButtonElement>(
+      '[data-testid="mcp-pin-agent-memory.agent_memory_remember"]',
+    );
+    expect(pinButton?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.textContent).toContain('休眠固定');
+    expect(container.textContent).toContain('已固定，点击「探测工具」加载参数与说明');
+
+    act(() => {
+      pinButton?.click();
+    });
+    expect(onTogglePinned).toHaveBeenCalledWith('agent-memory.agent_memory_remember', false);
   });
 });

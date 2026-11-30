@@ -162,10 +162,113 @@ describe('MarkdownView inline piwin-media rendering', () => {
     });
 
     expect(container.querySelector('.md-inline-media-grid')).not.toBeNull();
+    expect(container.querySelectorAll('[data-testid="media-justified-row"]')).toHaveLength(1);
     const sources = Array.from(
       container.querySelectorAll('[data-testid="media-preview-source"]'),
     ).map((el) => el.textContent);
     expect(sources[0]).toContain('nvidia.com');
     expect(sources[1]).toContain('nvidianews.nvidia.com');
+  });
+
+  it('lays out 4 inline portrait piwin-media images in 2x2 justified rows using attachment dimensions', async () => {
+    vi.spyOn(mediaUtils, 'resolveMediaPreviewUrl').mockResolvedValue('asset://portrait.png');
+    vi.spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref').mockResolvedValue({
+      url: 'blob:inline-thumb',
+      owned: true,
+    });
+
+    const attachmentsById = new Map<string, MediaAttachmentRef>(
+      ['m1', 'm2', 'm3', 'm4'].map((id) => [
+        id,
+        {
+          id,
+          kind: 'media',
+          path: `/tmp/piwin/media/s1/${id}.png`,
+          mimeType: 'image/png',
+          byteSize: 1024,
+          width: 900,
+          height: 1200,
+          source: 'generated',
+        },
+      ]),
+    );
+
+    await act(async () => {
+      root.render(
+        <TurnMediaAttachmentsProvider
+          attachmentsById={attachmentsById}
+          inlineMediaIds={new Set(['m1', 'm2', 'm3', 'm4'])}
+        >
+          <MarkdownView
+            text={[
+              '![One](piwin-media://m1)',
+              '![Two](piwin-media://m2)',
+              '![Three](piwin-media://m3)',
+              '![Four](piwin-media://m4)',
+            ].join(' ')}
+            mediaAttachments={[]}
+            locale="en"
+          />
+        </TurnMediaAttachmentsProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('.md-inline-media-grid')).not.toBeNull();
+    expect(container.querySelectorAll('[data-testid="media-justified-row"]')).toHaveLength(2);
+    const cells = container.querySelectorAll<HTMLElement>('[data-testid="media-justified-cell"]');
+    expect(cells).toHaveLength(4);
+    for (const cell of cells) {
+      expect(cell.style.getPropertyValue('--media-frame-aspect')).toBe('0.75');
+    }
+  });
+
+  it('keeps prose visible and marks mixed inline multi-image paragraphs as is-mixed-inline', async () => {
+    vi.spyOn(mediaUtils, 'resolveMediaPreviewUrl').mockResolvedValue('asset://mixed.png');
+    vi.spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref').mockResolvedValue({
+      url: 'blob:inline-thumb',
+      owned: true,
+    });
+
+    const attachments: MediaAttachmentRef[] = [
+      {
+        id: 'media-a',
+        kind: 'media',
+        path: '/tmp/piwin/media/s1/a.png',
+        mimeType: 'image/png',
+        byteSize: 1024,
+        source: 'generated',
+      },
+      {
+        id: 'media-b',
+        kind: 'media',
+        path: '/tmp/piwin/media/s1/b.png',
+        mimeType: 'image/png',
+        byteSize: 1024,
+        source: 'generated',
+      },
+    ];
+
+    await act(async () => {
+      root.render(
+        <MarkdownView
+          text={'Compare ![A](piwin-media://media-a) and ![B](piwin-media://media-b)'}
+          mediaAttachments={attachments}
+          locale="en"
+        />,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const grid = container.querySelector('.md-inline-media-grid');
+    expect(grid?.classList.contains('is-mixed-inline')).toBe(true);
+    expect(grid?.textContent).toContain('Compare');
+    expect(container.querySelector('[data-testid="media-justified-row"]')).toBeNull();
   });
 });

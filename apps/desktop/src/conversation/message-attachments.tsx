@@ -1,7 +1,15 @@
 import { Fragment, useState, type ReactElement } from 'react';
-import type { PromptContextRef } from '@piwin/contracts';
+import {
+  contentKindForMimeType,
+  type MediaAttachmentRef,
+  type PromptContextRef,
+} from '@piwin/contracts';
 import type { ChatMessageUi } from './chat-reducer';
 import { MediaPreview } from '../media/MediaPreview';
+import {
+  MediaJustifiedGallery,
+  type MediaJustifiedGalleryItem,
+} from '../media/MediaJustifiedGallery';
 import { WebElementChip } from '../browser/WebElementChip';
 import { IconClose } from '../tool-cards/shell-icons';
 import {
@@ -158,6 +166,19 @@ function UserAttachmentCapsules(props: {
   );
 }
 
+function isAssistantGalleryImage(
+  attachment: NonNullable<ChatMessageUi['attachments']>[number],
+): attachment is MediaAttachmentRef {
+  if (attachment.kind === 'web-element') {
+    return false;
+  }
+  const contentKind = attachment.contentKind ?? contentKindForMimeType(attachment.mimeType);
+  if (contentKind === 'text' || contentKind === 'document') {
+    return false;
+  }
+  return attachment.mimeType.toLowerCase().startsWith('image/');
+}
+
 export function MessageAttachments(props: {
   attachments: ChatMessageUi['attachments'];
   contextRefs?: readonly PromptContextRef[] | undefined;
@@ -192,6 +213,78 @@ export function MessageAttachments(props: {
     );
   }
 
+  const imageAttachments: MediaAttachmentRef[] = [];
+  const nonImageAttachments: NonNullable<ChatMessageUi['attachments']>[number][] = [];
+  for (const attachment of attachments) {
+    if (isAssistantGalleryImage(attachment)) {
+      imageAttachments.push(attachment);
+    } else {
+      nonImageAttachments.push(attachment);
+    }
+  }
+
+  const contextRefsNode =
+    contextRefs.length > 0 ? (
+      <div className="message-context-refs" data-testid="message-context-refs">
+        {contextRefs.map((ref, index) => {
+          const model = transcriptAttFromContextRef(ref);
+          return (
+            <TranscriptAttChip
+              key={`ctx-ref-${index}-${ref.kind}`}
+              variant={model.variant}
+              text={model.text}
+            />
+          );
+        })}
+      </div>
+    ) : null;
+
+  if (imageAttachments.length >= 2) {
+    const layoutClass = imageAttachments.length === 2 ? 'is-pair-grid' : 'is-gallery-grid';
+    const galleryItems: MediaJustifiedGalleryItem[] = imageAttachments.map((attachment) => ({
+      id: attachment.id,
+      width: attachment.width,
+      height: attachment.height,
+      render: () => (
+        <MediaPreview
+          attachment={attachment}
+          hero={false}
+          role={props.role}
+          {...(props.locale !== undefined ? { locale: props.locale } : {})}
+        />
+      ),
+    }));
+
+    return (
+      <div
+        className={`message-attachments ${layoutClass}`}
+        data-testid="message-attachments"
+        data-attachment-count={count}
+        data-attachment-role={props.role ?? 'assistant'}
+      >
+        {contextRefsNode}
+        <MediaJustifiedGallery items={galleryItems} />
+        {nonImageAttachments.length > 0 ? (
+          <div className="message-attachments-extras">
+            {nonImageAttachments.map((attachment) =>
+              attachment.kind === 'web-element' ? (
+                <WebElementChip key={attachment.id} attachment={attachment} />
+              ) : (
+                <MediaPreview
+                  key={attachment.id}
+                  attachment={attachment}
+                  hero={false}
+                  role={props.role}
+                  {...(props.locale !== undefined ? { locale: props.locale } : {})}
+                />
+              ),
+            )}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   const layoutClass =
     count === 1 ? 'is-hero-single' : count === 2 ? 'is-pair-grid' : 'is-gallery-grid';
 
@@ -202,20 +295,7 @@ export function MessageAttachments(props: {
       data-attachment-count={count}
       data-attachment-role={props.role ?? 'assistant'}
     >
-      {contextRefs.length > 0 ? (
-        <div className="message-context-refs" data-testid="message-context-refs">
-          {contextRefs.map((ref, index) => {
-            const model = transcriptAttFromContextRef(ref);
-            return (
-              <TranscriptAttChip
-                key={`ctx-ref-${index}-${ref.kind}`}
-                variant={model.variant}
-                text={model.text}
-              />
-            );
-          })}
-        </div>
-      ) : null}
+      {contextRefsNode}
       {attachments.map((attachment) =>
         attachment.kind === 'web-element' ? (
           <WebElementChip key={attachment.id} attachment={attachment} />

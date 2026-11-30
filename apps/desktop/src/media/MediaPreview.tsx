@@ -458,6 +458,24 @@ export function MediaPreview(props: {
             data-testid="media-preview-open"
           >
             <img
+              ref={
+                !props.compact
+                  ? (element) => {
+                      if (
+                        element &&
+                        element.complete &&
+                        element.naturalWidth > 0 &&
+                        element.naturalHeight > 0
+                      ) {
+                        rememberMediaAspect(
+                          props.attachment.id,
+                          element.naturalWidth,
+                          element.naturalHeight,
+                        );
+                      }
+                    }
+                  : undefined
+              }
               className={
                 props.compact
                   ? 'media-chip-thumb'
@@ -473,7 +491,7 @@ export function MediaPreview(props: {
               // reserves its real box instead of 0px.
               {...(heroAspect ? { width: heroAspect.width, height: heroAspect.height } : {})}
               onLoad={
-                props.hero
+                !props.compact
                   ? (event) =>
                       rememberMediaAspect(
                         props.attachment.id,

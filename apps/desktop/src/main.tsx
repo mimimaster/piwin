@@ -9,6 +9,7 @@ import { installDevelopmentPerformanceTimelineGuard } from './platform/developme
 import { installArtifactMemoryBridge } from './artifact/artifact-memory-bridge';
 import { installMemoryParking } from './notes/memory-parking';
 import { installMemoryPressureBridge } from './notes/memory-pressure';
+import { installSessionIdleReclaim } from './notes/session-idle-reclaim';
 import { installPetOverlayStateRelay } from './pet/pet-overlay-state-bridge';
 import { installPetOverlayRestore } from './pet/pet-overlay-visibility';
 import { installExternalLinkGuard } from './platform/external-link-guard';
@@ -55,6 +56,7 @@ void loadAndRegisterAllCustomFonts(startupPreferences.customFonts);
 installMemoryPressureBridge();
 installMemoryParking();
 installArtifactMemoryBridge();
+installSessionIdleReclaim();
 // Packaged shells load artifact documents from the artifact scheme, which
 // also serves the chart/icon kit; browser builds keep inlining it.
 const artifactSchemeOrigin = resolveArtifactSchemeOrigin();

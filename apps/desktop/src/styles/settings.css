@@ -10,6 +10,7 @@
 @import './region-settings-plugins.css';
 @import './settings-resources.css';
 @import './settings-mcp.css';
+@import './settings-mcp-editor.css';
 @import './settings-web-tools.css';
 @import './settings-devin-account.css';
 @import './settings-code-search.css';

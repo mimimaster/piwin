@@ -27,9 +27,11 @@
  */
 import {
   applyAllCacheBudgets,
+  getDisposableCache,
   type CacheBudget,
   type MemoryPressureLevel,
 } from './cache-budget.js';
+import { setConfiguredMaxWarmInactiveSessions } from '../session/session-warm-cache.js';
 
 export type { CacheBudget, DisposableCache, MemoryPressureLevel } from './cache-budget.js';
 export {
@@ -136,7 +138,33 @@ export const DISPOSABLE_CACHE_BUDGETS: Record<MemoryPressureLevel, Record<string
 
 class MemoryGovernor {
   private level: MemoryPressureLevel = 'normal';
+  private configuredMaxWarmSessions: number | undefined;
   private readonly listeners = new Set<MemoryGovernorListener>();
+
+  private resolvedWarmBudget = (level: MemoryPressureLevel): CacheBudget => {
+    const base = DISPOSABLE_CACHE_BUDGETS[level].warmSessions ?? {};
+    if (this.configuredMaxWarmSessions === undefined) {
+      return base;
+    }
+    const cappedEntries = Math.min(
+      base.maxEntries ?? Number.POSITIVE_INFINITY,
+      this.configuredMaxWarmSessions,
+    );
+    return {
+      ...base,
+      maxEntries: cappedEntries,
+    };
+  };
+
+  private resolvedBudgets = (level: MemoryPressureLevel): Record<string, CacheBudget> => {
+    if (this.configuredMaxWarmSessions === undefined) {
+      return DISPOSABLE_CACHE_BUDGETS[level];
+    }
+    return {
+      ...DISPOSABLE_CACHE_BUDGETS[level],
+      warmSessions: this.resolvedWarmBudget(level),
+    };
+  };
 
   public getLevel = (): MemoryPressureLevel => {
     return this.level;
@@ -160,7 +188,28 @@ class MemoryGovernor {
 
   /** The budget a named cache would be pushed right now (introspection/tests). */
   public getDisposableBudget = (name: string): CacheBudget | undefined => {
+    if (name === 'warmSessions') {
+      return this.resolvedWarmBudget(this.level);
+    }
     return DISPOSABLE_CACHE_BUDGETS[this.level][name];
+  };
+
+  /**
+   * Apply a user-configured cap on inactive warm sessions (derived from
+   * `PiwinConfig.memory.maxSessionsInMemory - 1`). Only tightens against the
+   * current pressure tier; `undefined` restores default tier budgets.
+   */
+  public setConfiguredMaxWarmSessions = (maxWarmSessions: number | undefined): void => {
+    const normalized =
+      maxWarmSessions === undefined || !Number.isFinite(maxWarmSessions)
+        ? undefined
+        : Math.max(0, Math.floor(maxWarmSessions));
+    if (this.configuredMaxWarmSessions === normalized) {
+      return;
+    }
+    this.configuredMaxWarmSessions = normalized;
+    setConfiguredMaxWarmInactiveSessions(normalized);
+    getDisposableCache('warmSessions')?.applyBudget(this.resolvedWarmBudget(this.level));
   };
 
   public subscribe = (listener: MemoryGovernorListener): (() => void) => {
@@ -180,7 +229,7 @@ class MemoryGovernor {
     // Budget-driven reclaim: every registered disposable cache trims to its
     // per-level caps. Highlight's "clear on moderate" is preserved via
     // evictAll + a 2 MiB refill budget; critical admits nothing new.
-    applyAllCacheBudgets(DISPOSABLE_CACHE_BUDGETS[nextLevel]);
+    applyAllCacheBudgets(this.resolvedBudgets(nextLevel));
 
     // The degradation stylesheet keys off this attribute to destroy
     // backdrop-filter layers, letting WebKit return their IOSurface memory.
@@ -203,6 +252,7 @@ class MemoryGovernor {
   };
 
   public reset = (): void => {
+    this.setConfiguredMaxWarmSessions(undefined);
     this.setLevel('normal');
   };
 }

@@ -1,0 +1,127 @@
+/* Justified multi-image gallery layout (shared by assistant attachments & inline markdown) */
+
+.media-justified-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gallery-gap, 10px);
+  width: 100%;
+}
+
+.media-justified-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gallery-gap, 10px);
+  width: 100%;
+}
+
+.media-justified-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Keep aspect-ratio strictly on the image button / loading frame so
+   .media-preview-source and .media-inline-footer sit cleanly underneath. */
+.media-justified-cell .media-preview-container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+}
+
+.media-justified-cell .media-preview-image-button,
+.media-justified-cell .media-preview-loading {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  max-height: none;
+  aspect-ratio: var(--media-frame-aspect, 4 / 3);
+  overflow: hidden;
+  border-radius: var(--r-card);
+}
+
+.media-justified-cell .media-preview-loading {
+  background: color-mix(in srgb, var(--surface-2) 40%, var(--void));
+}
+
+.media-justified-cell .media-preview-image {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  object-position: center;
+  border-radius: var(--r-card);
+}
+
+.media-justified-cell[data-crop-hint='tall'] .media-preview-image {
+  object-position: 50% 18%;
+}
+
+/* Inline editorial markdown card refinement inside justified cells */
+.markdown .md-inline-media-grid .media-justified-cell .md-inline-media {
+  margin: 0;
+  max-width: none;
+  min-width: 0;
+  width: 100%;
+}
+
+.media-justified-cell .media-preview-container.is-inline-editorial {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+}
+
+.media-justified-cell .media-preview-image-button.is-inline-editorial {
+  border-radius: 0;
+}
+
+.markdown
+  .md-inline-media-grid
+  .media-justified-cell
+  .media-preview-image.is-inline-editorial {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.markdown
+  .md-inline-media-grid
+  .media-justified-cell[data-crop-hint='tall']
+  .media-preview-image.is-inline-editorial {
+  object-position: 50% 18%;
+}
+
+.message-attachments-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+  align-items: flex-start;
+}
+
+@media (max-width: 360px) {
+  .media-justified-row {
+    flex-direction: column;
+  }
+
+  .media-justified-cell {
+    flex: 0 0 auto !important;
+    width: 100%;
+  }
+}
+
+@container (max-width: 320px) {
+  .media-justified-row {
+    flex-direction: column;
+  }
+
+  .media-justified-cell {
+    flex: 0 0 auto !important;
+    width: 100%;
+  }
+}

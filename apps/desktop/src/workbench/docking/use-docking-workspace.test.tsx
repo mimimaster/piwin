@@ -1,13 +1,23 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closeView } from './view-commands.js';
+import { WORKSPACE_LAYOUT_SCHEMA_VERSION } from './constants.js';
+import { DockingWorkspace } from './docking-workspace.js';
+import { saveWorkspaceState } from './persist.js';
 import { useDockingWorkspace, type DockingWorkspaceController } from './use-docking-workspace.js';
-import type { MovableToolKind } from './types.js';
+import { selectVisibleSessionIds } from './visible-sessions.js';
+import type { MovableToolKind, WorkspaceState } from './types.js';
 import type { HostServerMessage } from '@piwin/contracts';
 import type { HostClient } from '../../host/host-client.js';
 import { createLiveSessionInventory } from '../live-session-inventory.js';
+import { PiwinUiProvider } from '@piwin/ui-kit';
+import { PIWIN_APPEARANCE_DARK } from '../../theme/appearance-tokens.js';
+import { MediaPreviewReadProvider } from '../../media/media-preview-read-context.js';
+import { ChatThreadResourceBoundary } from '../../conversation/chat-thread-resource-boundary.js';
+import { useSessionRenderReclamation } from '../../hooks/use-session-render-reclamation.js';
+import { sessionRenderResources } from '../../session/session-render-resources.js';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -277,5 +287,306 @@ describe('useDockingWorkspace live-session contribution', () => {
     });
     root = undefined;
     expect([...inventory.resolve().sessionIds]).toEqual([]);
+  });
+});
+
+function buildSavedWorkspaceState(input: {
+  stage: WorkspaceState['stage'];
+  groups: WorkspaceState['groups'];
+  views: WorkspaceState['views'];
+  activeGroupId: string;
+  sessionTargetId: string | null;
+}): WorkspaceState {
+  return {
+    version: WORKSPACE_LAYOUT_SCHEMA_VERSION,
+    stage: input.stage,
+    groups: {
+      ...input.groups,
+      'g-right': { groupId: 'g-right', viewIds: [], activeViewId: null },
+    },
+    views: input.views,
+    rightPanel: { groupIds: ['g-right'] },
+    activeGroupId: input.activeGroupId,
+    focusedViewId: null,
+    sessionTargetId: input.sessionTargetId,
+    displayMode: 'normal',
+    maximizedGroupId: null,
+    reopenStack: [],
+  };
+}
+
+describe('cross-scope Agent to first Chat session blank-screen regression', () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    window.localStorage.clear();
+    sessionRenderResources.reset();
+    vi.useRealTimers();
+  });
+
+  function mountCrossScopeStage(args: {
+    initialScopeKey: string;
+    initialSessionId: string;
+    onPromoteSession: (sessionId: string) => void;
+    onPrimaryMount: () => void;
+  }): {
+    rerender: (next: { scopeKey: string; sessionId: string }) => void;
+    current: () => DockingWorkspaceController;
+    container: HTMLDivElement;
+  } {
+    let controller: DockingWorkspaceController | null = null;
+    const hostClient = {
+      getTransport: () => 'mock',
+      getHostInstanceId: () => 'host-1',
+      getRemoteTarget: () => undefined,
+      isReady: () => true,
+      supportsCommand: () => false,
+      request: async () => ({ success: false, error: 'unused' }),
+      subscribe: () => () => undefined,
+    } as unknown as HostClient;
+
+    function PrimaryThreadProbe(props: { sessionId: string }): ReactElement {
+      useEffect(() => {
+        args.onPrimaryMount();
+      }, []);
+      return (
+        <ChatThreadResourceBoundary sessionId={props.sessionId}>
+          {(ref) => (
+            <div ref={ref} data-testid="chat-thread-body" data-session-id={props.sessionId}>
+              messages:{props.sessionId}
+            </div>
+          )}
+        </ChatThreadResourceBoundary>
+      );
+    }
+
+    function Harness(props: { scopeKey: string; sessionId: string }): ReactElement {
+      const docking = useDockingWorkspace({
+        enabled: true,
+        scopeKey: props.scopeKey,
+        followSessionId: props.sessionId,
+      });
+      controller = docking;
+      const dockingScopeReady = docking.scopeSynced !== false;
+      const liveSessionId = dockingScopeReady
+        ? (docking.state.sessionTargetId ?? props.sessionId)
+        : props.sessionId;
+      useSessionRenderReclamation({
+        hostKey: 'test-host',
+        visibleSessionIds: [
+          liveSessionId,
+          props.sessionId,
+          ...selectVisibleSessionIds({
+            dockingState: dockingScopeReady ? docking.state : null,
+            paneLayout: null,
+            activeSessionId: props.sessionId,
+            conversationCovered: false,
+            phoneSinglePane: false,
+          }),
+        ],
+        sideChatTab: null,
+      });
+      return (
+        <PiwinUiProvider manifest={PIWIN_APPEARANCE_DARK}>
+          <MediaPreviewReadProvider
+            sessionId={props.sessionId}
+            readMedia={null}
+            resourceHostKey="test-host"
+          >
+            <DockingWorkspace
+              controller={docking}
+              primaryPane={<PrimaryThreadProbe sessionId={props.sessionId} />}
+              primarySessionId={props.sessionId}
+              onPromoteSession={args.onPromoteSession}
+              activeProjectScopeKey={props.scopeKey}
+              sessions={[
+                { id: 'chat-1', name: 'First Chat' },
+                { id: 'chat-stale', name: 'Stale Chat' },
+              ]}
+              hostClient={hostClient}
+              activeTheme={PIWIN_APPEARANCE_DARK}
+              artifactThemeKey={1}
+              artifactInlineEnabled={false}
+              readMedia={null}
+              locale="zh-CN"
+              onCreateConversation={async () => null}
+            />
+          </MediaPreviewReadProvider>
+        </PiwinUiProvider>
+      );
+    }
+
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <Harness scopeKey={args.initialScopeKey} sessionId={args.initialSessionId} />,
+      );
+    });
+    return {
+      rerender: (next) => {
+        act(() => {
+          root?.render(<Harness scopeKey={next.scopeKey} sessionId={next.sessionId} />);
+        });
+      },
+      current: () => {
+        if (!controller) throw new Error('controller not mounted');
+        return controller;
+      },
+      container,
+    };
+  }
+
+  it('does not hijack or reclaim the first Chat session when leaving a split Agent project', () => {
+    vi.useFakeTimers();
+    const projectScopeKey = 'project:/repo';
+    saveWorkspaceState(
+      buildSavedWorkspaceState({
+        stage: {
+          kind: 'split',
+          splitId: 'split-proj',
+          orientation: 'row',
+          ratio: 0.5,
+          first: { kind: 'group', groupId: 'g-agent-1' },
+          second: { kind: 'group', groupId: 'g-agent-2' },
+        },
+        groups: {
+          'g-agent-1': { groupId: 'g-agent-1', viewIds: ['v-agent-1'], activeViewId: 'v-agent-1' },
+          'g-agent-2': { groupId: 'g-agent-2', viewIds: ['v-agent-2'], activeViewId: 'v-agent-2' },
+        },
+        views: {
+          'v-agent-1': { viewId: 'v-agent-1', kind: 'session', sessionId: 'agent-1' },
+          'v-agent-2': { viewId: 'v-agent-2', kind: 'session', sessionId: 'agent-2' },
+        },
+        activeGroupId: 'g-agent-1',
+        sessionTargetId: 'agent-1',
+      }),
+      window.localStorage,
+      projectScopeKey,
+    );
+    saveWorkspaceState(
+      buildSavedWorkspaceState({
+        stage: { kind: 'group', groupId: 'g-chat' },
+        groups: {
+          'g-chat': { groupId: 'g-chat', viewIds: ['v-chat-stale'], activeViewId: 'v-chat-stale' },
+        },
+        views: {
+          'v-chat-stale': { viewId: 'v-chat-stale', kind: 'session', sessionId: 'chat-stale' },
+        },
+        activeGroupId: 'g-chat',
+        sessionTargetId: 'chat-stale',
+      }),
+      window.localStorage,
+      'general',
+    );
+
+    const onPromoteSession = vi.fn();
+    const onPrimaryMount = vi.fn();
+    const mounted = mountCrossScopeStage({
+      initialScopeKey: projectScopeKey,
+      initialSessionId: 'agent-1',
+      onPromoteSession,
+      onPrimaryMount,
+    });
+
+    act(() => {
+      mounted.current().openOrFocusSession('chat-1', 'general');
+    });
+    mounted.rerender({ scopeKey: 'general', sessionId: 'chat-1' });
+    act(() => {
+      vi.runAllTimers();
+    });
+
+    expect(onPromoteSession).not.toHaveBeenCalled();
+    expect(mounted.current().state.sessionTargetId).toBe('chat-1');
+    expect(mounted.container.querySelector('[data-testid="chat-thread-reclaimed"]')).toBeNull();
+    expect(mounted.container.querySelector('[data-testid="chat-thread-body"]')?.textContent).toBe(
+      'messages:chat-1',
+    );
+  });
+
+  it('focuses the first Chat session without unmounting primaryPane when general has a persisted split', () => {
+    vi.useFakeTimers();
+    const projectScopeKey = 'project:/repo';
+    saveWorkspaceState(
+      buildSavedWorkspaceState({
+        stage: { kind: 'group', groupId: 'g-agent' },
+        groups: {
+          'g-agent': { groupId: 'g-agent', viewIds: ['v-agent-1'], activeViewId: 'v-agent-1' },
+        },
+        views: {
+          'v-agent-1': { viewId: 'v-agent-1', kind: 'session', sessionId: 'agent-1' },
+        },
+        activeGroupId: 'g-agent',
+        sessionTargetId: 'agent-1',
+      }),
+      window.localStorage,
+      projectScopeKey,
+    );
+    saveWorkspaceState(
+      buildSavedWorkspaceState({
+        stage: {
+          kind: 'split',
+          splitId: 'split-chat',
+          orientation: 'row',
+          ratio: 0.5,
+          first: { kind: 'group', groupId: 'g-chat-left' },
+          second: { kind: 'group', groupId: 'g-chat-right' },
+        },
+        groups: {
+          'g-chat-left': {
+            groupId: 'g-chat-left',
+            viewIds: ['v-chat-stale', 'v-chat-1'],
+            activeViewId: 'v-chat-stale',
+          },
+          'g-chat-right': {
+            groupId: 'g-chat-right',
+            viewIds: ['v-chat-2'],
+            activeViewId: 'v-chat-2',
+          },
+        },
+        views: {
+          'v-chat-stale': { viewId: 'v-chat-stale', kind: 'session', sessionId: 'chat-stale' },
+          'v-chat-1': { viewId: 'v-chat-1', kind: 'session', sessionId: 'chat-1' },
+          'v-chat-2': { viewId: 'v-chat-2', kind: 'session', sessionId: 'chat-2' },
+        },
+        activeGroupId: 'g-chat-left',
+        sessionTargetId: 'chat-stale',
+      }),
+      window.localStorage,
+      'general',
+    );
+
+    const onPromoteSession = vi.fn();
+    const onPrimaryMount = vi.fn();
+    const mounted = mountCrossScopeStage({
+      initialScopeKey: projectScopeKey,
+      initialSessionId: 'agent-1',
+      onPromoteSession,
+      onPrimaryMount,
+    });
+    expect(onPrimaryMount).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      mounted.current().openOrFocusSession('chat-1', 'general');
+    });
+    mounted.rerender({ scopeKey: 'general', sessionId: 'chat-1' });
+    act(() => {
+      vi.runAllTimers();
+    });
+
+    expect(onPromoteSession).not.toHaveBeenCalled();
+    expect(mounted.current().state.sessionTargetId).toBe('chat-1');
+    expect(mounted.current().state.groups['g-chat-left']?.activeViewId).toBe('v-chat-1');
+    expect(mounted.container.querySelector('[data-testid="chat-thread-reclaimed"]')).toBeNull();
+    const body = mounted.container.querySelector('[data-testid="chat-thread-body"]');
+    expect(body?.textContent).toBe('messages:chat-1');
+    expect(body?.closest('.docking-surface-pool')).toBeNull();
   });
 });

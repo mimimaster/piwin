@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { PromptContextRef, MediaAttachmentRef } from '@piwin/contracts';
+import * as mediaUtils from '../media/media-utils';
+import * as previewBitmap from '../media/media-preview-bitmap';
+import { clearMediaAspectsForTests } from '../media/media-aspect-memory';
 import { MessageAttachments } from './message-attachments';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,6 +33,8 @@ describe('MessageAttachments', () => {
     container?.remove();
     root = null;
     container = null;
+    clearMediaAspectsForTests();
+    vi.restoreAllMocks();
   });
 
   it('returns null when there are no attachments and no context refs', () => {
@@ -179,4 +184,191 @@ describe('MessageAttachments', () => {
     expect(chip?.getAttribute('aria-expanded')).toBeNull();
     expect(container.querySelector('[data-testid="att-image-preview-slot"]')).toBeNull();
   });
+
+  it('renders 4 portrait assistant images in a 2x2 justified gallery with proportional aspect vars', async () => {
+    vi.spyOn(mediaUtils, 'resolveMediaPreviewUrl').mockResolvedValue('asset://portrait.png');
+    vi.spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref').mockResolvedValue({
+      url: 'blob:portrait-thumb',
+      owned: true,
+    });
+
+    const attachments: MediaAttachmentRef[] = ['p1', 'p2', 'p3', 'p4'].map((id) => ({
+      id,
+      kind: 'media',
+      mimeType: 'image/png',
+      path: `/tmp/piwin/media/s1/${id}.png`,
+      byteSize: 2048,
+      width: 900,
+      height: 1200,
+      source: 'generated',
+    }));
+
+    const rendered = renderComponent(<MessageAttachments attachments={attachments} role="assistant" />);
+    root = rendered.root;
+    container = rendered.container;
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const rows = container.querySelectorAll('[data-testid="media-justified-row"]');
+    const cells = container.querySelectorAll<HTMLElement>('[data-testid="media-justified-cell"]');
+    expect(rows).toHaveLength(2);
+    expect(cells).toHaveLength(4);
+    for (const cell of cells) {
+      expect(cell.style.getPropertyValue('--media-frame-aspect')).toBe('0.75');
+      expect(cell.getAttribute('data-crop-hint')).toBe('none');
+    }
+  });
+
+  it('updates cell aspect ratio after unsized assistant images decode on load', async () => {
+    vi.spyOn(mediaUtils, 'resolveMediaPreviewUrl').mockResolvedValue('asset://unsized.png');
+    vi.spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref').mockResolvedValue({
+      url: 'blob:unsized-thumb',
+      owned: true,
+    });
+
+    const attachments: MediaAttachmentRef[] = [
+      {
+        id: 'unsized-1',
+        kind: 'media',
+        mimeType: 'image/png',
+        path: '/tmp/piwin/media/s1/u1.png',
+        byteSize: 2048,
+        source: 'generated',
+      },
+      {
+        id: 'unsized-2',
+        kind: 'media',
+        mimeType: 'image/png',
+        path: '/tmp/piwin/media/s1/u2.png',
+        byteSize: 2048,
+        source: 'generated',
+      },
+    ];
+
+    const rendered = renderComponent(<MessageAttachments attachments={attachments} role="assistant" />);
+    root = rendered.root;
+    container = rendered.container;
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const images = container.querySelectorAll<HTMLImageElement>('.media-preview-image');
+    expect(images).toHaveLength(2);
+    const firstImg = images[0];
+    if (!firstImg) throw new Error('missing first image');
+    Object.defineProperty(firstImg, 'naturalWidth', { configurable: true, value: 800 });
+    Object.defineProperty(firstImg, 'naturalHeight', { configurable: true, value: 1200 });
+
+    act(() => {
+      firstImg.dispatchEvent(new Event('load'));
+    });
+
+    const cells = container.querySelectorAll<HTMLElement>('[data-testid="media-justified-cell"]');
+    expect(Number(cells[0]?.style.getPropertyValue('--media-frame-aspect'))).toBeCloseTo(
+      800 / 1200,
+      4,
+    );
+  });
+
+  it('places only assistant images in justified gallery and keeps non-image attachments in extras', async () => {
+    vi.spyOn(mediaUtils, 'resolveMediaPreviewUrl').mockResolvedValue('asset://img.png');
+    vi.spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref').mockResolvedValue({
+      url: 'blob:img-thumb',
+      owned: true,
+    });
+
+    const attachments: ChatAttachmentMix = [
+      {
+        id: 'img-a',
+        kind: 'media',
+        mimeType: 'image/png',
+        path: '/tmp/piwin/media/s1/a.png',
+        byteSize: 1024,
+        width: 900,
+        height: 1200,
+        source: 'generated',
+      },
+      {
+        id: 'img-b',
+        kind: 'media',
+        mimeType: 'image/png',
+        path: '/tmp/piwin/media/s1/b.png',
+        byteSize: 1024,
+        width: 900,
+        height: 1200,
+        source: 'generated',
+      },
+      {
+        id: 'doc-1',
+        kind: 'media',
+        mimeType: 'application/pdf',
+        path: '/tmp/piwin/media/s1/report.pdf',
+        name: 'report.pdf',
+        byteSize: 4096,
+        source: 'file-picker',
+      },
+      {
+        id: 'web-1',
+        kind: 'web-element',
+        url: 'https://example.com/form',
+        selector: '#submit',
+        text: 'Submit',
+      },
+    ];
+
+    const rendered = renderComponent(<MessageAttachments attachments={attachments} role="assistant" />);
+    root = rendered.root;
+    container = rendered.container;
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const gallery = container.querySelector('[data-testid="media-justified-gallery"]');
+    const extras = container.querySelector('.message-attachments-extras');
+    expect(gallery?.querySelectorAll('[data-testid="media-justified-cell"]')).toHaveLength(2);
+    expect(extras?.querySelector('[data-testid="media-file-card"]')).not.toBeNull();
+    expect(extras?.textContent).toContain('#submit');
+    expect(extras?.textContent).toContain('Submit');
+  });
+
+  it('keeps single assistant image as hero-single without justified gallery', async () => {
+    vi.spyOn(mediaUtils, 'resolveMediaPreviewUrl').mockResolvedValue('asset://single.png');
+    vi.spyOn(previewBitmap, 'createLimitedPreviewUrlFromHref').mockResolvedValue({
+      url: 'blob:single-thumb',
+      owned: true,
+    });
+
+    const attachments: MediaAttachmentRef[] = [
+      {
+        id: 'single-1',
+        kind: 'media',
+        mimeType: 'image/png',
+        path: '/tmp/piwin/media/s1/single.png',
+        byteSize: 1024,
+        source: 'generated',
+      },
+    ];
+
+    const rendered = renderComponent(<MessageAttachments attachments={attachments} role="assistant" />);
+    root = rendered.root;
+    container = rendered.container;
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const rootEl = container.querySelector('[data-testid="message-attachments"]');
+    expect(rootEl?.classList.contains('is-hero-single')).toBe(true);
+    expect(container.querySelector('[data-testid="media-justified-gallery"]')).toBeNull();
+  });
 });
+
+type ChatAttachmentMix = NonNullable<React.ComponentProps<typeof MessageAttachments>['attachments']>;

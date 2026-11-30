@@ -895,11 +895,15 @@ html:not([data-theme-mode='light']) {
 }
 
 .markdown .md-inline-media-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
   max-width: min(640px, 100%);
   margin: 0.9em 0;
+}
+
+.markdown .md-inline-media-grid.is-mixed-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
 }
 
 .markdown .md-inline-media-grid .md-inline-media {
@@ -920,8 +924,8 @@ html:not([data-theme-mode='light']) {
   cursor: zoom-in;
 }
 
-.markdown .md-inline-media-grid .media-preview-image.is-inline-editorial {
-  aspect-ratio: 16 / 10;
-  object-fit: cover;
-  max-height: 220px;
+.markdown .md-inline-media-grid.is-mixed-inline .media-preview-image.is-inline-editorial {
+  height: auto;
+  max-height: 360px;
+  object-fit: contain;
 }

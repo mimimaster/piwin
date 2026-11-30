@@ -285,3 +285,27 @@ function stashWarm(
   return { warmBySessionId: nextById, warmOrder: nextOrder };
 }
 
+/** Prune warm context telemetry entries whose session ids are no longer warm. */
+export function retainWarmContextTelemetry(
+  state: ContextTelemetryState,
+  keepSessionIds: ReadonlySet<string>,
+): ContextTelemetryState {
+  const nextOrder = state.warmOrder.filter(
+    (id) => keepSessionIds.has(id) && state.warmBySessionId[id] !== undefined,
+  );
+  if (
+    nextOrder.length === state.warmOrder.length &&
+    Object.keys(state.warmBySessionId).length === nextOrder.length
+  ) {
+    return state;
+  }
+  const nextById: Record<string, ContextTelemetryWarmEntry> = {};
+  for (const id of nextOrder) {
+    const entry = state.warmBySessionId[id];
+    if (entry !== undefined) {
+      nextById[id] = entry;
+    }
+  }
+  return { ...state, warmBySessionId: nextById, warmOrder: nextOrder };
+}
+

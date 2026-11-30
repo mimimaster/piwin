@@ -166,6 +166,8 @@ function chatUiReducerCore(state: ChatUiState, action: ChatUiAction): ChatUiStat
     case 'session/retain-project-paths':
     case 'session/hydrate-general':
     case 'session/clear-active':
+    case 'session/warm-cache-replace':
+    case 'session/cold-park':
     case 'session/branch-switched':
       return reduceChatSession(state, action);
     case 'session/add':

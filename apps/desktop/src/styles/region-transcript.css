@@ -32,8 +32,9 @@
 
 /* Edge fades on a solid stage paint the stage colour from this
    non-scrolling shell, pointer-transparent so they cannot eat wheel /
-   trackpad. A translucent stage (window-material.css) masks `.chat-stream`
-   instead, because a colour paint would read as a band there. */
+   trackpad. A translucent stage (window-material.css) hides these colour
+   overlays instead of masking `.chat-stream`, because a scrollport mask
+   breaks WKWebView tile painting when tall. */
 .transcript-viewport::before,
 .transcript-viewport::after {
   content: '';

@@ -642,6 +642,16 @@ export type ChatUiAction =
       stashTranscript?: boolean;
     }
   | {
+      /** Replace the reducer's warm cache after governor/idle eviction. */
+      type: 'session/warm-cache-replace';
+      warmSessionCache: WarmSessionCache;
+    }
+  | {
+      /** Release heavy transcript state for an idle hidden pane without losing its session id. */
+      type: 'session/cold-park';
+      sessionId: string;
+    }
+  | {
       type: 'session/branch-switched';
       sessionId: string;
       messages?: SessionTranscriptMessage[];

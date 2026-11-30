@@ -122,6 +122,24 @@ describe('useShellSessionOpen AN-T37', () => {
     expect(handleResumeSession).toHaveBeenCalledWith('sess-1');
   });
 
+  it('docking cross-scope queues openOrFocusSession with target scope key', async () => {
+    const baseState = sessionState('chat-1');
+    const { args, openOrFocusSession, handleResumeSession } = createArgs({
+      dockingEnabled: true,
+      state: {
+        ...baseState,
+        activeScope: { kind: 'project', projectPath: '/repo' },
+        activeSessionId: 'agent-1',
+      },
+    });
+    const open = renderOpen(args);
+    await act(async () => {
+      await open('chat-1');
+    });
+    expect(openOrFocusSession).toHaveBeenCalledWith('chat-1', 'general');
+    expect(handleResumeSession).toHaveBeenCalledWith('chat-1');
+  });
+
   it('multi-leaf existing session focuses that leaf', async () => {
     const focus = vi.fn();
     const bindSession = vi.fn();

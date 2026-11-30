@@ -9,6 +9,7 @@ import {
   retainBoundedTranscriptWindow,
 } from './transcript-page-cache';
 import {
+  createEmptyWarmSessionCache,
   getWarmSessionSnapshot,
   removeWarmSessionSnapshot,
   stashOwnedTranscript,
@@ -37,7 +38,10 @@ import {
 import { globalMemoryGovernor } from '../notes/memory-governor.js';
 import { mergeRefreshedTailWithLiveMessages } from './transcript-live-merge.js';
 import { contextUsageForLoadMessages, contextUsageForSessionSet } from './chat-reducer-context';
-import { applyContextTelemetry } from '../context/context-telemetry-reducer';
+import {
+  applyContextTelemetry,
+  retainWarmContextTelemetry,
+} from '../context/context-telemetry-reducer';
 
 export type ChatUiSessionSelectionAction = Extract<
   ChatUiAction,
@@ -62,6 +66,8 @@ export type ChatUiSessionSelectionAction = Extract<
       | 'session/retain-project-paths'
       | 'session/hydrate-general'
       | 'session/clear-active'
+      | 'session/warm-cache-replace'
+      | 'session/cold-park'
       | 'session/branch-switched';
   }
 >;
@@ -546,6 +552,58 @@ export function reduceChatSession(
         walkthroughsByMessageId: {},
         ...CLEARED_SUBAGENT_UI,
       };
+    case 'session/warm-cache-replace': {
+      const nextTelemetry = retainWarmContextTelemetry(
+        state.contextTelemetry,
+        new Set(action.warmSessionCache.order),
+      );
+      if (
+        state.warmSessionCache === action.warmSessionCache &&
+        nextTelemetry === state.contextTelemetry
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        warmSessionCache: action.warmSessionCache,
+        contextTelemetry: nextTelemetry,
+      };
+    }
+    case 'session/cold-park': {
+      if (
+        state.activeSessionId !== action.sessionId ||
+        state.streaming ||
+        state.activeRunId !== null ||
+        state.compacting
+      ) {
+        return state;
+      }
+      if (
+        state.messages.length === 0 &&
+        state.outline.length === 0 &&
+        Object.keys(state.runRecordsById).length === 0 &&
+        Object.keys(state.walkthroughsByMessageId).length === 0 &&
+        state.warmSessionCache.order.length === 0
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        messages: [],
+        transcriptWindow: null,
+        historyView: null,
+        userMessageIndex: null,
+        outline: [],
+        awaitingTranscript: false,
+        runRecordsById: {},
+        walkthroughsByMessageId: {},
+        warmSessionCache: createEmptyWarmSessionCache(),
+        receivedEventIds: new Set<string>(),
+        lastAcceptedSequenceByRun: {},
+        contextTelemetry: retainWarmContextTelemetry(state.contextTelemetry, new Set()),
+        ...CLEARED_SUBAGENT_UI,
+      };
+    }
     case 'session/branch-switched': {
       if (state.activeSessionId !== action.sessionId) {
         return state;

@@ -1,0 +1,275 @@
+/* ── MCP editor dialog ────────────────────────────────────────────────── */
+
+.piwin-modal-content.mcp-editor-modal {
+  width: min(620px, calc(100vw - 32px));
+  max-width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.mcp-editor-modal .piwin-modal-header {
+  flex-shrink: 0;
+}
+
+.mcp-editor-modal .piwin-modal-body,
+.mcp-editor-modal .piwin-modal-event-boundary {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.mcp-editor-modal .cherry-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--s-6) var(--s-7);
+}
+
+.mcp-editor-modal .cherry-dialog-footer {
+  flex-shrink: 0;
+  margin-top: 0;
+  padding: var(--s-5) var(--s-7);
+  border-top: 1px solid var(--line-1);
+}
+
+/* Mantine portals Modal to document.body outside .settings-page, so restate
+   the recessed input well at color-scheme specificity for both inputs and textareas. */
+[data-mantine-color-scheme]
+  .mcp-editor-modal
+  :is(
+    .piwin-text-input-field,
+    .piwin-password-input-field,
+    .piwin-password-input-shell,
+    .piwin-select-field,
+    .piwin-text-area-field
+  ),
+.mcp-editor-modal
+  :is(
+    .piwin-text-input-field,
+    .piwin-password-input-field,
+    .piwin-password-input-shell,
+    .piwin-select-field,
+    .piwin-text-area-field
+  ) {
+  --input-bg: var(--void);
+  --input-bd: transparent;
+  background: var(--void);
+  background-color: var(--void);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+[data-mantine-color-scheme]
+  .mcp-editor-modal
+  :is(.piwin-text-input-field, .piwin-text-area-field):hover:not(:disabled):not(:focus),
+.mcp-editor-modal
+  :is(.piwin-text-input-field, .piwin-text-area-field):hover:not(:disabled):not(:focus) {
+  --input-bg: var(--void);
+  background: var(--void);
+  background-color: var(--void);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-3, var(--line-2));
+}
+
+[data-mantine-color-scheme]
+  .mcp-editor-modal
+  :is(.piwin-text-input-field, .piwin-text-area-field):focus,
+.mcp-editor-modal :is(.piwin-text-input-field, .piwin-text-area-field):focus {
+  --input-bg: var(--void);
+  background: var(--void);
+  background-color: var(--void);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--iris);
+}
+
+.mcp-credentials-field {
+  position: relative;
+}
+
+.mcp-credentials-toggle-btn {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.mcp-masked-credentials {
+  appearance: none;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  cursor: pointer;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--void);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  padding: 10px;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-chrome);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.mcp-masked-credentials:hover {
+  box-shadow: inset 0 0 0 1px var(--line-3, var(--line-2));
+}
+
+.mcp-masked-credentials-code {
+  font: inherit;
+  color: inherit;
+}
+
+.cherry-dialog--mcp-editor .mcp-editor-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+}
+
+/* Field component adds margin-bottom; gap handles spacing in dialog context. */
+.cherry-dialog--mcp-editor .ui-field {
+  margin-bottom: 0;
+}
+
+.mcp-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-5);
+  width: 100%;
+}
+
+.mcp-editor-spacer {
+  flex: 1;
+}
+
+.cherry-dialog--mcp-editor .mcp-tools-preview {
+  margin-top: var(--s-2);
+  padding: var(--s-5);
+  background: var(--void);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line-1);
+  border-radius: var(--r-chip);
+}
+
+.mcp-tools-preview-header {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  margin-bottom: var(--s-3);
+}
+
+/* Actions hug the right edge; the title + count keep their natural width. */
+.mcp-tools-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-left: auto;
+}
+
+.mcp-tools-count {
+  font-size: var(--fs-micro);
+  line-height: 1.3;
+  padding: 1px var(--s-3);
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  background: var(--hover);
+  white-space: nowrap;
+}
+
+.cherry-dialog--mcp-editor .mcp-tools-preview h5,
+.mcp-tools-preview-header h5 {
+  margin: 0 0 var(--s-4);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-micro);
+}
+
+.mcp-tools-preview-header h5 {
+  margin: 0;
+}
+
+.mcp-tools-preview-hint {
+  margin: 0 0 var(--s-5);
+  font-size: var(--fs-micro);
+  line-height: var(--lh-normal);
+}
+
+.mcp-tools-empty {
+  margin: 0;
+  font-size: var(--fs-chrome);
+  line-height: var(--lh-normal);
+}
+
+.cherry-dialog--mcp-editor .mcp-tools-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  max-height: 232px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cherry-dialog--mcp-editor .mcp-tools-list strong {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+
+.cherry-dialog--mcp-editor .mcp-tools-list .muted {
+  font-size: var(--fs-micro);
+}
+
+/* MCP raw JSON editor (used in dialog and legacy) */
+.mcp-raw-editor {
+  /* Inline-block textareas leave a baseline gap under the control. */
+  display: block;
+  width: 100%;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line-1);
+  background: var(--void);
+  color: var(--text-1);
+  border-radius: var(--r-chip);
+  padding: var(--s-5);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--fs-chrome);
+  line-height: 1.6;
+  outline: none;
+  transition: box-shadow var(--t-2) var(--ease-out);
+}
+
+.mcp-raw-editor:focus {
+  box-shadow: inset 0 0 0 1px var(--iris);
+}
+
+.mcp-raw-document {
+  min-height: 280px;
+  resize: vertical;
+}
+
+/* Env is usually one or two lines; keep it from dominating the dialog. */
+.mcp-env-editor {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.mcp-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-6);
+}

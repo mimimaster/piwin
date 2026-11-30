@@ -52,6 +52,8 @@ import { useWorkbenchKnowledge } from '../hooks/use-workbench-knowledge';
 import { isInkstoneThemeId } from '../theme/appearance-tokens';
 import { ScreenCaptureLayer } from '../screen-capture/screen-capture-layer';
 import { useSessionRenderReclamation } from '../hooks/use-session-render-reclamation.js';
+import { useWarmSessionCacheBridge } from '../hooks/use-warm-session-cache-bridge.js';
+import { globalMemoryGovernor } from '../notes/memory-governor.js';
 import { selectVisibleSessionIds } from './docking/visible-sessions.js';
 import { useTrayQuotaSync } from '../tray-quota/use-tray-quota-sync.js';
 import { hasLiveXtermPty } from '../terminal/live-pty-registry.js';
@@ -81,6 +83,7 @@ function HostWorkbench({
   onThemeApplied,
 }: AppProps & { hostClient: HostClient }) {
   const [state, dispatch] = useReducer(chatUiReducer, hostClient, createSessionStartupState);
+  useWarmSessionCacheBridge(state.warmSessionCache, dispatch);
   // KaTeX stays out of the cold start, but the first reply that mounts before
   // it loads paints without math and then reflows. Warm it once the shell is idle.
   useEffect(
@@ -209,8 +212,11 @@ function HostWorkbench({
     shell.setInspectorTab(null);
     if (!wasOpen) shell.closeOverlay();
   }, [requestedDockToolOnStage, rightPanelOpen, shell]);
+  const dockingScopeReady = dockingActive && dockingWorkspace.scopeSynced !== false;
   const liveSessionId = dockingEnabled
-    ? (dockingWorkspace.state.sessionTargetId ?? state.activeSessionId)
+    ? (dockingScopeReady
+        ? (dockingWorkspace.state.sessionTargetId ?? state.activeSessionId)
+        : state.activeSessionId)
     : conversationPanesEnabled
       ? resolveFocusedConversationSessionId({
           layout: conversationPaneController.layout,
@@ -241,20 +247,36 @@ function HostWorkbench({
   }, [liveSessionInventory, monitoredJobId]);
   useSessionRenderReclamation({
     hostKey: sessionCacheHostKey(hostClient) ?? 'mock',
-    visibleSessionIds: [liveSessionId,
-      ...(!dockingActive || model.artifactCanvas.activeTarget !== null ? [state.activeSessionId] : []),
+    visibleSessionIds: [
+      liveSessionId,
+      state.activeSessionId,
       ...selectVisibleSessionIds({
-        dockingState: dockingActive ? dockingWorkspace.state : null,
+        dockingState: dockingScopeReady ? dockingWorkspace.state : null,
         paneLayout: conversationPanesEnabled && !dockingActive ? conversationPaneController.layout : null,
         activeSessionId: state.activeSessionId,
         conversationCovered: false,
-      })],
+        phoneSinglePane: layoutMode === 'phone',
+      }),
+    ],
     sideChatTab: rightPanelOpen && rightPanelTab !== null && state.activeSessionId !== null
       ? { mainSessionId: state.activeSessionId, tabId: rightPanelTab } : null,
   });
   const { activeComments, activeDocument, activeMedia, activeSessionName } = model;
   const { addExistingMediaAttachment, addWebElement, artifactCanvas, artifactThemeKey } = model;
   const { composerCard, config, desktopContextMenuValue, dispatchNotification } = model;
+  useEffect(() => {
+    const memory = config?.memory;
+    const maxWarm =
+      memory?.enabled !== false &&
+      memory?.mode === 'enforce' &&
+      typeof memory.maxSessionsInMemory === 'number'
+        ? Math.max(0, memory.maxSessionsInMemory - 1)
+        : undefined;
+    globalMemoryGovernor.setConfiguredMaxWarmSessions(maxWarm);
+    return () => {
+      globalMemoryGovernor.setConfiguredMaxWarmSessions(undefined);
+    };
+  }, [config?.memory]);
   const { ensureSession, handleInspectSubagent, handleLocaleChange, handleOpenDocument } = model;
   const { handleOpenProject, handleResumeSession, handleSessionMenuAction } = model;
   const { handleStartNewSession, handleTrustProject, hostStatus, inspectorFileDiff } = model;

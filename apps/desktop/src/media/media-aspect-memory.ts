@@ -4,7 +4,6 @@
  * The attachment's own width/height wins; otherwise the size seen on the
  * last load is remembered (in localStorage, so a restart keeps it).
  */
-import type { MediaAttachmentRef } from '@piwin/contracts';
 import { createPresentationStore } from '../conversation/presentation-storage.js';
 
 export const MEDIA_ASPECT_STORAGE_KEY = 'piwin.desktop.mediaAspect.v1';
@@ -12,9 +11,11 @@ export const MAX_REMEMBERED_MEDIA_ASPECTS = 300;
 const MAX_ID_LENGTH = 256;
 
 export type MediaAspect = { width: number; height: number };
+export type MediaAspectListener = (attachmentId: string, aspect: MediaAspect) => void;
 
 const store = createPresentationStore('Image sizes');
 let remembered: Map<string, MediaAspect> | null = null;
+const listeners = new Set<MediaAspectListener>();
 
 function isDimension(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 100_000;
@@ -42,13 +43,26 @@ function rememberedAspects(): Map<string, MediaAspect> {
   return remembered;
 }
 
-export function readMediaAspect(
-  attachment: Pick<MediaAttachmentRef, 'id' | 'width' | 'height'>,
-): MediaAspect | null {
+export function readRememberedMediaAspect(attachmentId: string): MediaAspect | null {
+  return rememberedAspects().get(attachmentId) ?? null;
+}
+
+export function readMediaAspect(attachment: {
+  id: string;
+  width?: number | undefined;
+  height?: number | undefined;
+}): MediaAspect | null {
   if (isDimension(attachment.width) && isDimension(attachment.height)) {
     return { width: attachment.width, height: attachment.height };
   }
-  return rememberedAspects().get(attachment.id) ?? null;
+  return readRememberedMediaAspect(attachment.id);
+}
+
+export function subscribeMediaAspect(listener: MediaAspectListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /** Note a decoded image's natural size for the next time it mounts. */
@@ -57,8 +71,9 @@ export function rememberMediaAspect(attachmentId: string, width: number, height:
   const aspects = rememberedAspects();
   const previous = aspects.get(attachmentId);
   if (previous && previous.width * height === previous.height * width) return;
+  const nextAspect: MediaAspect = { width, height };
   aspects.delete(attachmentId);
-  aspects.set(attachmentId, { width, height });
+  aspects.set(attachmentId, nextAspect);
   for (const oldest of aspects.keys()) {
     if (aspects.size <= MAX_REMEMBERED_MEDIA_ASPECTS) break;
     aspects.delete(oldest);
@@ -70,6 +85,9 @@ export function rememberMediaAspect(attachmentId: string, width: number, height:
       MEDIA_ASPECT_STORAGE_KEY,
       Array.from(aspects, ([id, aspect]) => [id, aspect.width, aspect.height]),
     );
+  }
+  for (const listener of listeners) {
+    listener(attachmentId, nextAspect);
   }
 }
 
