@@ -8,6 +8,11 @@
  * `style-src` already allows inline).
  */
 import { ARTIFACT_KIT_V1_ICONS } from './icons-v1.js';
+import {
+  ARTIFACT_INTERACT_PATH,
+  buildArtifactInteractCss,
+  buildArtifactInteractScript,
+} from './interact/index.js';
 import { ARTIFACT_KIT_V1_CHARTS } from './kit-v1-charts.js';
 import { ARTIFACT_KIT_V1_RUNTIME } from './kit-v1-runtime.js';
 import { ARTIFACT_VIZ_PATH, buildArtifactVizCss, buildArtifactVizScript } from './viz/index.js';
@@ -24,7 +29,7 @@ export const ARTIFACT_KIT_V1_PATH = '/lib/v1/kit-1.2.0.js' as const;
 export const ARTIFACT_KIT_V1_ICON_NAMES: readonly string[] = Object.keys(ARTIFACT_KIT_V1_ICONS);
 export const ARTIFACT_KIT_CHART_KINDS = ['bar', 'hbar', 'line', 'donut', 'stack', 'spark'] as const;
 
-const USES_KIT = /data-piwin-(?:chart|icon|viz)\b|\bpiwin\.(?:chart|icon|hydrate)\s*\(/;
+const USES_KIT = /data-piwin-(?:chart|icon|viz|lab|quiz|xray)\b|\bpiwin\.(?:chart|icon|hydrate)\s*\(/;
 
 /** True when the source references kit markup (charts, icons, viz) or the `piwin.*` API. */
 export function usesArtifactKit(source: string): boolean {
@@ -128,14 +133,31 @@ function kitScriptTag(current: ArtifactKitDelivery, path: string, build: () => s
 
 /**
  * Head markup that loads the kit for one document. `viz` adds the viz kit
- * (ADR 0093); by default only documents that use it pay for it.
+ * (ADR 0093) and `interact` adds the interactive kit (ADR 0105); by default
+ * only documents that use them pay for them.
  */
-export function buildArtifactKitHead(current: ArtifactKitDelivery = delivery, options: { viz?: boolean } = {}): string {
+export function buildArtifactKitHead(
+  current: ArtifactKitDelivery = delivery,
+  options: { viz?: boolean; interact?: boolean } = {},
+): string {
   const viz = options.viz === true;
-  const css = `<style data-piwin-artifact-kit>${buildArtifactKitCss()}${viz ? buildArtifactVizCss() : ''}</style>`;
+  const interact = options.interact === true;
+  const css = `<style data-piwin-artifact-kit>${buildArtifactKitCss()}${viz ? buildArtifactVizCss() : ''}${interact ? buildArtifactInteractCss() : ''}</style>`;
   const kit = kitScriptTag(current, ARTIFACT_KIT_V1_PATH, buildArtifactKitV1Script);
-  return `${css}\n  ${kit}${viz ? `\n  ${kitScriptTag(current, ARTIFACT_VIZ_PATH, buildArtifactVizScript)}` : ''}`;
+  const vizTag = viz ? `\n  ${kitScriptTag(current, ARTIFACT_VIZ_PATH, buildArtifactVizScript)}` : '';
+  const interactTag = interact
+    ? `\n  ${kitScriptTag(current, ARTIFACT_INTERACT_PATH, buildArtifactInteractScript)}`
+    : '';
+  return `${css}\n  ${kit}${vizTag}${interactTag}`;
 }
+
+export {
+  ARTIFACT_INTERACT_PATH,
+  ARTIFACT_INTERACT_VERSION_STRING,
+  buildArtifactInteractCss,
+  buildArtifactInteractScript,
+  usesArtifactInteract,
+} from './interact/index.js';
 
 export {
   ARTIFACT_VIZ_ICON_NAMES,

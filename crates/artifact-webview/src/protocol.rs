@@ -56,6 +56,11 @@ const ARTIFACT_KIT_V1_JS: &[u8] = include_bytes!("../../../packages/artifact/kit
 /// Same regeneration script; keep in step with `ARTIFACT_VIZ_PATH`.
 const ARTIFACT_VIZ_V1_PATH: &str = "/lib/v1/viz-1.0.0.js";
 const ARTIFACT_VIZ_V1_JS: &[u8] = include_bytes!("../../../packages/artifact/kit/v1/viz.js");
+/// Artifact interactive kit (ADR 0105), loaded only by documents with a lab,
+/// quiz, or xray figure. Keep in step with `ARTIFACT_INTERACT_PATH`.
+const ARTIFACT_INTERACT_V1_PATH: &str = "/lib/v1/interact-1.0.0.js";
+const ARTIFACT_INTERACT_V1_JS: &[u8] =
+    include_bytes!("../../../packages/artifact/kit/v1/interact.js");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtifactDocumentError {
@@ -257,6 +262,7 @@ pub fn handle_artifact_request(
     let kit_file = match request.uri().path() {
         ARTIFACT_KIT_V1_PATH => Some(ARTIFACT_KIT_V1_JS),
         ARTIFACT_VIZ_V1_PATH => Some(ARTIFACT_VIZ_V1_JS),
+        ARTIFACT_INTERACT_V1_PATH => Some(ARTIFACT_INTERACT_V1_JS),
         _ => None,
     };
     if let Some(body) = kit_file {
@@ -468,6 +474,9 @@ mod tests {
         let viz = get(&store, "piwin-artifact://localhost/lib/v1/viz-1.0.0.js");
         assert_eq!(viz.status(), StatusCode::OK);
         assert!(viz.body().starts_with(b"/* piwin artifact viz 1."));
+        let interact = get(&store, "piwin-artifact://localhost/lib/v1/interact-1.0.0.js");
+        assert_eq!(interact.status(), StatusCode::OK);
+        assert!(interact.body().starts_with(b"/* piwin artifact interact 1."));
         for uri in [
             "piwin-artifact://localhost/lib/v1/icons.json",
             "piwin-artifact://localhost/lib/v1/../../etc/passwd",

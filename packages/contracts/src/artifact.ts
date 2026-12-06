@@ -5,6 +5,7 @@
 
 import { formatArtifactComponentKitReference } from './artifact-component-kit.js';
 import { formatArtifactDiagramKitReference } from './artifact-diagram-kit.js';
+import { formatArtifactInteractKitReference } from './artifact-interact-kit.js';
 import { formatArtifactReportKit } from './artifact-report-kit.js';
 import { formatArtifactVizKitReference } from './artifact-viz-kit.js';
 
@@ -172,6 +173,7 @@ export function formatArtifactKitReference(): string {
     'Script API for interactive artifacts: `piwin.chart(el, {kind, labels, series, height})`, `piwin.icon(name, size)` → SVG string, `piwin.hydrate(root)` after inserting kit markup, `piwin.version`.',
     ...formatArtifactDiagramKitReference(),
     ...formatArtifactVizKitReference(),
+    ...formatArtifactInteractKitReference(),
     ...formatArtifactComponentKitReference(),
     '[/piwin-artifact-kit]',
   ].join('\n');
@@ -358,7 +360,7 @@ export function formatArtifactProtocol(): string {
     '- **Theme Tokens**: Take colors from `--piwin-artifact-*` CSS variables so light and dark themes adapt automatically: base `bg, surface, surface-2, text, muted, subtle, accent, accent-2, on-accent, border, border-strong`; status `ok, warn, info, risk`; charts `series-1`…`series-6`; geometry `radius-sm, radius-lg, shadow-1, shadow-2, font`. Soft tint: `color-mix(in srgb, var(--piwin-artifact-<token>) 12%, transparent)`.',
     '- **Backgrounds & Host Theme**: Keep the outermost wrapper background `transparent` so the host page shows through, and place `var(--piwin-artifact-surface)` on inner cards, panels, and floating layers. Follow the host `light` or `dark` mode across all styles: a light host gets a light design and a dark host gets a dark one.',
     '- **Viewport & Streaming**: Inline uses a fluid chat-column width (`width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box`) with `height: auto` so the conversation owns scrolling. Canvas fills the workspace viewport (`width: 100%; height: 100dvh`). Emit `<style>` complete before any visible HTML markup, close each visual block before starting siblings, and keep core content in static HTML with JS for progressive enhancement.',
-    '- **Media & Built-in Kits**: Render session media with `<img data-piwin-media="<mediaId>" alt="short label">` (the host resolves the id to the image). Call `artifact_instructions` when you want the syntax reference for built-in charts (`data-piwin-chart`), icons (`data-piwin-icon`), diagrams (`.piwin-flow`, `.piwin-lanes`, `.piwin-timeline`, `.piwin-tree`), step-through visualizations (`data-piwin-viz`), or component/report kits.',
+    '- **Media & Built-in Kits**: Render session media with `<img data-piwin-media="<mediaId>" alt="short label">` (the host resolves the id to the image). Call `artifact_instructions` when you want the syntax reference for built-in charts (`data-piwin-chart`), icons (`data-piwin-icon`), diagrams (`.piwin-flow`, `.piwin-lanes`, `.piwin-timeline`, `.piwin-tree`), step-through visualizations (`data-piwin-viz`), interactive widgets (`data-piwin-lab`, `data-piwin-quiz`, `data-piwin-xray`), or component/report kits.',
   ].join('\n');
 }
 

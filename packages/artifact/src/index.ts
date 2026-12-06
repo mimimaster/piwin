@@ -100,6 +100,8 @@ export {
 } from './streamable-preview.js';
 
 export {
+  ARTIFACT_INTERACT_PATH,
+  ARTIFACT_INTERACT_VERSION_STRING,
   ARTIFACT_KIT_CHART_KINDS,
   ARTIFACT_KIT_MAJOR,
   ARTIFACT_KIT_V1_ICON_NAMES,
@@ -109,6 +111,8 @@ export {
   ARTIFACT_VIZ_PATH,
   ARTIFACT_VIZ_VERSION_STRING,
   artifactKitScriptSource,
+  buildArtifactInteractCss,
+  buildArtifactInteractScript,
   buildArtifactKitCss,
   buildArtifactKitHead,
   buildArtifactKitV1Script,
@@ -116,6 +120,7 @@ export {
   buildArtifactVizScript,
   configureArtifactKitDelivery,
   getArtifactKitDelivery,
+  usesArtifactInteract,
   usesArtifactKit,
   usesArtifactViz,
 } from './kit/index.js';

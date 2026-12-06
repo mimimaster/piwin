@@ -7,8 +7,13 @@
  * `kit-file.test.ts` fails when the committed file drifts from the source.
  */
 import { writeFileSync } from 'node:fs';
-import { buildArtifactKitV1Script, buildArtifactVizScript } from '../src/kit/index.js';
+import {
+  buildArtifactInteractScript,
+  buildArtifactKitV1Script,
+  buildArtifactVizScript,
+} from '../src/kit/index.js';
 
 writeFileSync(new URL('../kit/v1/kit.js', import.meta.url), buildArtifactKitV1Script());
 writeFileSync(new URL('../kit/v1/viz.js', import.meta.url), buildArtifactVizScript());
-console.log('wrote kit/v1/kit.js, kit/v1/viz.js');
+writeFileSync(new URL('../kit/v1/interact.js', import.meta.url), buildArtifactInteractScript());
+console.log('wrote kit/v1/kit.js, kit/v1/viz.js, kit/v1/interact.js');
