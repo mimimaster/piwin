@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "revision": "b3e2337708f07b4042ea80dab68ed99437be1bcc97c84cf1815b11a915e6948d",
+  "extensions": {
+    "piwin-mimimaster-opencode-zen": {
+      "id": "piwin-mimimaster-opencode-zen",
+      "name": "piwin-mimimaster-opencode-zen",
+      "description": "OpenCode Zen built-in public model provider",
+      "configuredEnabled": true,
+      "selectedRevision": "b3b5a33962507ad7f5104bd080ad72e150669012666956223ff1abd83c1fa25a",
+      "revisions": [
+        {
+          "extensionId": "piwin-mimimaster-opencode-zen",
+          "contentRevision": "b3b5a33962507ad7f5104bd080ad72e150669012666956223ff1abd83c1fa25a",
+          "entryPath": "/Volumes/BigDisk/Developer/piwin/packages/host-runtime/extensions/revisions/piwin-mimimaster-opencode-zen/b3b5a33962507ad7f5104bd080ad72e150669012666956223ff1abd83c1fa25a/source",
+          "packageRoot": "/Volumes/BigDisk/Developer/piwin/packages/host-runtime/extensions/revisions/piwin-mimimaster-opencode-zen/b3b5a33962507ad7f5104bd080ad72e150669012666956223ff1abd83c1fa25a/source",
+          "state": "installed",
+          "installedAt": "2026-12-02T13:25:20.083Z",
+          "version": "0.3.1",
+          "sourceLocator": "bundled:github:mimimaster/piwin-opencode-zen#16a9c2654d53e03d3135c5bbf10082fd9e5fb293@0.3.1+0"
+        }
+      ]
+    }
+  }
+}
