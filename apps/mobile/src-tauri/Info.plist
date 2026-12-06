@@ -43,8 +43,6 @@
   <string>Piwin uses the camera to scan a Host pairing QR code and to attach photos to a chat.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Piwin uses the microphone for hold-to-talk messages and Live voice calls.</string>
-  <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Piwin converts your held speech into text on this device, then sends that text to your Host.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Piwin connects to your Piwin Host on your private network so you can use the app on this device.</string>
   <key>NSHealthShareUsageDescription</key>

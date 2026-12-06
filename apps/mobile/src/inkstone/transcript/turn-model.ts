@@ -37,6 +37,8 @@ export interface TurnView {
   status: TurnStatus;
   steps: WorkStep[];
   prose: TurnProse | undefined;
+  /** Media attachments produced during this assistant turn (generated or fetched images). */
+  attachments: MobileMediaAttachment[];
   toolCount: number;
   /** Unique paths the Host reported as touched (targets + writes). */
   fileCount: number;
@@ -163,6 +165,7 @@ function pendingTurn(userMessage: { id: string; text: string }, runId: string | 
     status: 'running',
     steps: [],
     prose: undefined,
+    attachments: [],
     toolCount: 0,
     fileCount: 0,
     changedPaths: [],
@@ -175,6 +178,8 @@ function projectTurn(draft: TurnDraft, activeRunId: string | undefined): TurnVie
   const steps: WorkStep[] = [];
   const touched = new Set<string>();
   const changed = new Set<string>();
+  const attachments: MobileMediaAttachment[] = [];
+  const seenAttachmentIds = new Set<string>();
   let toolCount = 0;
   let prose: TurnProse | undefined;
   const assistantMessages = draft.messages.filter((message) => message.role === 'assistant');
@@ -216,6 +221,12 @@ function projectTurn(draft: TurnDraft, activeRunId: string | undefined): TurnVie
         changed.add(path);
       }
     }
+    for (const attachment of message.attachments ?? []) {
+      if (attachment.kind === 'media' && !seenAttachmentIds.has(attachment.id)) {
+        seenAttachmentIds.add(attachment.id);
+        attachments.push(attachment);
+      }
+    }
   }
   if (proseMessageId !== undefined && (proseParts.length > 0 || proseStreaming)) {
     prose = { messageId: proseMessageId, text: proseParts.join('\n\n'), streaming: proseStreaming };
@@ -231,6 +242,7 @@ function projectTurn(draft: TurnDraft, activeRunId: string | undefined): TurnVie
     status: resolveStatus(draft, activeRunId),
     steps,
     prose,
+    attachments,
     toolCount,
     fileCount: touched.size,
     changedPaths: [...changed],

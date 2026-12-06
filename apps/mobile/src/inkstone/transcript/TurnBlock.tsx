@@ -1,9 +1,11 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import type { TurnChangeSummary, WalkthroughArtifact } from '@piwin/contracts';
+import type { HostClient } from '@piwin/host-client';
 import { ProviderIcon } from '@piwin/ui-kit';
 import { Icon } from '../icons.js';
 import { IconButton } from '../inkstone-ui.js';
 import { formatClock } from '../host/host-bridge.js';
+import { MobileSessionImage } from './MobileSessionImage.js';
 import { ToolRow, type ToolOutputReader } from './ToolRow.js';
 import { WalkthroughCard } from './WalkthroughCard.js';
 import { TurnProse } from './TurnProse.js';
@@ -17,6 +19,8 @@ const THINK_CLAMP_CHARS = 180;
 export function TurnBlock({
   turn,
   modelLabel,
+  client,
+  sessionId,
   readOutput,
   inlineGate,
   changes,
@@ -32,6 +36,8 @@ export function TurnBlock({
 }: {
   turn: TurnView;
   modelLabel: string;
+  client?: HostClient | undefined;
+  sessionId?: string | undefined;
   readOutput: ToolOutputReader;
   /** Permission seal or question card for the live turn, drawn on its ink line. */
   inlineGate: ReactNode;
@@ -122,9 +128,36 @@ export function TurnBlock({
       ) : null}
       {turn.prose !== undefined ? (
         <div className="assistant-prose">
-          <TurnProse text={turn.prose.text} streaming={turn.prose.streaming} />
+          <TurnProse
+            text={turn.prose.text}
+            streaming={turn.prose.streaming}
+            client={client}
+            sessionId={sessionId}
+            attachments={turn.attachments}
+          />
         </div>
       ) : null}
+      {(() => {
+        const proseText = turn.prose?.text ?? '';
+        const trailingImages = turn.attachments.filter(
+          (item) =>
+            item.mimeType.toLowerCase().startsWith('image/') &&
+            !proseText.includes(`piwin-media://${item.id}`),
+        );
+        if (trailingImages.length === 0) return null;
+        return (
+          <div className="modern-user-attachments-grid" data-testid="turn-media-attachments">
+            {trailingImages.map((attachment) => (
+              <MobileSessionImage
+                key={attachment.id}
+                client={client}
+                sessionId={sessionId}
+                attachment={attachment}
+              />
+            ))}
+          </div>
+        );
+      })()}
       {turn.changedPaths.length > 0 ? <ChangeStrip paths={turn.changedPaths} changes={changes} onOpenChanges={onOpenChanges} /> : null}
       {walkthrough !== undefined ? <WalkthroughCard artifact={walkthrough} /> : null}
       {turn.status === 'failed' || turn.status === 'cancelled' ? (

@@ -482,4 +482,56 @@ describe('session/context-updated', () => {
     );
     expect(harness.messages()).toEqual([]);
   });
+
+  it('merges tool/end media attachments and exposes them on TurnView', async () => {
+    const { buildTranscriptEntries } = await import('./inkstone/transcript/turn-model.js');
+    const harness = collectMessages();
+    handleRemotePush(
+      pushEvent({
+        type: 'tool/start',
+        toolCallId: 'img-1',
+        toolName: 'web_image',
+        responseMessageId: 'assistant-1',
+      }),
+      harness.activeSessionRef,
+      harness.setMessages,
+      harness.setPausedCheckpointId,
+      harness.setPermissionRequest,
+    );
+    handleRemotePush(
+      pushEvent({
+        type: 'tool/end',
+        toolCallId: 'img-1',
+        isError: false,
+        responseMessageId: 'assistant-1',
+        attachments: [
+          {
+            id: 'asset-web-1',
+            kind: 'media',
+            path: 'remote-asset:asset-web-1',
+            mimeType: 'image/jpeg',
+            byteSize: 2048,
+            source: 'generated',
+            sourceUrl: 'https://example.com/pic',
+          },
+        ],
+      }),
+      harness.activeSessionRef,
+      harness.setMessages,
+      harness.setPausedCheckpointId,
+      harness.setPermissionRequest,
+    );
+
+    const messages = harness.messages();
+    expect(messages[0]?.attachments).toHaveLength(1);
+    expect(messages[0]?.attachments?.[0]?.id).toBe('asset-web-1');
+
+    const entries = buildTranscriptEntries(messages);
+    const turnEntry = entries.find((entry) => entry.kind === 'turn');
+    expect(turnEntry?.kind).toBe('turn');
+    if (turnEntry?.kind === 'turn') {
+      expect(turnEntry.turn.attachments).toHaveLength(1);
+      expect(turnEntry.turn.attachments[0]?.id).toBe('asset-web-1');
+    }
+  });
 });

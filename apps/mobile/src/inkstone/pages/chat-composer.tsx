@@ -90,16 +90,26 @@ export function ChatComposer({
       ) : null}
       {session !== undefined ? <ChatQueueStrip queue={session.queue} activeRunId={host.activeRunId} /> : null}
       {host.attachments.length > 0 ? (
-        <div className="attachment-chip">
-          <Icon name="file" />
-          {host.attachments.length} 个附件
-          <button
-            onClick={() => host.removeAttachment(host.attachments[0]?.id ?? '')}
-            aria-label="移除附件"
-            type="button"
-          >
-            ×
-          </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {host.attachments.map((attachment, index) => {
+            const label =
+              attachment.name && !attachment.name.startsWith('remote-asset:')
+                ? attachment.name
+                : `图片 ${index + 1}`;
+            return (
+              <div key={attachment.id} className="attachment-chip">
+                <Icon name={attachment.mimeType.startsWith('image/') ? 'image' : 'file'} />
+                {label}
+                <button
+                  onClick={() => host.removeAttachment(attachment.id)}
+                  aria-label={`移除附件 ${label}`}
+                  type="button"
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
         </div>
       ) : null}
       <div

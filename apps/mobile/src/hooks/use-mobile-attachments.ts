@@ -28,7 +28,11 @@ export function useMobileAttachments(input: {
     event.currentTarget.value = '';
     const client = clientRef.current;
     const sessionId = activeSessionRef.current;
-    if (file === undefined || client === undefined || sessionId === undefined) {
+    if (file === undefined || client === undefined) {
+      return;
+    }
+    if (sessionId === undefined) {
+      setErrorMessage('请先发送首条消息创建会话，再添加图片附件。');
       return;
     }
     setIsUploadingMedia(true);

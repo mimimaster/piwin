@@ -230,10 +230,41 @@ export function handleRemotePush(
             event.presentation ?? item.presentation,
           );
         });
-        return { ...message, toolCalls: updated };
+        const mergedAttachments = mergeEventAttachments(message.attachments, event.attachments);
+        return {
+          ...message,
+          toolCalls: updated,
+          ...(mergedAttachments === undefined ? {} : { attachments: mergedAttachments }),
+        };
       });
     });
   }
+}
+
+function mergeEventAttachments(
+  existing: MobileMediaAttachment[] | undefined,
+  incoming: unknown,
+): MobileMediaAttachment[] | undefined {
+  if (!Array.isArray(incoming) || incoming.length === 0) {
+    return existing;
+  }
+  const next = existing ? [...existing] : [];
+  const seen = new Set(next.map((item) => item.id));
+  for (const candidate of incoming) {
+    if (
+      isRecord(candidate) &&
+      candidate.kind === 'media' &&
+      typeof candidate.id === 'string' &&
+      candidate.id.length > 0 &&
+      typeof candidate.path === 'string' &&
+      typeof candidate.mimeType === 'string' &&
+      !seen.has(candidate.id)
+    ) {
+      seen.add(candidate.id);
+      next.push(candidate as unknown as MobileMediaAttachment);
+    }
+  }
+  return next.length > 0 ? next : existing;
 }
 
 /**

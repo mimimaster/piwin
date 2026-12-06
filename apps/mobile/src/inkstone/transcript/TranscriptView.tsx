@@ -5,6 +5,7 @@ import {
   type ConfiguredChatModel,
   type ModelRef,
 } from '@piwin/contracts';
+import type { HostClient } from '@piwin/host-client';
 import { Icon } from '../icons.js';
 import { formatClock } from '../host/host-bridge.js';
 import type { InkstoneHost } from '../host/inkstone-host-context.js';
@@ -12,6 +13,7 @@ import type { SessionLiveState } from '../host/use-session-live-state.js';
 import type { SessionQueueState } from '../host/use-session-queue.js';
 import type { SessionWalkthroughs } from '../host/use-session-walkthroughs.js';
 import { useCopyText } from '../use-copy-text.js';
+import { MobileSessionImage } from './MobileSessionImage.js';
 import { PermissionGateCard, type PermissionScope } from './PermissionGateCard.js';
 import { QuestionCard } from './QuestionCard.js';
 import { TurnBlock } from './TurnBlock.js';
@@ -106,7 +108,14 @@ export function TranscriptView({
     <>
       {entries.map((entry, index) => {
         if (entry.kind === 'user') {
-          return <UserCard key={entry.id} entry={entry} />;
+          return (
+            <UserCard
+              key={entry.id}
+              entry={entry}
+              client={host.client}
+              sessionId={host.activeSessionId}
+            />
+          );
         }
         if (entry.kind === 'note') {
           return (
@@ -131,6 +140,8 @@ export function TranscriptView({
             key={entry.id}
             turn={turn}
             modelLabel={labelForModel(turn.model, host.configuredModels)}
+            client={host.client}
+            sessionId={host.activeSessionId}
             readOutput={live.readToolOutput}
             inlineGate={index === gateTurnIndex ? gate : null}
             changes={turn.runId !== undefined ? live.changesByRunId.get(turn.runId) : undefined}
@@ -164,7 +175,15 @@ export function TranscriptView({
   );
 }
 
-function UserCard({ entry }: { entry: Extract<TranscriptEntry, { kind: 'user' }> }): ReactElement | null {
+function UserCard({
+  entry,
+  client,
+  sessionId,
+}: {
+  entry: Extract<TranscriptEntry, { kind: 'user' }>;
+  client: HostClient | undefined;
+  sessionId: string | undefined;
+}): ReactElement | null {
   const planAction = readPlanActionMarker(entry.text);
   if (planAction !== undefined) {
     // A plan handoff is a Host directive the user approved, not typed words.
@@ -185,12 +204,22 @@ function UserCard({ entry }: { entry: Extract<TranscriptEntry, { kind: 'user' }>
     <div className="user-message">
       {text}
       <time className="user-time">{formatClock(entry.createdAt)}</time>
-      {entry.attachments.map((attachment) => (
-        <span key={attachment.id} className="pill" style={{ marginTop: 9, display: 'inline-flex' }}>
-          <Icon name={attachment.mimeType.startsWith('image/') ? 'image' : 'file'} />
-          {attachment.name ?? '附件'}
-        </span>
-      ))}
+      {entry.attachments.map((attachment) =>
+        attachment.mimeType.toLowerCase().startsWith('image/') && client && sessionId ? (
+          <MobileSessionImage
+            key={attachment.id}
+            client={client}
+            sessionId={sessionId}
+            attachment={attachment}
+            compact
+          />
+        ) : (
+          <span key={attachment.id} className="pill" style={{ marginTop: 9, display: 'inline-flex' }}>
+            <Icon name={attachment.mimeType.startsWith('image/') ? 'image' : 'file'} />
+            {attachment.name && !attachment.name.startsWith('remote-asset:') ? attachment.name : '附件'}
+          </span>
+        ),
+      )}
     </div>
   );
 }

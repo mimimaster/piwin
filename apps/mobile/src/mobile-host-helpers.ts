@@ -50,22 +50,35 @@ export function toError(error: unknown, fallback: string = '未知错误'): Erro
   return error instanceof Error ? error : new Error(fallback);
 }
 
-export function readFileAsBase64(file: File): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== 'string') {
-        reject(new Error('Unable to read selected image'));
-        return;
-      }
-      const separatorIndex = reader.result.indexOf(',');
-      if (separatorIndex < 0) {
-        reject(new Error('Selected image has an invalid data URL'));
-        return;
-      }
-      resolve(reader.result.slice(separatorIndex + 1));
-    };
-    reader.onerror = () => reject(reader.error ?? new Error('Unable to read selected image'));
-    reader.readAsDataURL(file);
-  });
+export async function readFileAsBase64(file: Blob): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result !== 'string') {
+            reject(new Error('Unable to read selected image'));
+            return;
+          }
+          const separatorIndex = reader.result.indexOf(',');
+          if (separatorIndex < 0) {
+            reject(new Error('Selected image has an invalid data URL'));
+            return;
+          }
+          resolve(reader.result.slice(separatorIndex + 1));
+        };
+        reader.onerror = () => reject(reader.error ?? new Error('Unable to read selected image'));
+        reader.readAsDataURL(file);
+      });
+    } catch {
+      // Fall back to arrayBuffer encoding if FileReader rejects a sliced Blob.
+    }
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
 }

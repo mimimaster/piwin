@@ -1,13 +1,51 @@
 import { memo, useMemo, useState, type ComponentProps, type ReactElement } from 'react';
+import { REMOTE_MEDIA_ASSET_PREFIX } from '@piwin/contracts';
+import type { HostClient } from '@piwin/host-client';
 import { cjk } from '@streamdown/cjk';
 import { createMathPlugin } from '@streamdown/math';
-import { Streamdown, type Components } from 'streamdown';
+import { Streamdown, defaultRehypePlugins, type Components } from 'streamdown';
 import { CodeView } from '../../inkstone/syntax/CodeView.js';
 import { fenceLanguage } from '../../inkstone/syntax/file-kind.js';
+import { MobileSessionImage } from '../../inkstone/transcript/MobileSessionImage.js';
+import type { MobileMediaAttachment } from '../../mobile-transcript.js';
+
+const PIWIN_MEDIA_PREFIX = 'piwin-media://';
+
+function parsePiwinMediaId(src: string): string | undefined {
+  const trimmed = src.trim();
+  if (!trimmed.startsWith(PIWIN_MEDIA_PREFIX)) return undefined;
+  const id = trimmed.slice(PIWIN_MEDIA_PREFIX.length).split(/[?#]/, 1)[0]?.trim() ?? '';
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id) ? id : undefined;
+}
+
+const sanitizeWithPiwinMedia = (() => {
+  const base = defaultRehypePlugins.sanitize;
+  if (!Array.isArray(base)) return base;
+  const [plugin, rawSchema] = base as [unknown, Record<string, unknown> | undefined];
+  const rawProtocols = (rawSchema?.protocols as Record<string, unknown> | undefined) ?? {};
+  const rawSrc = Array.isArray(rawProtocols.src) ? (rawProtocols.src as string[]) : ['http', 'https'];
+  return [
+    plugin,
+    {
+      ...(rawSchema ?? {}),
+      protocols: {
+        ...rawProtocols,
+        src: rawSrc.includes('piwin-media') ? rawSrc : [...rawSrc, 'piwin-media'],
+      },
+    },
+  ];
+})();
+
+const STREAMDOWN_REHYPE_PLUGINS = Object.entries(defaultRehypePlugins).map(([key, plugin]) =>
+  key === 'sanitize' ? sanitizeWithPiwinMedia : plugin,
+) as NonNullable<ComponentProps<typeof Streamdown>['rehypePlugins']>;
 
 type MobileMarkdownProps = {
   content: string;
   isStreaming?: boolean | undefined;
+  client?: HostClient | undefined;
+  sessionId?: string | undefined;
+  attachments?: readonly MobileMediaAttachment[] | undefined;
 };
 
 const STREAMDOWN_PLUGINS = {
@@ -15,12 +53,60 @@ const STREAMDOWN_PLUGINS = {
   math: createMathPlugin({ singleDollarTextMath: false }),
 };
 
+function MobileExternalImage({ src, alt, ...rest }: ComponentProps<'img'>): ReactElement {
+  const [failed, setFailed] = useState(false);
+  if (!src) return <span className="pill">{alt || '图片不可用'}</span>;
+  if (failed) {
+    let label = alt?.trim() || '外部图片';
+    let safeHref: string | undefined;
+    try {
+      const parsed = new URL(src);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        safeHref = parsed.toString();
+        if (!alt?.trim()) label = parsed.hostname.replace(/^www\./i, '');
+      }
+    } catch {
+      // ignore invalid URL
+    }
+    return safeHref ? (
+      <a className="pill" href={safeHref} target="_blank" rel="noopener noreferrer">
+        {label} ↗
+      </a>
+    ) : (
+      <span className="pill">{label}</span>
+    );
+  }
+  return <img {...rest} src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+}
+
 export const MobileMarkdown = memo(function MobileMarkdown({
   content,
   isStreaming = false,
+  client,
+  sessionId,
+  attachments,
 }: MobileMarkdownProps): ReactElement {
   const components: Components = useMemo(
     () => ({
+      img({ src, alt, ...rest }: ComponentProps<'img'>) {
+        if (typeof src === 'string') {
+          const mediaId = parsePiwinMediaId(src);
+          if (mediaId !== undefined) {
+            const matched = attachments?.find((item) => item.id === mediaId);
+            const resolved: MobileMediaAttachment = matched ?? {
+              id: mediaId,
+              kind: 'media',
+              path: `${REMOTE_MEDIA_ASSET_PREFIX}${mediaId}`,
+              mimeType: 'image/png',
+              byteSize: 0,
+              source: 'generated',
+              ...(alt?.trim() ? { caption: alt.trim() } : {}),
+            };
+            return <MobileSessionImage client={client} sessionId={sessionId} attachment={resolved} />;
+          }
+        }
+        return <MobileExternalImage {...rest} src={src} alt={alt} />;
+      },
       strong({ children, className, ...rest }: ComponentProps<'strong'>) {
         return (
           <strong
@@ -68,13 +154,14 @@ export const MobileMarkdown = memo(function MobileMarkdown({
         );
       },
     }),
-    [isStreaming],
+    [attachments, client, isStreaming, sessionId],
   );
 
   return (
     <div className={`mobile-markdown-root ${isStreaming ? 'streaming' : ''}`}>
       <Streamdown
         plugins={STREAMDOWN_PLUGINS}
+        rehypePlugins={STREAMDOWN_REHYPE_PLUGINS}
         components={components}
         parseIncompleteMarkdown={isStreaming}
       >
