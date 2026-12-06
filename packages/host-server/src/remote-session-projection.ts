@@ -28,6 +28,7 @@ import {
   projectRemoteSessionStorage,
 } from '@piwin/contracts';
 import { createRemoteProjectId } from '@piwin/host-runtime';
+import { redactRemoteHostPaths } from './remote-redact.js';
 import { projectRemoteTranscriptTools } from './remote-transcript-tool-projection.js';
 import {
   asRecord,
@@ -461,7 +462,7 @@ function projectSessionTranscriptPageInfo(
 
 const MAX_REMOTE_TRANSCRIPT_ATTACHMENTS = 16;
 
-function projectTranscriptMessages(
+export function projectTranscriptMessages(
   messagesValue: unknown,
   remoteMediaPaths?: ReadonlyMap<string, string>,
 ): RemoteTranscriptMessage[] {
@@ -639,6 +640,25 @@ export function projectRemoteTranscriptAttachments(
     }
     if (typeof attachment.height === 'number' && Number.isFinite(attachment.height)) {
       next.height = Math.floor(attachment.height);
+    }
+    if (typeof attachment.sourceUrl === 'string') {
+      const trimmedUrl = attachment.sourceUrl.trim();
+      if (trimmedUrl.length > 0 && trimmedUrl.length <= 2048) {
+        try {
+          const parsed = new URL(trimmedUrl);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            next.sourceUrl = trimmedUrl;
+          }
+        } catch {
+          // Drop malformed URLs on the remote boundary.
+        }
+      }
+    }
+    if (typeof attachment.sourceTitle === 'string' && attachment.sourceTitle.trim().length > 0) {
+      next.sourceTitle = boundedString(redactRemoteHostPaths(attachment.sourceTitle.trim()), 512);
+    }
+    if (typeof attachment.caption === 'string' && attachment.caption.trim().length > 0) {
+      next.caption = boundedString(redactRemoteHostPaths(attachment.caption.trim()), 1024);
     }
     projected.push(next);
   }

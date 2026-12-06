@@ -110,6 +110,30 @@ describe('remote MCP server config', () => {
       'mcpServers.headersOnStdio.headers',
     ]);
   });
+
+  it('preserves boolean allowInConversation and rejects non-boolean values', () => {
+    const valid = tryValidateMcpConfig({
+      mcpServers: {
+        memory: { url: 'https://memory.example/mcp', allowInConversation: true },
+        coding: { command: 'node', allowInConversation: false },
+      },
+    });
+    expect(valid.ok).toBe(true);
+    if (!valid.ok) return;
+    expect(valid.document.mcpServers.memory?.allowInConversation).toBe(true);
+    expect(valid.document.mcpServers.coding?.allowInConversation).toBe(false);
+
+    const invalid = tryValidateMcpConfig({
+      mcpServers: {
+        bad: { url: 'https://memory.example/mcp', allowInConversation: 'yes' },
+      },
+    });
+    expect(invalid.ok).toBe(false);
+    if (invalid.ok) return;
+    expect(invalid.issues).toEqual([
+      { path: 'mcpServers.bad.allowInConversation', message: 'allowInConversation must be a boolean' },
+    ]);
+  });
 });
 
 describe('fingerprintMcpServerConfig', () => {

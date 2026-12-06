@@ -17,11 +17,14 @@ import {
   shouldExposeExternalWebSearch,
 } from './capabilities/search-route-resolver.js';
 import { resolveToolPolicyDetails } from './capabilities/tool-policy-resolver.js';
+import type { McpCapabilityBrief } from './mcp-capability-brief.js';
 
 /** The slice of the compile options the Conversation policy compiler reads. */
 export type ConversationToolPolicyCompileOptions = {
   hostToolDescriptors?: readonly HostToolDescriptor[];
   hostToolFamilyIndex?: ReadonlyMap<SessionToolFamily, readonly string[]>;
+  mcpEnabledServerIds?: readonly string[];
+  mcpCapabilityBrief?: McpCapabilityBrief;
 };
 /** Toolbox target families a pure-chat session may route to (spec §7.1). */
 const CONVERSATION_TOOLBOX_FAMILIES: ReadonlySet<SessionToolFamily> = new Set([
@@ -56,10 +59,13 @@ export function compileConversationToolPolicy(
         ? 'agent-create'
         : 'off';
 
+  const mcpEnabledServerIds = options.mcpEnabledServerIds ?? [];
+  const mcpEnabled = mcpEnabledServerIds.length > 0;
+
   const resolvedToolPolicy = resolveToolPolicyDetails({
     webSearch: webSearchReady,
     webFetch: webFetchReady,
-    mcp: false,
+    mcp: mcpEnabled,
     imageGeneration: true,
     videoGeneration: true,
     process: 'off',
@@ -71,7 +77,7 @@ export function compileConversationToolPolicy(
     availability: {
       webSearchReady,
       webFetchReady,
-      mcpEnabledServerIds: [],
+      mcpEnabledServerIds: [...mcpEnabledServerIds],
       processReady: false,
       browserReady: false,
       imageGenerationReady: true,
@@ -113,6 +119,7 @@ export function compileConversationToolPolicy(
     effectiveToolNames,
     options.hostToolDescriptors,
     hostToolboxTargetNames,
+    resolvedPolicy.enabledFamilies.includes('mcp') ? options.mcpCapabilityBrief : undefined,
   );
 
   return {
@@ -120,7 +127,7 @@ export function compileConversationToolPolicy(
       enabledFamilies: resolvedPolicy.enabledFamilies,
       piBuiltinToolNames: resolvedPolicy.piBuiltinToolNames,
       hostTools: modelHostTools,
-      enabledMcpServerIds: [],
+      enabledMcpServerIds: [...mcpEnabledServerIds],
     },
     searchRoute,
     hostToolboxTargetNames,

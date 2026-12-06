@@ -574,7 +574,15 @@ export function isSafeRemoteCommand(command: HostCommand): boolean {
         (command.input.maxBytes === undefined ||
           (Number.isSafeInteger(command.input.maxBytes) &&
             command.input.maxBytes >= 1024 &&
-            command.input.maxBytes <= 8 * 1024 * 1024))
+            command.input.maxBytes <= 8 * 1024 * 1024)) &&
+        (command.input.offset === undefined ||
+          (Number.isSafeInteger(command.input.offset) &&
+            command.input.offset >= 0 &&
+            command.input.offset <= 50 * 1024 * 1024)) &&
+        (command.input.length === undefined ||
+          (Number.isSafeInteger(command.input.length) &&
+            command.input.length > 0 &&
+            command.input.length <= 8 * 1024 * 1024))
       );
     case 'media/list': {
       const input = command.input;

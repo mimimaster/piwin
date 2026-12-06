@@ -300,4 +300,31 @@ describe('readMediaAsset', () => {
     );
     expect(result).toMatchObject({ status: 'unavailable', reason: 'outside-media-root' });
   });
+
+  it('stores and reads back HEIC assets with .heic extension and image/heic MIME', async () => {
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'piwin-media-'));
+    const heicBytes = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
+    ]);
+    const asset = await saveMediaAsset(
+      { mediaRoot, maxPasteBytes: 4096, allowedMimeTypes: ['image/heic'] },
+      {
+        sessionId: 'sess-heic',
+        bytes: heicBytes,
+        mimeType: 'image/heic',
+        name: 'IMG_1234.HEIC',
+        source: 'file-picker',
+      },
+    );
+    expect(asset.absolutePath.endsWith('.heic')).toBe(true);
+    const read = await readMediaAsset(
+      { mediaRoot },
+      { sessionId: 'sess-heic', assetId: asset.id, maxBytes: 4096 },
+    );
+    expect(read).toMatchObject({
+      status: 'ready',
+      mimeType: 'image/heic',
+      byteSize: heicBytes.byteLength,
+    });
+  });
 });

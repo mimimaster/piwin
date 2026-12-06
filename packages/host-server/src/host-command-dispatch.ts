@@ -30,6 +30,7 @@ export type HostCommandDispatchHost = {
   runtime: HostRuntimePort;
   idempotencyRegistry: HostCommandIdempotencyRegistry;
   remoteMediaPaths: Map<string, string>;
+  piwinRoot?: string | undefined;
   loopbackHost: boolean;
   sender: Pick<HostConnectionSender, 'sendError' | 'sendResponse'>;
   pairingContext: (connection: HostClientConnection) => HostPairingCommandContext;
@@ -117,11 +118,12 @@ export async function dispatchHostCommand(
       idempotencyKey: frame.idempotencyKey,
       command: frame.command,
       execute: async () => {
-        const remoteCommand = resolveRemoteCommand(
+        const remoteCommand = await resolveRemoteCommand(
           stampSubscriptionAuthCommand(frame.command, {
             devicePrincipalId: connection.idempotencyScope,
           }),
           host.remoteMediaPaths,
+          host.piwinRoot === undefined ? undefined : { piwinRoot: host.piwinRoot },
         );
         const executeCommand = () =>
           frame.idempotencyKey

@@ -33,6 +33,7 @@ import type { MockFileChangeRecorder } from './mock-file-changes.js';
 import { createMockSessionHandle } from './mock-session.js';
 import { createTestFixtureSession } from './delayed-session-fixture.js';
 import { compileBlueprintForWorker } from './blueprint-compiler.js';
+import { isConversationChatSession, resolveSessionScopeFromInput } from './session-scope.js';
 import { loadMountedKnowledgeBaseNamesForSession } from './knowledge-system-prompt.js';
 import { loadPromptImages } from './prompt-images.js';
 import { loadPiwinConfig } from './config-store.js';
@@ -100,6 +101,7 @@ type ProductAgentHostCommonOptions = {
     model?: ModelRef,
     mode?: ProductAgentHostToolRegistrationMode,
     projectPath?: string,
+    conversationSession?: boolean,
   ) => Promise<ReadonlyMap<SessionToolFamily, readonly string[]>>;
   /** Read the MCP document frozen for the same generation surface. */
   getMcpConfig?: (sessionId: string, runtimeGenerationId: string) => Promise<McpConfigDocument>;
@@ -163,6 +165,7 @@ export type ProductAgentHostOptions =
         model?: ModelRef,
         mode?: ProductAgentHostToolRegistrationMode,
         projectPath?: string,
+        conversationSession?: boolean,
       ) => Promise<HostToolDescriptor[]>;
     });
 
@@ -424,6 +427,7 @@ export class ProductAgentHost implements AgentHost {
       const sessionProjectPath =
         input.projectPath ??
         (input.scope?.kind === 'project' ? input.scope.projectPath : undefined);
+      const isConversation = isConversationChatSession(input, resolveSessionScopeFromInput(input));
       // Initial and cold generations may be prepared before bindSession has
       // populated HostRuntime's resident session maps.
       const hostToolDescriptors = await this.options.buildToolDescriptors(
@@ -432,6 +436,7 @@ export class ProductAgentHost implements AgentHost {
         input.model,
         registrationMode,
         sessionProjectPath,
+        isConversation,
       );
       const hostToolFamilyIndex = await this.options.buildToolFamilyIndex?.(
         sessionId,
@@ -439,6 +444,7 @@ export class ProductAgentHost implements AgentHost {
         input.model,
         registrationMode,
         sessionProjectPath,
+        isConversation,
       );
       const mcpConfig = await this.options.getMcpConfig?.(sessionId, runtimeGenerationId);
       const mcpCapabilityBrief = await this.options.getMcpCapabilityBrief?.(

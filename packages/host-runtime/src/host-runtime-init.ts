@@ -711,6 +711,7 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
           model,
           mode = 'active',
           projectPath,
+          conversationSession,
         ) => {
           const tools = await deps.buildSessionHostToolsForSession(
             sessionId,
@@ -718,6 +719,7 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
             model,
             mode,
             projectPath,
+            conversationSession,
           );
           return descriptorsFromTools(tools);
         },
@@ -727,6 +729,7 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
           model,
           mode = 'active',
           projectPath,
+          conversationSession,
         ) => {
           const tools = await deps.buildSessionHostToolsForSession(
             sessionId,
@@ -734,6 +737,7 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
             model,
             mode,
             projectPath,
+            conversationSession,
           );
           return toolFamilyIndex(tools);
         },

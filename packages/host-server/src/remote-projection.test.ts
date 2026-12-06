@@ -1523,4 +1523,66 @@ describe('remote host status projection', () => {
       },
     });
   });
+
+  it('rewrites attachment paths on transcript/append pushes and keeps ADR 0104 attribution metadata', () => {
+    const projected = projectRemotePush({
+      type: 'transcript/append',
+      sessionId: 'session-1',
+      message: {
+        id: 'msg-1',
+        role: 'assistant',
+        text: 'Found an image ![cat](piwin-media://asset-1)',
+        createdAt: '2026-11-30T10:00:00.000Z',
+        status: 'done',
+        attachments: [
+          {
+            id: 'asset-1',
+            kind: 'media',
+            path: '/Users/private/.piwin/media/session-1/asset-1.jpg',
+            mimeType: 'image/jpeg',
+            byteSize: 42_000,
+            source: 'generated',
+            sourceUrl: 'https://example.com/photo',
+            sourceTitle: 'Example Photo',
+            caption: 'A cat on a mat',
+          },
+          {
+            id: 'asset-2',
+            kind: 'media',
+            path: '/Users/private/.piwin/media/session-1/asset-2.png',
+            mimeType: 'image/png',
+            byteSize: 12_000,
+            source: 'generated',
+            sourceUrl: 'javascript:alert(1)',
+          },
+        ],
+      },
+    });
+
+    expect(JSON.stringify(projected)).not.toContain('/Users/private');
+    expect(projected).toMatchObject({
+      type: 'transcript/append',
+      sessionId: 'session-1',
+      message: {
+        id: 'msg-1',
+        attachments: [
+          {
+            id: 'asset-1',
+            path: 'remote-asset:asset-1',
+            sourceUrl: 'https://example.com/photo',
+            sourceTitle: 'Example Photo',
+            caption: 'A cat on a mat',
+          },
+          {
+            id: 'asset-2',
+            path: 'remote-asset:asset-2',
+          },
+        ],
+      },
+    });
+    const second = (
+      projected as { message: { attachments: Array<Record<string, unknown>> } }
+    ).message.attachments[1];
+    expect(second?.sourceUrl).toBeUndefined();
+  });
 });

@@ -621,6 +621,7 @@ export class HostServer {
       runtime: this.runtime,
       idempotencyRegistry: this.idempotencyRegistry,
       remoteMediaPaths: this.remoteMediaPaths,
+      ...(this.piwinRoot === undefined ? {} : { piwinRoot: this.piwinRoot }),
       loopbackHost: isLoopbackHost(this.host),
       sender: this.sender,
       pairingContext: (connection) => this.pairingCommandContext(connection),

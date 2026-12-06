@@ -8,6 +8,8 @@ export const ATTACHMENT_IMAGE_MIME_TYPES = [
   'image/jpg',
   'image/webp',
   'image/gif',
+  'image/heic',
+  'image/heif',
 ] as const;
 
 export const ATTACHMENT_DOCUMENT_MIME_TYPES = ['application/pdf'] as const;
@@ -55,6 +57,8 @@ const EXTENSION_TO_MIME: Readonly<Record<string, string>> = {
   '.gif': 'image/gif',
   '.go': 'text/x-go',
   '.h': 'text/x-c',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
   '.hpp': 'text/x-c++',
   '.html': 'text/html',
   '.java': 'text/x-java-source',
@@ -169,6 +173,26 @@ export function inferAttachmentMimeType(
       headerBytes[11] === 0x50
     ) {
       return 'image/webp';
+    }
+    if (
+      headerBytes.byteLength >= 12 &&
+      headerBytes[4] === 0x66 &&
+      headerBytes[5] === 0x74 &&
+      headerBytes[6] === 0x79 &&
+      headerBytes[7] === 0x70
+    ) {
+      const brand = String.fromCharCode(
+        headerBytes[8]!,
+        headerBytes[9]!,
+        headerBytes[10]!,
+        headerBytes[11]!,
+      );
+      if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx') {
+        return 'image/heic';
+      }
+      if (brand === 'mif1' || brand === 'msf1') {
+        return 'image/heif';
+      }
     }
     if (
       headerBytes[0] === 0x25 &&

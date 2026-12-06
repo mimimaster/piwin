@@ -38,6 +38,7 @@ import {
 import { listEnabledServers, loadMcpConfig } from '@piwin/mcp';
 import { compileToolPolicy } from './blueprint-agent-tool-policy.js';
 import { compileConversationToolPolicy } from './blueprint-conversation-tool-policy.js';
+import { filterMcpConfigForConversation } from './session-mcp-overrides.js';
 import { buildProviderEnvelope } from './blueprint-provider-runtime.js';
 import {
   buildFallbackResourceCatalog,
@@ -213,7 +214,7 @@ export async function compileBlueprintForWorker(
   // context discovery so they never pay agent preparation costs and never
   // receive implicit workspace context (Pure Chat spec §5.2).
   const plan = isConversation
-    ? compileConversationPlan(input, options, { config, location, systemPromptOverlay })
+    ? compileConversationPlan(input, options, { config, mcpConfig, location, systemPromptOverlay })
     : await compileAgentCapabilityPlan(input, options, {
         config,
         mcpConfig,
@@ -609,11 +610,12 @@ function compileConversationPlan(
   options: CompileBlueprintOptions,
   ctx: {
     config: PiwinConfig;
+    mcpConfig: McpConfigDocument;
     location: ResolvedSessionLocation;
     systemPromptOverlay: CompiledSystemPromptOverlay;
   },
 ): CapabilityCompilePlan {
-  const { config, location, systemPromptOverlay } = ctx;
+  const { config, mcpConfig, location, systemPromptOverlay } = ctx;
 
   const contextPolicy: ContextPolicy = {
     allowPiNativeInstructions: false,
@@ -640,14 +642,21 @@ function compileConversationPlan(
     projectTrusted: false,
   }).policy;
 
-  const compiledTools = compileConversationToolPolicy(config, input, options);
+  const conversationMcpConfig = filterMcpConfigForConversation(mcpConfig);
+  const conversationMcpEnabledServerIds = listEnabledServers(conversationMcpConfig)
+    .map((server) => server.id)
+    .sort((left, right) => left.localeCompare(right));
+  const compiledTools = compileConversationToolPolicy(config, input, {
+    ...options,
+    mcpEnabledServerIds: conversationMcpEnabledServerIds,
+  });
   const tools = compiledTools.tools;
   const searchRoute = compiledTools.searchRoute;
   const hostToolboxTargetNames = compiledTools.hostToolboxTargetNames;
 
-  // Snapshot identity stays deterministic: MCP and resource revisions are
-  // stable hashes of empty inputs because those surfaces cannot change a
-  // conversation's capabilities.
+  // Snapshot identity stays deterministic: resource revision hashes an empty
+  // catalog, and mcpRevision hashes only servers explicitly opted in to
+  // Conversation chat (identical to `{ mcpServers: {} }` when none opt in).
   const settingsRevision = createSettingsSnapshot(config).runtimeRevision;
   const rulesRevision =
     options.rulesRevision ?? computePermissionRulesRevision(createBundledRuleSet());
@@ -656,7 +665,7 @@ function compileConversationPlan(
       rulesRevision,
       settingsRevision,
       projectRevision: `${computeProjectRevision(location.scope)}:${systemPromptOverlay.revisionSeed}`,
-      mcpRevision: computeMcpRevision({ mcpServers: {} }),
+      mcpRevision: computeMcpRevision(conversationMcpConfig),
       resourceCatalogRevision: computeResourceRevision(emptyCatalog),
       extensionSetRevision: computeExtensionSetRevision(subscriptionExtensionResources(options.subscriptionAccounts)),
     },
@@ -678,6 +687,22 @@ function compileConversationPlan(
     systemPromptOverlay.artifactDecisionPrompt,
   );
 
+  const hasMcpCatalog =
+    snapshot.tools.enabledFamilies.includes('mcp') &&
+    snapshot.tools.hostTools.some((tool) => tool.name === HOST_TOOLBOX_NAME);
+  const mcpAppendPrompt = hasMcpCatalog
+    ? formatCatalogSystemPrompt(
+        options.mcpCapabilityBrief ??
+          buildMcpCapabilityBrief({
+            config: conversationMcpConfig,
+            cachedToolsByServer: {},
+            directExposedNames: snapshot.tools.hostTools
+              .filter((tool) => tool.name.startsWith('mcp__'))
+              .map((tool) => tool.name),
+          }),
+      )
+    : undefined;
+
   const knowledgeAppendPrompt = formatMountedKnowledgeBasePrompt(
     options.mountedKnowledgeBaseNames ?? [],
   );
@@ -685,6 +710,7 @@ function compileConversationPlan(
     systemPromptOverlay.baseConversationPrompt,
     systemPromptOverlay.presetAppendPrompt,
     artifactAppendPrompt,
+    mcpAppendPrompt,
     knowledgeAppendPrompt,
   ].filter((prompt): prompt is string => prompt !== undefined && prompt.trim().length > 0);
   const appendSystemPrompt =

@@ -28,6 +28,7 @@ import { getSessionRecord } from '@piwin/session';
 import { isGeneralWorkspacePath } from './general-workspace.js';
 import {
   artifactScopeKeyForIndexRecord,
+  isConversationIndexRecord,
   resolveGenerationArtifactCapability,
 } from './session-scope.js';
 
@@ -40,7 +41,11 @@ import {
   getPiwinRoot,
   getPiwinSessionIndexPath,
 } from './paths.js';
-import { applySessionMcpOverrides, sessionMcpOverrideKey } from './session-mcp-overrides.js';
+import {
+  applySessionMcpOverrides,
+  filterMcpConfigForConversation,
+  sessionMcpOverrideKey,
+} from './session-mcp-overrides.js';
 import { createBundledRuleSet } from './permission-defaults.js';
 import { resolvePermissionProjectRoot } from './permission-project-root.js';
 import { computePermissionRulesRevision } from './permission-rule-revision.js';
@@ -76,6 +81,7 @@ export async function buildSessionHostToolsForSession(
   model?: ModelRef,
   mode: ProductAgentHostToolRegistrationMode = 'active',
   projectPath?: string,
+  conversationSession?: boolean,
 ): Promise<HostToolRegistration[]> {
   const surfaceKey = `${sessionId}\u0000${runtimeGenerationId}`;
   let surfacePromise = deps.generationToolSurfaces.get(surfaceKey);
@@ -85,6 +91,7 @@ export async function buildSessionHostToolsForSession(
       runtimeGenerationId,
       model,
       projectPath,
+      conversationSession,
     );
     deps.generationToolSurfaces.set(surfaceKey, surfacePromise);
   }
@@ -118,6 +125,7 @@ export async function composeSessionHostToolsForSession(
   runtimeGenerationId: string,
   model?: ModelRef,
   projectPathOverride?: string,
+  conversationSession?: boolean,
 ): Promise<ComposedSessionHostTools> {
   const childContext = deps.subagentSessionContexts.get(sessionId);
   // Initial and cold generations are composed before bindSession installs the
@@ -161,8 +169,16 @@ export async function composeSessionHostToolsForSession(
       message: `session MCP overrides unreadable; using global MCP servers: ${formatError(error)}`,
     });
   }
+  const isConversation =
+    conversationSession ??
+    (childContext === undefined &&
+      sessionRecord !== undefined &&
+      isConversationIndexRecord(sessionRecord));
+  const scopedMcpConfig = isConversation
+    ? filterMcpConfigForConversation(mcpConfig ?? { mcpServers: {} })
+    : (mcpConfig ?? { mcpServers: {} });
   const mcpSnapshot = createMcpGenerationSnapshot(
-    applySessionMcpOverrides(mcpConfig ?? { mcpServers: {} }, sessionDisabledMcpServerIds),
+    applySessionMcpOverrides(scopedMcpConfig, sessionDisabledMcpServerIds),
     `${sessionId}\u0000${runtimeGenerationId}`,
   );
   deps.generationMcpConfigs.set(`${sessionId}\u0000${runtimeGenerationId}`, mcpSnapshot.config);

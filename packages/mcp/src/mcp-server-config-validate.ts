@@ -41,6 +41,14 @@ export function validateMcpServerEntry(
   } else if (serverRecord.restartOnCrash !== undefined) {
     issues.push({ path: `${path}.restartOnCrash`, message: 'restartOnCrash must be a boolean' });
   }
+  if (typeof serverRecord.allowInConversation === 'boolean') {
+    config.allowInConversation = serverRecord.allowInConversation;
+  } else if (serverRecord.allowInConversation !== undefined) {
+    issues.push({
+      path: `${path}.allowInConversation`,
+      message: 'allowInConversation must be a boolean',
+    });
+  }
   return config;
 }
 

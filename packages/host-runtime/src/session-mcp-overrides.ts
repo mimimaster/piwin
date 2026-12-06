@@ -5,7 +5,7 @@
  * frozen, so tool definitions, the capability brief, and gateway calls all
  * see the same narrowed server set.
  */
-import type { McpConfigDocument } from '@piwin/contracts';
+import type { McpConfigDocument, McpServerConfig } from '@piwin/contracts';
 
 /** Trimmed, de-duplicated, sorted server ids. */
 export function normalizeSessionMcpServerIds(ids: readonly string[] | undefined): string[] {
@@ -37,4 +37,31 @@ export function applySessionMcpOverrides(
     mcpServers[serverId] = { ...mcpServers[serverId]!, disabled: true };
   }
   return { ...document, mcpServers };
+}
+
+/**
+ * Narrow an MCP config document for Conversation chat (general/no-project
+ * sessions): keep only servers explicitly opted in via `allowInConversation:
+ * true`, plus pinned selectors belonging to those enabled servers.
+ * Returns `{ mcpServers: {} }` when nothing is opted in so pure-chat revision
+ * hashes stay unchanged.
+ */
+export function filterMcpConfigForConversation(document: McpConfigDocument): McpConfigDocument {
+  const mcpServers: Record<string, McpServerConfig> = {};
+  for (const [serverId, serverConfig] of Object.entries(document.mcpServers)) {
+    if (serverConfig.allowInConversation === true) {
+      mcpServers[serverId] = serverConfig;
+    }
+  }
+  const pinnedSelectors = (document.pinnedSelectors ?? []).filter((selector) => {
+    const dotIndex = selector.indexOf('.');
+    if (dotIndex <= 0) return false;
+    const serverId = selector.slice(0, dotIndex);
+    const server = mcpServers[serverId];
+    return server !== undefined && server.disabled !== true;
+  });
+  if (Object.keys(mcpServers).length === 0) {
+    return { mcpServers: {} };
+  }
+  return { mcpServers, pinnedSelectors };
 }

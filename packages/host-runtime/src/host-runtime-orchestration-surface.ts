@@ -179,6 +179,7 @@ export class HostRuntimeOrchestrationSurface extends HostRuntimeCommandSurface {
     model?: ModelRef,
     mode: ProductAgentHostToolRegistrationMode = 'active',
     projectPath?: string,
+    conversationSession?: boolean,
   ): Promise<HostToolRegistration[]> {
     return buildSessionHostToolsForSession(
       this.asKernel(),
@@ -187,6 +188,7 @@ export class HostRuntimeOrchestrationSurface extends HostRuntimeCommandSurface {
       model,
       mode,
       projectPath,
+      conversationSession,
     );
   }
 
@@ -196,6 +198,7 @@ export class HostRuntimeOrchestrationSurface extends HostRuntimeCommandSurface {
     runtimeGenerationId: string,
     model?: ModelRef,
     projectPath?: string,
+    conversationSession?: boolean,
   ): Promise<ComposedSessionHostTools> {
     return composeSessionHostToolsForSession(
       this.asKernel(),
@@ -203,6 +206,7 @@ export class HostRuntimeOrchestrationSurface extends HostRuntimeCommandSurface {
       runtimeGenerationId,
       model,
       projectPath,
+      conversationSession,
     );
   }
 

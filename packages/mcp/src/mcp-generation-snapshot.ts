@@ -83,6 +83,9 @@ function cloneAndFreezeMcpConfig(document: McpConfigDocument): McpConfigDocument
     if (source.restartOnCrash !== undefined) {
       config.restartOnCrash = source.restartOnCrash;
     }
+    if (source.allowInConversation !== undefined) {
+      config.allowInConversation = source.allowInConversation;
+    }
     Object.freeze(config);
     servers[serverId] = config;
   }

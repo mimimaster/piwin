@@ -7,6 +7,12 @@ type McpServerCommonConfig = {
    * (stdio) or a dropped connection (remote). Default false (safe); never loops forever.
    */
   restartOnCrash?: boolean;
+  /**
+   * When true, this server's tools may also be exposed in Conversation chat
+   * (general/no-project sessions). Default false so coding/heavy MCP servers
+   * stay scoped to Agent (project) sessions unless explicitly opted in.
+   */
+  allowInConversation?: boolean;
 };
 
 /** A local server the Host spawns and talks to over stdin/stdout. */

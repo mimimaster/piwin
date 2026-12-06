@@ -38,6 +38,7 @@ import {
   projectSessionResume,
   projectSessionTranscriptPage,
   projectSessionUserMessageIndex,
+  projectTranscriptMessages,
 } from './remote-session-projection.js';
 
 export { redactRemoteHostPaths };
@@ -347,6 +348,34 @@ export function projectRemotePush(
   if (message.type === 'session/queued-turn-updated') {
     return projectRemoteQueuedTurnPush(message, context?.remoteMediaPaths);
   }
+  if (message.type === 'transcript/append') {
+    const [projectedMessage] = projectTranscriptMessages(
+      [message.message],
+      context?.remoteMediaPaths,
+    );
+    if (projectedMessage !== undefined) {
+      return {
+        ...message,
+        message: projectedMessage,
+      } as HostPush;
+    }
+    const sanitizedAppend = sanitizeRemoteValue(message, undefined);
+    const appendRecord = asRecord(sanitizedAppend);
+    const rawMsg = asRecord(appendRecord?.message);
+    if (appendRecord !== undefined && rawMsg !== undefined && Array.isArray(rawMsg.attachments)) {
+      return {
+        ...appendRecord,
+        message: {
+          ...rawMsg,
+          attachments: projectRemoteTranscriptAttachments(
+            rawMsg.attachments,
+            context?.remoteMediaPaths,
+          ),
+        },
+      } as HostPush;
+    }
+    return (sanitizedAppend ?? message) as HostPush;
+  }
   const projected = sanitizeRemoteValue(message, undefined);
   if (message.type === 'event') {
     return projectRemoteEventAttachments(projected, context?.remoteMediaPaths) as HostPush;
@@ -360,7 +389,7 @@ function projectRemoteEventAttachments(
 ): unknown {
   const record = asRecord(projected);
   const event = asRecord(record?.event);
-  if (event === undefined || event.type !== 'tool/end' || !Array.isArray(event.attachments)) {
+  if (event === undefined || !Array.isArray(event.attachments)) {
     return projected;
   }
   return {
