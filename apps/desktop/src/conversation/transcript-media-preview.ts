@@ -7,6 +7,7 @@ import { readMediaObjectUrlWithSizeViaHost, type MediaHostReadClient } from '../
 import { acquireMediaPreviewUrl } from '../media/media-preview-url-cache';
 import { resolveMediaPreviewUrl } from '../media/media-utils';
 import { createPlayableMediaObjectUrl } from '../artifact/playable-media-url';
+import { isMobileTauriRuntime } from '../tool-cards/shell-runtime.js';
 
 /**
  * Resolves to a leased object URL: hand every non-null result back through
@@ -91,6 +92,9 @@ async function resolveVaultHome(explicit?: string): Promise<string | null> {
   const trimmed = explicit?.trim();
   if (trimmed) {
     return trimmed;
+  }
+  if (isMobileTauriRuntime()) {
+    return null;
   }
   try {
     const { homeDir } = await import('@tauri-apps/api/path');

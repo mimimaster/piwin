@@ -38,6 +38,7 @@ import {
 import { isLocalFilesystemMarkdownMediaSrc, localMarkdownImagePath, mediaKindForPath } from '../media/media-path.js';
 import { convertLocalFileSrc } from '../media/media-utils.js';
 import { LocalMarkdownVideo } from './LocalMarkdownVideo.js';
+import { MarkdownExternalImage } from './MarkdownExternalImage.js';
 import {
   hasFilenameSuffix,
   isLocalDirectoryPath,
@@ -236,7 +237,14 @@ export function createStreamdownComponents(optionsRef: {
     if (isLocalFilesystemMarkdownMediaSrc(src)) {
       return <></>;
     }
-    return <img {...props} src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />;
+    return (
+      <MarkdownExternalImage
+        {...props}
+        src={src}
+        alt={alt}
+        locale={optionsRef.current.locale}
+      />
+    );
   };
 
   const renderParagraph = ({

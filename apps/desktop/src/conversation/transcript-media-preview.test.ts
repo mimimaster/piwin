@@ -237,4 +237,30 @@ describe('resolveTranscriptPreviewUrls', () => {
     });
     vi.unstubAllGlobals();
   });
+
+  it('skips convertFileSrc on mobile-tauri and falls back directly to media/read', async () => {
+    const convertFileSrc = vi.fn(() => 'asset://localhost/%2FUsers%2Fme%2F.piwin%2Fmedia%2Fsess%2Fa.jpg');
+    vi.stubGlobal('window', {
+      __TAURI_INTERNALS__: { convertFileSrc },
+      navigator: {
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+        maxTouchPoints: 5,
+      },
+    });
+    try {
+      const readMedia = vi.fn(async () => 'blob:mobile-host-image');
+      const result = await resolveTranscriptPreviewUrls({
+        path: '/Users/me/.piwin/media/sess/a.jpg',
+        assetId: 'asset-mobile',
+        sessionId: 'sess',
+        isVideo: false,
+        readMedia,
+      });
+      expect(convertFileSrc).not.toHaveBeenCalled();
+      expect(readMedia).toHaveBeenCalledWith({ sessionId: 'sess', assetId: 'asset-mobile' });
+      expect(result.fullUrl).toBe('blob:mobile-host-image');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

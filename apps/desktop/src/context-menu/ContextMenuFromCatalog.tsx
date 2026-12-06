@@ -55,6 +55,7 @@ export type ContextMenuFromCatalogProps = {
   children: ReactNode;
   testId?: string;
   label?: string;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 };
 
 function renderActionIcon(iconName: string | undefined): ReactNode {
@@ -252,6 +253,7 @@ export function ContextMenuFromCatalog(props: ContextMenuFromCatalogProps): Reac
     <ContextMenu
       {...(props.testId !== undefined ? { testId: props.testId } : {})}
       {...(props.label !== undefined ? { label: props.label } : {})}
+      {...(props.onOpenChange !== undefined ? { onOpenChange: props.onOpenChange } : {})}
       content={
         <CatalogContent
           target={props.target}

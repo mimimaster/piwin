@@ -19,13 +19,13 @@
 .vault-look-close,
 .media-lightbox-close {
   position: absolute;
-  top: 16px;
-  right: 20px;
+  top: calc(var(--app-safe-top, env(safe-area-inset-top, 0px)) + 12px);
+  right: calc(var(--app-safe-right, env(safe-area-inset-right, 0px)) + 16px);
   left: auto;
   z-index: 110;
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   place-items: center;
   padding: 0;
   border: 1px solid var(--line-2);

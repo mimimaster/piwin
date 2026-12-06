@@ -531,6 +531,27 @@ export function McpServerEditorDialog(props: McpServerEditorDialogProps): ReactE
                   </div>
                 </>
               )}
+              <Field
+                label={isChinese ? '适用范围' : 'Session scope'}
+                description={
+                  isChinese
+                    ? '默认仅在打开项目目录的 Agent 对话中启用；开启后也会在素笺（日常问答）中提供，适合记忆/知识类 MCP'
+                    : 'Agent (project) sessions only by default; enable for Conversation chat for memory or knowledge servers'
+                }
+              >
+                <SegmentedControl
+                  fullWidth
+                  value={draft.allowInConversation ? 'both' : 'agent'}
+                  onChange={(value) =>
+                    setDraft({ ...draft, allowInConversation: value === 'both' })
+                  }
+                  data={[
+                    { value: 'agent', label: isChinese ? '仅 Agent 对话' : 'Agent only' },
+                    { value: 'both', label: isChinese ? 'Agent + 素笺对话' : 'Agent + Chat' },
+                  ]}
+                  testId="mcp-editor-allow-conversation"
+                />
+              </Field>
             </div>
 
             <section className="mcp-tools-preview" data-testid="mcp-tools-preview">

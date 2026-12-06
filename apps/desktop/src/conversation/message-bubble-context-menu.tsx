@@ -64,6 +64,11 @@ export function MessageBubbleContextMenu(props: MessageBubbleContextMenuProps): 
       }
       caps={props.caps}
       dispatchers={props.dispatchers}
+      onOpenChange={(open) => {
+        if (!open) {
+          resolvedRef.current = null;
+        }
+      }}
     >
       {merged}
     </ContextMenuFromCatalog>

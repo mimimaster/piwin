@@ -17,6 +17,8 @@ export type McpServerFormDraft = {
   /** `auto` tries Streamable HTTP, then legacy SSE. */
   remoteType: 'auto' | 'http' | 'sse';
   headersText: string;
+  /** Allow this server in Conversation chat (general/no-project sessions). */
+  allowInConversation: boolean;
 };
 
 export type McpServerFormErrors = { id?: string; command?: string; url?: string };
@@ -31,11 +33,16 @@ export function emptyMcpServerFormDraft(): McpServerFormDraft {
     url: '',
     remoteType: 'auto',
     headersText: '',
+    allowInConversation: false,
   };
 }
 
 export function mcpServerToFormDraft(id: string, server: McpServerConfig): McpServerFormDraft {
-  const draft = { ...emptyMcpServerFormDraft(), id };
+  const draft = {
+    ...emptyMcpServerFormDraft(),
+    id,
+    allowInConversation: server.allowInConversation === true,
+  };
   if (isRemoteMcpServerConfig(server)) {
     return {
       ...draft,
@@ -54,12 +61,14 @@ export function mcpServerToFormDraft(id: string, server: McpServerConfig): McpSe
 }
 
 export function mcpFormDraftToServer(draft: McpServerFormDraft): McpServerConfig {
+  const scope = draft.allowInConversation ? { allowInConversation: true } : {};
   if (draft.transport === 'remote') {
     const headers = parsePairs(draft.headersText, ':');
     return {
       url: draft.url.trim(),
       ...(draft.remoteType !== 'auto' ? { type: draft.remoteType } : {}),
       ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      ...scope,
     };
   }
   const args = draft.argsText
@@ -71,6 +80,7 @@ export function mcpFormDraftToServer(draft: McpServerFormDraft): McpServerConfig
     command: draft.command.trim(),
     ...(args.length > 0 ? { args } : {}),
     ...(Object.keys(env).length > 0 ? { env } : {}),
+    ...scope,
   };
 }
 

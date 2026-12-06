@@ -4,6 +4,7 @@
  */
 import { saveLocalFileAs, saveMediaUrlAs, type SaveLocalFileAsResult } from '../files/local-file-actions.js';
 import { copyImageToClipboard } from '../platform/copy-image-to-clipboard.js';
+import { isMobileTauriRuntime } from '../tool-cards/shell-runtime.js';
 import { looksLikeFilesystemWorkspacePath } from '../workspace/workspace-open.js';
 
 export type MediaImageBytesSource = {
@@ -17,6 +18,9 @@ export type MediaImageBytesSource = {
 };
 
 async function assetUrlForLocalPath(absolutePath: string): Promise<string | null> {
+  if (isMobileTauriRuntime()) {
+    return null;
+  }
   try {
     const { convertFileSrc } = await import('@tauri-apps/api/core');
     if (typeof convertFileSrc !== 'function') {
@@ -59,7 +63,11 @@ function releaseOwnedUrl(owned: boolean, url: string): void {
 export async function saveMediaImageAs(
   input: MediaImageBytesSource,
 ): Promise<SaveLocalFileAsResult> {
-  if (input.absolutePath && looksLikeFilesystemWorkspacePath(input.absolutePath)) {
+  if (
+    !isMobileTauriRuntime() &&
+    input.absolutePath &&
+    looksLikeFilesystemWorkspacePath(input.absolutePath)
+  ) {
     if (input.saveLocalPath) {
       return input.saveLocalPath(input.absolutePath);
     }

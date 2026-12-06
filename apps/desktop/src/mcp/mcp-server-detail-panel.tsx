@@ -68,6 +68,12 @@ export function McpServerDetailPanel(props: McpServerDetailPanelProps): ReactEle
             <dd>{isChinese ? '开（一次）' : 'On (once)'}</dd>
           </>
         ) : null}
+        {server.allowInConversation === true ? (
+          <>
+            <dt>{isChinese ? '素笺对话' : 'Conversation chat'}</dt>
+            <dd>{isChinese ? '已开启' : 'Enabled'}</dd>
+          </>
+        ) : null}
         <dt>{isRemote ? (isChinese ? '地址' : 'URL') : isChinese ? '启动命令' : 'Command'}</dt>
         <dd>
           <code className="mcp-server-detail-command">

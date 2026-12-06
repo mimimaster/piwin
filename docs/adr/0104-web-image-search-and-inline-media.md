@@ -29,3 +29,6 @@ Accepted — 2026-11-29.
 - **Inline Markdown (`piwin-media://<mediaId>`)**: `MarkdownView` allows `piwin-media` in `rehype-sanitize`'s `protocols.src`, and `markdown-streamdown.tsx` renders matching images through `InlineSessionMediaImage` → `MediaPreview`, preserving local `asset:`, remote Host `media/read`, lightbox, toolbar, and attribution with zero CSP relaxation.
 - **Bottom-tray deduplication**: `ChatMessageRow` and `ConversationResponseContent` exclude `mediaId`s already referenced via `piwin-media://<mediaId>` in the assistant prose from the trailing `<MessageAttachments>` grid.
 - **Artifact integration**: `web_image` also reminds models that persisted images can be embedded inside HTML Artifacts via `<img data-piwin-media="<mediaId>">`.
+- **Remote & mobile parity (2026-11-30)**:
+  - `projectRemoteTranscriptAttachments` preserves validated `http(s)` `sourceUrl`, redacted `sourceTitle`, and redacted `caption` on remote transcript responses and live `transcript/append` / event pushes, rewriting all Host filesystem paths to `remote-asset:<id>`.
+  - `mobile-tauri` shells never route vault paths through `convertFileSrc` / `homeDir()`, falling back cleanly to `media/read`, and `apps/mobile` Classic (`MobileMarkdown`, `TurnBlock`, `UserCard`) renders `piwin-media://<mediaId>` and session image attachments via `media/read` as well.

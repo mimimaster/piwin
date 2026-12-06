@@ -53,6 +53,19 @@ describe('transcriptAttFromMedia', () => {
       }),
     ).toEqual({ variant: 'image', text: '截图 2026-09-03.png' });
   });
+
+  it('replaces opaque remote-asset refs with a readable format label when name is absent', () => {
+    expect(
+      transcriptAttFromMedia({
+        id: '34a0e473-3890-445b-b71b-c54f3c259843',
+        kind: 'media',
+        mimeType: 'image/jpeg',
+        path: 'remote-asset:34a0e473-3890-445b-b71b-c54f3c259843',
+        byteSize: 1200,
+        source: 'paste',
+      }),
+    ).toEqual({ variant: 'image', text: 'JPEG image' });
+  });
 });
 
 describe('isTranscriptMediaPreviewable', () => {

@@ -11,6 +11,7 @@
 import { rememberLocalRootPresence } from './local-file-reveal-policy.js';
 import { resolveProjectFilesystemRoot } from '../host/remote-session-hydrate.js';
 import { isTauriRuntime } from '../host/tauri-pty.js';
+import { isMobileTauriRuntime } from '../tool-cards/shell-runtime.js';
 import { looksLikeFilesystemWorkspacePath } from '../workspace/workspace-open.js';
 
 export function fileNameFromLocalPath(path: string): string {
@@ -198,10 +199,55 @@ export async function saveMediaUrlAs(
   }
 }
 
+async function tryMobileShareSave(
+  blob: Blob,
+  fileName: string,
+): Promise<SaveLocalFileAsResult | null> {
+  if (typeof navigator === 'undefined' || typeof File === 'undefined') {
+    return null;
+  }
+  const share = navigator.share?.bind(navigator);
+  const canShare = navigator.canShare?.bind(navigator);
+  if (typeof share !== 'function' || typeof canShare !== 'function') {
+    return null;
+  }
+  const file = new File([blob], fileName, {
+    type: blob.type || 'application/octet-stream',
+  });
+  let shareable = false;
+  try {
+    shareable = canShare({ files: [file] });
+  } catch {
+    return null;
+  }
+  if (!shareable) {
+    return null;
+  }
+  try {
+    await share({ files: [file], title: fileName });
+    return { kind: 'saved' };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      return { kind: 'cancelled' };
+    }
+    return null;
+  }
+}
+
 async function offerBrowserSave(
   blob: Blob,
   fileName: string,
 ): Promise<SaveLocalFileAsResult> {
+  const mobileShell = isMobileTauriRuntime();
+  const touchBrowser =
+    !mobileShell && typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
+  if (mobileShell || touchBrowser) {
+    const shared = await tryMobileShareSave(blob, fileName);
+    if (shared !== null) {
+      return shared;
+    }
+  }
+
   const picker = (
     globalThis as unknown as {
       showSaveFilePicker?: (options: {
@@ -227,6 +273,12 @@ async function offerBrowserSave(
         return { kind: 'cancelled' };
       }
     }
+  }
+
+  if (mobileShell) {
+    // iOS WKWebView has no native download handler for `<a download href="blob:...">`;
+    // avoid claiming success when neither Web Share nor a file picker ran.
+    return { kind: 'failed' };
   }
 
   triggerBlobDownload(blob, fileName);

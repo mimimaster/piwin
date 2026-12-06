@@ -1,18 +1,17 @@
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useState,
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { contentKindForMimeType, type MediaAttachmentRef } from '@piwin/contracts';
 import { useMediaPreviewRead } from './media-preview-read-context';
 import { releaseMediaPreviewUrl } from './media-preview-url-cache';
 import { MediaImageContextMenu } from './media-image-context-menu';
+import { MediaLightbox } from './MediaLightbox';
 import { buildMediaImageTarget } from './media-image-target';
 import { saveMediaImageAs } from './media-image-actions';
 import { copyImageToClipboard } from '../platform/copy-image-to-clipboard';
@@ -25,13 +24,14 @@ import {
 } from '../conversation/transcript-media-preview';
 import {
   IconCheck,
-  IconClose,
   IconCopy,
   IconDocument,
   IconDownload,
   IconExpand,
 } from '../tool-cards/shell-icons';
 import { readMediaAspect, rememberMediaAspect } from './media-aspect-memory.js';
+
+export { MediaLightbox };
 
 function fileNameFromPath(path: string): string {
   return path.split('/').pop() ?? 'attachment';
@@ -63,111 +63,6 @@ function safeSourceLink(rawUrl: string | undefined): { href: string; host: strin
   }
 }
 
-/**
- * Fullscreen lightbox for media thumbnails. Portaled to document.body so it is
- * not clipped by transcript overflow / collapsed message masks, and so click
- * handlers on parent collapsible bubbles never receive the open/close events.
- * Shared with the right-panel media document viewer (ADR 0052).
- */
-export function MediaLightbox(props: {
-  open: boolean;
-  url: string;
-  label: string;
-  onClose: () => void;
-  imageMenu?: ((image: ReactElement) => ReactElement) | undefined;
-}): ReactElement | null {
-  const titleId = useId();
-
-  const { open, onClose } = props;
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    function handleKeyDown(event: globalThis.KeyboardEvent): void {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }
-    }
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [open, onClose]);
-
-  if (!open || typeof document === 'undefined') {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      className="media-lightbox-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      data-testid="media-lightbox"
-      onClick={(event) => {
-        // Portals still bubble through the React tree; stop before parent
-        // collapsible message handlers see the click.
-        event.stopPropagation();
-        onClose();
-      }}
-      onMouseDown={(event) => {
-        // Keep parent collapsible / message click handlers from seeing this.
-        event.stopPropagation();
-      }}
-      onContextMenu={(event) => {
-        // Portaled DOM is still a React child of the transcript bubble.
-        // Stop so the message menu does not steal the image right-click.
-        event.stopPropagation();
-      }}
-    >
-      <div
-        className="media-lightbox-stage"
-        onClick={(event) => event.stopPropagation()}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <span id={titleId} className="media-lightbox-sr-only">
-          {props.label}
-        </span>
-        <button
-          type="button"
-          className="media-lightbox-close"
-          aria-label="Close image preview"
-          data-testid="media-lightbox-close"
-          onClick={(event) => {
-            event.stopPropagation();
-            onClose();
-          }}
-        >
-          <IconClose width={18} height={18} />
-        </button>
-        {(() => {
-          const image = (
-            <div className="media-lightbox-image-hit">
-              <img
-                className="media-lightbox-image"
-                src={props.url}
-                alt={props.label}
-                data-testid="media-lightbox-image"
-              />
-            </div>
-          );
-          return props.imageMenu ? props.imageMenu(image) : image;
-        })()}
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 export function MediaPreview(props: {
   attachment: MediaAttachmentRef;
   previewUrl?: string | undefined;
@@ -193,6 +88,7 @@ export function MediaPreview(props: {
     !props.previewUrl && !props.lightboxUrl,
   );
   const [loadFailed, setLoadFailed] = useState(false);
+  const [skipLocal, setSkipLocal] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const isChinese = props.locale !== 'en';
@@ -201,6 +97,16 @@ export function MediaPreview(props: {
     props.attachment.contentKind ?? contentKindForMimeType(props.attachment.mimeType);
   const isFileCard = contentKind === 'text' || contentKind === 'document';
   const isVideo = isVideoMimeType(props.attachment.mimeType);
+  const assetId = mediaPreviewAssetId(props.attachment.path, props.attachment.id);
+  const canRetryViaHost =
+    !skipLocal &&
+    !props.previewUrl &&
+    !props.lightboxUrl &&
+    Boolean(readMedia && sessionId && assetId);
+
+  useEffect(() => {
+    setSkipLocal(false);
+  }, [props.attachment.id, props.attachment.path]);
   const heroAspect = props.hero && !isVideo ? readMediaAspect(props.attachment) : null;
   // Same box the decoded image takes: full width, proportional, capped like
   // `.media-preview-image.is-hero` (max-height 520px).
@@ -242,7 +148,6 @@ export function MediaPreview(props: {
     let cancelled = false;
     let ownedThumb: string | null = null;
     let leasedHostUrl: string | null = null;
-    const assetId = mediaPreviewAssetId(props.attachment.path, props.attachment.id);
     void (async () => {
       const resolved = await resolveTranscriptPreviewUrls({
         path: props.attachment.path,
@@ -250,6 +155,7 @@ export function MediaPreview(props: {
         sessionId,
         isVideo,
         readMedia,
+        skipLocal,
         mimeType: props.attachment.mimeType,
       });
       if (cancelled) {
@@ -274,6 +180,7 @@ export function MediaPreview(props: {
       releaseMediaPreviewUrl(leasedHostUrl);
     };
   }, [
+    assetId,
     isFileCard,
     isVideo,
     props.attachment.id,
@@ -283,6 +190,7 @@ export function MediaPreview(props: {
     props.previewUrl,
     readMedia,
     sessionId,
+    skipLocal,
   ]);
 
   function openLightbox(event: MouseEvent | KeyboardEvent): void {
@@ -398,6 +306,10 @@ export function MediaPreview(props: {
             if (event.currentTarget.getAttribute('src') !== thumbUrl) {
               return;
             }
+            if (canRetryViaHost) {
+              setSkipLocal(true);
+              return;
+            }
             setLoadFailed(true);
           }}
           onClick={(event) => event.stopPropagation()}
@@ -500,7 +412,13 @@ export function MediaPreview(props: {
                       )
                   : undefined
               }
-              onError={() => setLoadFailed(true)}
+              onError={() => {
+                if (canRetryViaHost) {
+                  setSkipLocal(true);
+                  return;
+                }
+                setLoadFailed(true);
+              }}
             />
           </button>
 
@@ -617,6 +535,10 @@ export function MediaPreview(props: {
           url={fullUrl}
           label={fileLabel}
           onClose={closeLightbox}
+          onCopy={(event) => void handleCopy(event)}
+          copied={copied}
+          onDownload={handleDownload}
+          locale={props.locale}
           imageMenu={(image) => (
             <MediaImageContextMenu
               target={buildMediaImageTarget({

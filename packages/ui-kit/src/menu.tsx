@@ -357,7 +357,9 @@ export function ContextMenuItem(props: ContextMenuItemProps): ReactElement {
   } = {
     className: props.danger ? 'ui-menu-item danger' : 'ui-menu-item',
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
-      if (props.disabled || event.button !== 0) {
+      // Touch fingers scroll long context menus; firing on pointerdown turns a
+      // scroll into an accidental tap. Radix onSelect still handles touch taps.
+      if (props.disabled || event.button !== 0 || event.pointerType === 'touch') {
         return;
       }
       selectFromPointerRef.current = true;

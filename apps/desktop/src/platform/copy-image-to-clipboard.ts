@@ -12,6 +12,8 @@
  *    gets a Blob promise during the click and does the fetch inside.
  */
 
+import { isDesktopTauriRuntime } from '../tool-cards/shell-runtime.js';
+
 function clipboardWrite(): ((items: ClipboardItem[]) => Promise<void>) | null {
   if (typeof navigator === 'undefined' || !navigator.clipboard?.write) {
     return null;
@@ -84,8 +86,11 @@ async function pngBlobFromUrl(srcUrl: string): Promise<Blob> {
   return pngBlob;
 }
 
-/** True when the shell's native pasteboard took the bytes. */
+/** True when the Desktop shell's native pasteboard took the bytes. */
 async function writeViaNativeClipboard(srcUrl: string): Promise<boolean> {
+  if (!isDesktopTauriRuntime()) {
+    return false;
+  }
   const invoke = tauriInvoke();
   if (!invoke) {
     return false;

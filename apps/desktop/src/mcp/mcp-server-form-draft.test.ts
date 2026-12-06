@@ -92,4 +92,19 @@ describe('MCP server form draft', () => {
     expect(hasLiteralMcpCredential(rawEnv, '=')).toBe(true);
     expect(maskMcpCredentialText(rawEnv, '=')).toBe('API_TOKEN=••••••••••••\nSAFE=${ENV_VAR}');
   });
+
+  it('round-trips allowInConversation and omits it when false', () => {
+    const enabled = mcpServerToFormDraft('agent-memory', {
+      url: 'https://pam.example/mcp',
+      allowInConversation: true,
+    });
+    expect(enabled.allowInConversation).toBe(true);
+    expect(mcpFormDraftToServer(enabled)).toEqual({
+      url: 'https://pam.example/mcp',
+      allowInConversation: true,
+    });
+
+    const disabled = mcpFormDraftToServer({ ...enabled, allowInConversation: false });
+    expect('allowInConversation' in disabled).toBe(false);
+  });
 });

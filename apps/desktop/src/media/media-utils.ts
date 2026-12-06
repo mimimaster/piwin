@@ -4,6 +4,7 @@ import {
   type AttachmentContentKind,
   type PromptAttachment,
 } from '@piwin/contracts';
+import { isMobileTauriRuntime } from '../tool-cards/shell-runtime.js';
 import { isPiwinMediaPath } from './media-path';
 
 export { isPiwinMediaPath };
@@ -200,11 +201,16 @@ export async function prepareComposerAttachmentForSave(
   return { ...prepared, contentKind };
 }
 
+function isHeicMimeType(mimeType: string): boolean {
+  const normalized = mimeType.trim().toLowerCase();
+  return normalized === 'image/heic' || normalized === 'image/heif';
+}
+
 /**
  * Compress paste/drop images as they arrive. Screenshots (often 6–7MB Retina
  * PNGs) become a 2048-edge JPEG so send never fails on size. GIFs keep the
- * first frame. If the runtime cannot decode, the original is kept when it
- * still fits Host `maxPasteBytes`.
+ * first frame. iOS HEIC/HEIF photos always transcode to JPEG when decodable so
+ * downstream Vision APIs accept them even if the JPEG is larger than HEIC.
  */
 export async function prepareComposerImageForSave(
   file: File,
@@ -220,6 +226,20 @@ export async function prepareComposerImageForSave(
     } catch {
       // Keep the original GIF as a compatibility fallback when the runtime
       // cannot decode animated images. The Host still stores it safely.
+    }
+    return { blob: file, mimeType, byteSize: file.size, compressed: false };
+  }
+
+  if (isHeicMimeType(mimeType)) {
+    try {
+      const transcoded =
+        (await compressImageBlob(file, mimeType).catch(() => null)) ??
+        (await rasterizeImageElementToJpeg(file));
+      if (transcoded) {
+        return transcoded;
+      }
+    } catch {
+      // Fall back to original HEIC when runtime has no HEIC decoder.
     }
     return { blob: file, mimeType, byteSize: file.size, compressed: false };
   }
@@ -357,6 +377,63 @@ async function rasterizeGifWithImageElement(file: File): Promise<PreparedCompose
   }
 }
 
+/** Safari/WKWebView fallback when createImageBitmap cannot decode HEIC/HEIF. */
+async function rasterizeImageElementToJpeg(file: File): Promise<PreparedComposerImage | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return null;
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error('failed to decode image'));
+      element.src = objectUrl;
+    });
+    const scale = Math.min(
+      1,
+      COMPOSER_IMAGE_MAX_EDGE_PX / Math.max(image.naturalWidth, image.naturalHeight, 1),
+    );
+    const width = Math.max(1, Math.round(image.naturalWidth * scale));
+    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      return null;
+    }
+    context.drawImage(image, 0, 0, width, height);
+    const qualities = [COMPOSER_IMAGE_JPEG_QUALITY, ...COMPOSER_IMAGE_JPEG_FALLBACK_QUALITIES];
+    let best: PreparedComposerImage | null = null;
+    for (const quality of qualities) {
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((result) => resolve(result), 'image/jpeg', quality);
+      });
+      if (!blob) {
+        continue;
+      }
+      const candidate: PreparedComposerImage = {
+        blob,
+        mimeType: 'image/jpeg',
+        byteSize: blob.size,
+        compressed: true,
+        width,
+        height,
+      };
+      if (!best || candidate.byteSize < best.byteSize) {
+        best = candidate;
+      }
+      if (candidate.byteSize <= COMPOSER_IMAGE_TARGET_MAX_BYTES) {
+        return candidate;
+      }
+    }
+    return best;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 /**
  * Encode a File as raw base64 (no data-URL prefix) for `media/save`.
  *
@@ -409,7 +486,7 @@ async function readFileAsBase64WithArrayBuffer(file: Blob): Promise<string> {
 }
 
 function convertFileSrcNow(absolutePath: string): string | null {
-  if (typeof window === 'undefined') {
+  if (typeof window === 'undefined' || isMobileTauriRuntime()) {
     return null;
   }
   const internals = (
@@ -422,13 +499,13 @@ function convertFileSrcNow(absolutePath: string): string | null {
     : null;
 }
 
-/** Sync asset-protocol URL for a host path, or null outside Tauri. Caller must gate the path. */
+/** Sync asset-protocol URL for a host path, or null outside Desktop Tauri. Caller must gate the path. */
 export function convertLocalFileSrc(absolutePath: string): string | null {
   return convertFileSrcNow(absolutePath);
 }
 
 export async function resolveMediaPreviewUrl(absolutePath: string): Promise<string | null> {
-  if (!isPiwinMediaPath(absolutePath)) {
+  if (!isPiwinMediaPath(absolutePath) || isMobileTauriRuntime()) {
     return null;
   }
   // Gallery already reads convertFileSrc off window so the first paint does

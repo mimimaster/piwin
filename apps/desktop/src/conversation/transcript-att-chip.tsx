@@ -34,10 +34,28 @@ export function transcriptAttFromContextRef(ref: PromptContextRef): TranscriptAt
   return { variant: 'mention', text };
 }
 
+const OPAQUE_MEDIA_NAME = /^(remote-asset:|asset:|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4})/i;
+
+function readableMediaLabel(attachment: MediaAttachmentRef): string {
+  const explicitName = attachment.name?.trim();
+  if (explicitName && !OPAQUE_MEDIA_NAME.test(explicitName)) {
+    return explicitName;
+  }
+  const baseName = fileName(attachment.path).trim();
+  if (baseName && !OPAQUE_MEDIA_NAME.test(baseName)) {
+    return baseName;
+  }
+  const format = (attachment.mimeType.split('/')[1] ?? '').split('+')[0]?.toUpperCase();
+  if (format && /^[A-Z0-9]{2,5}$/.test(format)) {
+    return `${format} image`;
+  }
+  return 'image';
+}
+
 export function transcriptAttFromMedia(attachment: MediaAttachmentRef): TranscriptAttModel {
   return {
     variant: 'image',
-    text: attachment.name || fileName(attachment.path) || 'image',
+    text: readableMediaLabel(attachment),
   };
 }
 
