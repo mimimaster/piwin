@@ -1,4 +1,7 @@
 /**
+ * Apple Health v1 数据结构与校验：指标白名单、查询参数约束、脱敏工具卡片摘要及手机端汇总结果解析。
+ */
+/**
  * Apple Health v1 data contract: metric allowlist, query arguments, and the
  * normalized on-device summary that may leave the phone.
  */
@@ -24,17 +27,20 @@ import { parseAppleHealthBaselines, type AppleHealthBaseline } from './apple-hea
 
 /** One call still asks for at most this many metrics, whatever the allowlist size. */
 export const APPLE_HEALTH_MAX_METRICS_PER_CALL = 8;
+/** 单次查询（含可选同比周期）允许的最大时间跨度（90 天）。 */
 export const APPLE_HEALTH_MAX_TOTAL_WINDOW_DAYS = 90;
+/** 单次结果最多返回的记录条数（720 条）。 */
 export const APPLE_HEALTH_MAX_RECORDS = 720;
 export const APPLE_HEALTH_MAX_UNAVAILABLE_METRICS = 8;
 export const APPLE_HEALTH_MAX_WARNINGS = 16;
 export const APPLE_HEALTH_SCHEMA_VERSION = 1 as const;
 export const CONNECTED_SOURCE_APPLE_HEALTH_LABEL = 'Apple Health' as const;
 export const APPLE_HEALTH_CONNECTED_SOURCE = 'apple-health' as const;
+/** 附带给模型的说明文案，避免模型把缺失指标当成 0。 */
 export const HEALTH_MODEL_OUTPUT_PREAMBLE =
   'These values are user-authorized Apple Health summaries. Missing metrics are unknown, not zero.';
 
-
+/** 健康数据查询时间范围：预设区间（如 `'today'`、`'last-7-days'`）或自定义左闭右开日期区间 `[startDate, endDateExclusive)`。 */
 export type HealthReadRange =
   | { preset: 'today' | 'last-7-days' | 'last-30-days' }
   | { preset: 'custom'; startDate: string; endDateExclusive: string };
@@ -42,6 +48,7 @@ export type HealthReadRange =
 /** `hour` is valid for the `today` preset only and adds hourly buckets for cumulative metrics. */
 export type HealthReadGranularity = 'summary' | 'day' | 'hour';
 
+/** 发起读取 Apple Health 数据时的查询参数（指标列表、时间范围、汇总方式等）。 */
 export type HealthReadContextArguments = {
   metrics: AppleHealthMetricId[];
   range: HealthReadRange;
@@ -51,11 +58,13 @@ export type HealthReadContextArguments = {
   includeBaseline?: boolean;
 };
 
+/** 单项健康指标无法获取的原因（如 `'not-authorized-or-no-data'` 未授权或无数据、`'query-failed'` 查询失败）。 */
 export type AppleHealthUnavailableReason =
   | 'not-authorized-or-no-data'
   | 'unsupported'
   | 'query-failed';
 
+/** 健康数据汇总或回退过程中的告警标记（如 `'partial-result'` 部分结果、`'host-cache'` 使用 Host 缓存）。 */
 export type AppleHealthWarning =
   | 'partial-result'
   | 'sleep-source-overlap-normalized'
@@ -64,6 +73,7 @@ export type AppleHealthWarning =
   /** Served from summaries stored on the Host because the phone could not be reached. */
   | 'host-cache';
 
+/** 单条按日或按小时汇总的健康指标记录（如某天步数或某小时活动热量）。 */
 export type AppleHealthRecord = {
   metric: AppleHealthMetricId;
   localDate: string;
@@ -76,6 +86,7 @@ export type AppleHealthRecord = {
   freshAsOf: string;
 };
 
+/** 手机端返回给 Host 的 Apple Health v1 完整读取结果。 */
 export type AppleHealthReadResultV1 = {
   schemaVersion: 1;
   source: 'apple-health';
@@ -93,12 +104,14 @@ export type AppleHealthReadResultV1 = {
   baselines?: AppleHealthBaseline[];
 };
 
+/** 会话上下文中挂载的 Apple Health 已连接数据源引用。 */
 export type ConnectedSourceContextRef = {
   kind: 'connected-source';
   source: 'apple-health';
   label: 'Apple Health';
 };
 
+/** 健康工具卡片在界面中展示的状态列表（如 `'waiting-for-phone'` 等待手机、`'reading'` 读取中、`'completed'` 已完成）。 */
 export const HEALTH_TOOL_CARD_STATUSES = [
   'waiting-for-phone',
   'awaiting-consent',
@@ -295,6 +308,7 @@ const RFC3339_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 
+/** 检查上下文引用是否为 Apple Health 已连接数据源。 */
 export function isAppleHealthConnectedSourceRef(
   value: unknown,
 ): value is ConnectedSourceContextRef {
@@ -309,6 +323,7 @@ export function isAppleHealthConnectedSourceRef(
   );
 }
 
+/** 解析并校验健康数据读取参数（1..8 项指标、最长 90 天窗口、按小时查询仅限 `'today'` 且不带同比等）。 */
 export function parseHealthReadContextArguments(
   value: unknown,
 ): ClientToolParseResult<HealthReadContextArguments> {
@@ -385,6 +400,7 @@ export function parseHealthReadContextArguments(
   return { ok: true, value: parsed };
 }
 
+/** 计算健康查询实际覆盖的总天数（开启 `includePreviousPeriod` 同比时翻倍，如 7 天变为 14 天）。 */
 export function healthWindowDays(
   range: HealthReadRange,
   includePreviousPeriod: boolean,
@@ -398,6 +414,7 @@ export type AppleHealthResultParseOptions = {
   localDates?: readonly string[];
 };
 
+/** 解析并严格校验手机端返回的 `AppleHealthReadResultV1` 完整结果（含时区、时间戳、记录、告警与可选基线）。 */
 export function parseAppleHealthReadResultV1(
   value: unknown,
   options: AppleHealthResultParseOptions = {},
@@ -754,6 +771,7 @@ function enumerateLocalDates(startInclusive: string, endExclusive: string): stri
   return dates;
 }
 
+/** 按指定 IANA 时区（如 `'Asia/Shanghai'`）将时间格式化为 `YYYY-MM-DD` 本地日期；异常时回退到 UTC 日期。 */
 export function formatLocalDateInTimeZone(instant: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -770,6 +788,7 @@ export function formatLocalDateInTimeZone(instant: Date, timeZone: string): stri
   return `${year}-${month}-${day}`;
 }
 
+/** 根据查询范围、是否包含同比周期和目标时区，列出期望返回的全部本地日期（`YYYY-MM-DD`）。 */
 export function healthRequestedLocalDates(
   range: HealthReadRange,
   includePreviousPeriod: boolean,
@@ -794,6 +813,7 @@ export function healthRequestedLocalDates(
   return enumerateLocalDates(startInclusive, endExclusive);
 }
 
+/** 校验返回结果的起止时间（按结果自带时区换算）是否与请求的本地日期范围首尾一致。 */
 export function healthResultWindowMatchesRequest(
   result: { timeZone: string; startAt: string; endAt: string },
   requestedDates: readonly string[],
@@ -811,6 +831,7 @@ export function healthResultWindowMatchesRequest(
   return startLocal === first && endMinus === last;
 }
 
+/** 根据工具展示元数据与底层运行状态，决定健康工具卡片当前显示的状态（如 `'failed'`、`'waiting-for-phone'`）。 */
 export function resolveHealthToolCardStatus(
   presentation: { kind?: string; health?: { status?: string } } | undefined,
   toolStatus?: 'running' | 'done' | 'error',

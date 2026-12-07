@@ -1,4 +1,10 @@
 /**
+ * @module extension-compatibility
+ * Pi 扩展的四级兼容性分级、降级标签与运行时准入规则。
+ * 许多社区扩展（如 `pi-web-access`、`pi-mcp-adapter`）既有核心 Agent 工具，也附带终端主题或快捷键；
+ * 采用“分级 + 降级”模型可让这类扩展在桌面端/Worker 中安全降级运行，而非一刀切拉黑。
+ */
+/**
  * Compatibility classification and degradation contracts for Pi Extensions.
  *
  * In piwin, extensions are not judged by a naive binary blacklist. Many
@@ -18,6 +24,7 @@
  *    (e.g. minified bundles, unresolved dynamic imports).
  */
 
+/** 扩展四级兼容性分级：`compatible`（完全兼容）、`degraded`（核心可用、辅助功能降级）、`incompatible`（不兼容）、`unverified`（未验证或静态扫描置信度低）。 */
 /**
  * 4-tier compatibility classification.
  */
@@ -27,6 +34,7 @@ export type ExtensionCompatibilityTier =
   | 'incompatible'
   | 'unverified';
 
+/** 扩展在桌面端/Worker 中会触发安全降级的辅助特性标签（如 `theme` 主题、`shortcut` 快捷键、`tui-widget` 终端状态栏）。 */
 /**
  * Granular tags for non-essential features that degrade in piwin's desktop/worker runtime.
  */
@@ -74,6 +82,7 @@ export type ExtensionDegradationTag =
    */
   | 'tui-custom-ui';
 
+/** 扩展命中降级特性时的运行时处理方式（如 `no-op` 空操作、`fallback-default` 回退默认渲染、`ignored` 忽略）。 */
 /**
  * How piwin behaves when an extension hits a degraded feature.
  */
@@ -84,6 +93,7 @@ export type ExtensionDegradationBehavior =
   | 'unlisted-menu'
   | 'managed-reload';
 
+/** 扩展中检测到的单条降级项详情（含中英文徽章文案如“快捷键失效”、说明、处理方式及静态匹配到的 API 符号）。 */
 /**
  * Structured details for one degradation detected in an extension.
  */
@@ -102,6 +112,7 @@ export type ExtensionDegradationItem = {
   matchedSymbols?: string[];
 };
 
+/** 扩展被判为 `incompatible` 时的具体原因（如纯主题无 Agent 能力、核心流程强依赖终端弹窗或原始 TTY 模式）。 */
 /**
  * Primary root cause when an extension is classified as `incompatible`.
  */
@@ -117,11 +128,13 @@ export type ExtensionIncompatibilityReason =
   /** Package manifest is corrupted, entry file missing, or syntax parse failed. */
   | 'parse-error';
 
+/** 桌面端弹窗与 CLI 终端均已桥接支持的标准交互对话框（`confirm` 确认、`select` 选择、`input` 输入、`notify` 通知）。 */
 /**
  * Standard interactive dialog methods supported across Desktop prompt and CLI TTY.
  */
 export type ExtensionSupportedDialog = 'confirm' | 'select' | 'input' | 'notify';
 
+/** 静态扫描提取出的扩展可用 Agent 能力清单（如注册的工具、事件钩子、模型提供商、对话框与斜杠命令）。 */
 /**
  * Fingerprint of usable Agent capabilities exposed by an extension.
  */
@@ -140,6 +153,7 @@ export type ExtensionCapabilities = {
   commandDescriptions?: Record<string, string>;
 };
 
+/** 扩展静态兼容性扫描的置信度、扫描范围与诊断信息（如是否为压缩构建产物、扫描器版本与告警）。 */
 /**
  * Confidence and scope metadata for compatibility analysis.
  */
@@ -163,6 +177,7 @@ export type ExtensionScanMetadata = {
   diagnostics?: string[];
 };
 
+/** 单个扩展的完整兼容性评估报告，供扩展管理页展示降级提示与运行时准入判断。 */
 /**
  * Full compatibility assessment document for an extension.
  */
@@ -180,6 +195,11 @@ export type ExtensionCompatibility = {
   scan?: ExtensionScanMetadata;
 };
 
+/**
+ * 判断扩展能否在 piwin 运行时加载执行。
+ * `incompatible` 与 `unverified` 返回 `false`；`compatible` 返回 `true`；
+ * `degraded` 若有能力清单则至少需包含一项工具、钩子、提供商或命令，否则默认放行。
+ */
 /**
  * Check whether an extension is eligible for execution in piwin.
  * Both 'compatible' and 'degraded' are eligible; 'incompatible' and 'unverified' require user action/review.
@@ -202,6 +222,9 @@ export function isExtensionEligibleForRuntime(compat: ExtensionCompatibility): b
   );
 }
 
+/**
+ * 判断扩展能否编入会话运行蓝图（Blueprint）：需已有兼容性评估报告且通过 {@link isExtensionEligibleForRuntime}。
+ */
 /** Compatible and safely degraded Agent extensions may enter a Blueprint. */
 export function isExtensionBlueprintEligible(
   compatibility: ExtensionCompatibility | undefined,

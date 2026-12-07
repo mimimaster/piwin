@@ -1,4 +1,11 @@
-/** Session / run / subagent / side-chat HostCommand variants. */
+/**
+ * @module ipc-session-commands
+ * 会话、运行（Run）、子代理（Subagent）及侧边对话（Side Chat）相关的 Host IPC 命令定义。
+ * 汇入全局 `HostCommand`，覆盖会话列表与分页、创建/恢复/消息窗口读取、后端模型与模式切换（ADR 0082）、
+ * 提示词排队与运行控制（如暂停、恢复、中止、干预）、上下文压缩与交接（Handoff）、分支切换与导出冷存等操作。
+ *
+ * Session / run / subagent / side-chat HostCommand variants.
+ */
 
 import type { CreateSessionInput, PromptInput, SessionScope } from './host.js';
 import type { SessionListOrder, SessionListPageQuery } from './session-list-page.js';
@@ -14,6 +21,10 @@ import type { UserInstructionPayload } from './run-intervention.js';
 import type { PromptForegroundAdmission } from './prompt-admission.js';
 import type { SessionListScopeRef } from './session-list-scope.js';
 
+/**
+ * 会话与执行控制相关的 Host IPC 命令集合（如 `session/prompt`、`session/pause`、`subagent/batch-start`）。
+ * 供 `ipc-host-commands.ts` 合并进全局 `HostCommand`。
+ */
 export type SessionHostCommand =
   | {
       id?: string;

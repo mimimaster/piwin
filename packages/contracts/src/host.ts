@@ -1,4 +1,7 @@
-/** Dual-mode agent host contracts. Implementations live in @piwin/agent-host. */
+/**
+ * 双模 Agent Host 核心接口与类型（实现位于 `@piwin/agent-host`）：涵盖会话生命周期、Prompt、权限审批、工具卡片展示、统一事件流与关机报告。
+ * Dual-mode agent host contracts. Implementations live in @piwin/agent-host.
+ */
 
 import type { ContextUsageSnapshot } from './usage.js';
 import type { SubagentSpawnOptions } from './subagent.js';
@@ -20,8 +23,10 @@ import type {
   SubagentLoopControlDisplay,
 } from './subagent-tool-presentation.js';
 
+/** Agent Host 后端运行模式：`sdk`（进程内 Pi SDK）或 `rpc`（独立子进程 RPC）。 */
 export type HostMode = 'sdk' | 'rpc';
 
+/** 模型思考深度等级（从 `off` 到 `max`）；`ultra` 为产品增强档，由 Host 映射到协议最高档。 */
 export type ThinkingLevel =
   | 'off'
   | 'minimal'
@@ -33,6 +38,7 @@ export type ThinkingLevel =
   /** Product-only enhanced mode. Host maps it to protocol API maximum. */
   | 'ultra';
 
+/** 面向常规 UI 选择器的标准思考深度列表（不含产品增强档 `ultra`）。 */
 export const THINKING_LEVEL_OPTIONS: readonly ThinkingLevel[] = [
   'off',
   'minimal',
@@ -43,6 +49,7 @@ export const THINKING_LEVEL_OPTIONS: readonly ThinkingLevel[] = [
   'max',
 ];
 
+/** 类型守卫：判断给定值是否为合法的 `ThinkingLevel`（包含 `ultra`）。 */
 export function isThinkingLevel(value: unknown): value is ThinkingLevel {
   return (
     value === 'off' ||
@@ -56,9 +63,11 @@ export function isThinkingLevel(value: unknown): value is ThinkingLevel {
   );
 }
 
+/** 权限策略或用户审批的裁决结果（`allow` 允许、`deny` 拒绝、`ask` 弹窗询问）。 */
 export type PermissionDecision = 'allow' | 'deny' | 'ask';
 
 /**
+ * 允许裁决的记忆范围（`once` 单次、`session` 会话内存、`project` 持久化到 `~/.piwin/projects.json`）。
  * Scope for an allow decision (ADR 0024 §4).
  *
  * - `once`    — this action only
@@ -68,20 +77,22 @@ export type PermissionDecision = 'allow' | 'deny' | 'ask';
 export type PermissionRememberScope = 'once' | 'session' | 'project';
 
 /**
+ * 会话作用域：`general`（无绑定项目）或 `project`（绑定已打开且受信任的项目根目录）。
  * Every session has one explicit scope. General sessions do not require a
  * project; project sessions require an opened and trusted project root.
  */
 export type SessionScope = { kind: 'general' } | { kind: 'project'; projectPath: string };
 
-/** Host-only resolved location for a session. Apps send scope intent, never a raw path. */
+/** 仅限 Host 内部使用的已解析会话目录（客户端只传作用域意图，不直接传工作目录）。Host-only resolved location for a session. Apps send scope intent, never a raw path. */
 export type ResolvedSessionLocation = {
   scope: SessionScope;
   workingDirectory: string;
 };
 
+/** 权限请求涉及的操作类型（如 `command` 执行命令、`file-write` 写文件、`git`、`network`）。 */
 export type PermissionRiskKind = 'command' | 'file-write' | 'git' | 'network' | 'mcp' | 'unknown';
 
-/** Normalized risk facts for permission UI (adapters fill; UI never parses Pi-native shapes). */
+/** 供权限弹窗展示的统一风险信息（由适配器填充，前端不解析 Pi 原始结构）。Normalized risk facts for permission UI (adapters fill; UI never parses Pi-native shapes). */
 export type PermissionRequestContext = {
   kind: PermissionRiskKind;
   summary: string;
@@ -115,6 +126,7 @@ export type PermissionRequestContext = {
   proposedChange?: PermissionProposedChange;
 };
 
+/** 写文件权限审批前由 Host 预计算的 diff 预览（供用户在批准前查看将修改的内容）。 */
 export type PermissionProposedChange = {
   /** Path as the tool named it (absolute or workspace-relative). */
   path: string;
@@ -126,10 +138,11 @@ export type PermissionProposedChange = {
   truncated?: boolean;
 };
 
+/** MCP 工具调用的风险分类（如 `read` 只读、`local-write` 写本地文件、`credential` 涉及凭据）。 */
 export type McpToolRisk =
   'read' | 'network' | 'external-write' | 'local-write' | 'process' | 'credential' | 'unknown';
 
-/** Host-built MCP call facts for permission UI and policy. */
+/** Host 构建的 MCP 工具调用风险摘要，供权限 UI 与策略层使用。Host-built MCP call facts for permission UI and policy. */
 export type McpToolCallTarget = {
   serverId: string;
   toolName: string;
@@ -139,6 +152,7 @@ export type McpToolCallTarget = {
   argumentsSummary: string;
 };
 
+/** 持久化在 `~/.piwin/media/` 下的媒体附件引用，随消息与工具事件传递。 */
 export type MediaAttachmentRef = {
   id: string;
   kind: 'media';
@@ -160,6 +174,7 @@ export type MediaAttachmentRef = {
   caption?: string;
 };
 
+/** 客户端提交单轮 Prompt 的输入参数（含文本、附件、分支/重试目标、模型与模式覆盖项等）。 */
 export type PromptInput = {
   text: string;
   /** Sending shell's measured chat column, in CSS pixels; advisory, never a fixed layout. */
@@ -258,7 +273,7 @@ export type PromptInput = {
   resumeCheckpointId?: string;
 };
 
-/** Structured failure for unavailable/over-limit turn profiles (HostResponse data). */
+/** 单轮请求因模型不可用、超出上下文长度或配置不支持而失败时的错误详情。Structured failure for unavailable/over-limit turn profiles (HostResponse data). */
 export type SessionTurnProfileError = {
   code: 'model-unavailable' | 'context-limit-exceeded' | 'turn-profile-unsupported';
   message: string;
@@ -266,6 +281,7 @@ export type SessionTurnProfileError = {
   contextLimit?: number;
 };
 
+/** 创建新会话（主会话、子 Agent 会话或 side-chat）的输入参数。 */
 export type CreateSessionInput = {
   /**
    * Session scope. When not set internally during migration, callers must
@@ -329,6 +345,7 @@ export type CreateSessionInput = {
   /** Initial backend effort id. */
   backendEffortId?: string;
 };
+/** 创建会话时可附带的产品层专属展示形态（如文档闪卡序列视图）。 */
 export type SessionPresentation = {
   kind: 'doccard-sequence';
   sequenceId: string;
@@ -337,8 +354,10 @@ export type SessionPresentation = {
   cardIds: string[];
 };
 
+/** 模型提供方底层调用协议分类。 */
 export type ModelProtocol = 'openai-compatible' | 'anthropic-compatible' | 'google-gemini' | 'google-vertex' | 'amazon-bedrock';
 
+/** 跨边界使用的统一模型引用（如 `{ providerId: 'openai', modelId: 'gpt-5' }`）。 */
 export type ModelRef = {
   providerId: string;
   modelId: string;
@@ -346,6 +365,7 @@ export type ModelRef = {
   source?: import('./subscription-oauth.js').ModelSource;
 };
 
+/** 从输入对象提取 `ModelRef`，去掉值为 `undefined` 的可选字段以保持 JSON 干净。 */
 export function toModelRef(input: {
   providerId: string;
   modelId: string;
@@ -365,6 +385,7 @@ export function toModelRef(input: {
   return ref;
 }
 
+/** 供会话列表与侧边栏展示的会话摘要（含作用域、置顶/归档、最后预览、子 Agent 状态及外部后端标识）。 */
 export type SessionSummary = {
   id: string;
   /** Session scope. projectPath is always set for project-scoped records. */
@@ -468,8 +489,10 @@ export type SessionSummary = {
   };
 };
 
+/** 对话消息角色（`user` 用户、`assistant` 助手、`system` 系统、`tool` 工具）。 */
 export type AgentMessageRole = 'user' | 'assistant' | 'system' | 'tool';
 
+/** 面向客户端的统一对话消息视图。 */
 export type AgentMessageView = {
   id: string;
   role: AgentMessageRole;
@@ -478,6 +501,7 @@ export type AgentMessageView = {
   attachments?: PromptAttachment[];
 };
 
+/** 会话分支树中的单个节点。 */
 export type SessionTreeNode = {
   id: string;
   parentId: string | null;
@@ -486,12 +510,13 @@ export type SessionTreeNode = {
   children: SessionTreeNode[];
 };
 
+/** 会话分支树视图，包含根节点与当前活跃叶节点 ID。 */
 export type SessionTreeView = {
   root: SessionTreeNode | null;
   activeLeafId: string | null;
 };
 
-/** ADR 0015: run lifecycle phases for responsive Desktop transport. */
+/** 单次运行的细分阶段（ADR 0015），如 `connecting-model`、`streaming`、`tool-running`、`waiting-permission`。ADR 0015: run lifecycle phases for responsive Desktop transport. */
 export type SessionRunPhase =
   | 'accepted'
   | 'preparing'
@@ -505,21 +530,22 @@ export type SessionRunPhase =
   | 'waiting-resource'
   | 'waiting-subagents';
 
-/** ADR 0015: stable terminal codes for run outcomes. */
+/** 运行终态稳定原因码（ADR 0015）。ADR 0015: stable terminal codes for run outcomes. */
 export type SessionRunTerminalCode =
   'cancelled' | 'paused' | 'job-cleanup-failed' | 'host-shutdown' | 'runtime-memory-pressure';
 
-/** ADR 0015: immediate acknowledgement returned by session/prompt. */
+/** `session/prompt` 立即返回的受理回执数据（ADR 0015）。ADR 0015: immediate acknowledgement returned by session/prompt. */
 export type SessionRunAcceptedData = {
   sessionId: string;
   runId: string;
   acceptedAt: string;
 };
 
-/** ADR 0015: terminal outcome for a run. */
+/** 单次运行的最终结果分类（ADR 0015）。ADR 0015: terminal outcome for a run. */
 export type SessionRunOutcome = 'completed' | 'cancelled' | 'failed' | 'paused';
 
 /**
+ * 附加在 Host 边界事件上的幂等投递信封（用于去重与乱序检测）。
  * Additive envelope for idempotent event delivery.
  * Every event emitted at the host boundary should carry one.
  */
@@ -529,10 +555,10 @@ export type AgentEventEnvelope = {
   runId?: string;
 };
 
-/** Why the host started a context compaction operation. */
+/** Host 触发上下文压缩（compaction）的原因。Why the host started a context compaction operation. */
 export type CompactionReason = 'manual' | 'threshold' | 'overflow' | 'unknown';
 
-/** Host-normalized tool presentation for UI cards (Desktop must not re-infer semantics). */
+/** Host 统一后的工具分类白名单（如 `filesystem`、`shell`、`git`），供前端直接渲染卡片而无需自行猜测。Host-normalized tool presentation for UI cards (Desktop must not re-infer semantics). */
 export const TOOL_KINDS = [
   'filesystem',
   'shell',
@@ -547,14 +573,17 @@ export const TOOL_KINDS = [
   'other',
 ] as const;
 
+/** 工具分类联合类型。 */
 export type ToolKind = (typeof TOOL_KINDS)[number];
 
 const TOOL_KIND_SET: ReadonlySet<string> = new Set(TOOL_KINDS);
 
+/** 类型守卫：判断给定值是否为合法的 `ToolKind`。 */
 export function isToolKind(value: unknown): value is ToolKind {
   return typeof value === 'string' && TOOL_KIND_SET.has(value);
 }
 
+/** 面向 UI 展示的工具输出视图（含截断与脱敏标记）。 */
 export type ToolOutputView = {
   text: string;
   truncated?: boolean;
@@ -563,6 +592,7 @@ export type ToolOutputView = {
   truncation?: ToolOutputTruncation;
 };
 
+/** 工具输出发生截断时的原因、展示行范围与续读偏移量。 */
 export type ToolOutputTruncation = {
   reason: 'line-limit' | 'byte-limit' | 'output-limit';
   shownLines?: {
@@ -576,12 +606,14 @@ export type ToolOutputTruncation = {
   firstLineExceedsLimit?: boolean;
 };
 
+/** 工具执行失败时的错误分类（如 `timeout`、`permission`）与说明文本。 */
 export type ToolErrorView = {
   category: 'execution' | 'permission' | 'timeout' | 'cancelled' | 'unknown';
   message: string;
 };
 
 /**
+ * Host 提供的结构化工具展示数据，汇总标题、目标路径、输出/错误及各领域富卡片（如闪卡、搜索、计划）。
  * Structured tool presentation supplied by the host.
  * Fields are optional when the provider does not expose them.
  */
@@ -635,6 +667,7 @@ export type ToolPresentation = {
   subagentLoop?: SubagentLoopControlDisplay;
 };
 
+/** 适配器从 Pi SDK / RPC / 外部后端转换而来的统一 Agent 事件（如文本增量、工具启停、权限请求、上下文压缩）。 */
 export type AgentEvent =
   | { type: 'session/started'; sessionId: string }
   | { type: 'session/ended'; sessionId: string }
@@ -793,7 +826,7 @@ export type AgentEvent =
       message?: string;
     };
 
-/** Result of manual session compaction. */
+/** 手动触发会话上下文压缩（`compact`）的返回结果。Result of manual session compaction. */
 export type SessionCompactResult = {
   ok: boolean;
   message?: string;
@@ -806,6 +839,7 @@ export type SessionCompactResult = {
   fileOps?: CompactionFileOps;
 };
 
+/** 单个活跃会话的后端操作句柄，统一封装 Pi SDK/RPC 与外部 Agent 后端的提问、干预、中止与事件订阅。 */
 export interface SessionHandle {
   readonly id: string;
   /** Options are Host-only; raw command identity never comes from client PromptInput fields. */
@@ -847,6 +881,7 @@ export interface SessionHandle {
   release?(): Promise<void>;
 }
 
+/** 双模 Agent Host 抽象边界接口，负责会话创建、恢复、列举、缓存失效与整体释放。 */
 export interface AgentHost {
   readonly mode: HostMode;
   createSession(input: CreateSessionInput, options?: CreateSessionOptions): Promise<SessionHandle>;
@@ -867,6 +902,7 @@ export interface AgentHost {
   dispose(): Promise<void>;
 }
 
+/** 构造 `AgentHost` 实例所需的工厂配置（运行模式、目录与 RPC 启动命令）。 */
 export type AgentHostFactoryOptions = {
   mode: HostMode;
   agentDir?: string;
@@ -875,11 +911,13 @@ export type AgentHostFactoryOptions = {
 };
 
 /**
+ * 窗口关闭阶段的关机状态结果（如 `graceful` 正常退出、`forced` 强杀），用于确认子进程已清理。
  * E4: bounded shutdown observability for window-close evidence.
  * Contains only the non-secret lifecycle data required to prove PID cleanup.
  */
 export type ShutdownDisposition = 'graceful' | 'abnormal' | 'forced' | 'unknown';
 
+/** 关机进程快照所属平台的能力信息。 */
 export type ShutdownPtyPlatform = {
   /** Platform that produced this process snapshot, for example `macos`. */
   os: string;
@@ -887,6 +925,7 @@ export type ShutdownPtyPlatform = {
   unixProcessGroupLeaderSupported: boolean;
 };
 
+/** 关机时记录的已知子进程（sidecar / PTY / MCP 等）PID 条目。 */
 export type ShutdownChildRecord = {
   /** Descriptive label (e.g. 'sidecar', 'pty', 'mcp'). */
   kind: string;
@@ -896,7 +935,7 @@ export type ShutdownChildRecord = {
   id?: string;
 };
 
-/** Pre-close snapshot of an interactive PTY session. */
+/** 交互式 PTY 会话在关闭前的进程快照。Pre-close snapshot of an interactive PTY session. */
 export type ShutdownPtySnapshot = {
   kind: 'pty';
   id: string;
@@ -907,6 +946,7 @@ export type ShutdownPtySnapshot = {
   platform: ShutdownPtyPlatform;
 };
 
+/** 桌面端关闭流程的清理报告，记录 sidecar、MCP 子进程、PTY 与对话落盘/运行取消情况。 */
 export type ShutdownReport = {
   /** ISO timestamp when shutdown was initiated. */
   startedAt: string;

@@ -1,4 +1,10 @@
 /**
+ * 解析 `SKILL.md` 顶部的扁平 `key: value` YAML Frontmatter（如 `name`、`description`）。
+ *
+ * 支持多行块语法（`>`、`>-`、`|`、`|-`）及未加引号的缩进续行；
+ * 遇到嵌套 YAML 对象或列表时自动跳过，避免混入顶层键值。
+ */
+/**
  * Flat `key: value` YAML frontmatter of a SKILL.md, including folded/literal
  * multiline block scalars (`>`, `>-`, `|`, `|-`) and unquoted continuations;
  * nested YAML structures are skipped without leaking into top-level keys.

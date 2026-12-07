@@ -1,7 +1,13 @@
+/**
+ * 子代理结果评审（Review）与主代理交付验证（Delivery Verification）数据结构及校验函数。
+ * 定义评审问题条目（Findings）、审批角色（独立 reviewer 子代理或 Fusion Lead）、
+ * 候选修复链引用，以及条目数量、字符长度与状态一致性校验。
+ */
 /** Structured review and delivery-verification records for subagent results. */
 
 import type { ChangeVersionRef, SubagentResultRef } from './subagent-delivery.js';
 
+/** 单次评审最多允许提交的问题条数（50 条）。 */
 export const SUBAGENT_REVIEW_FINDING_LIMIT = 50;
 export const SUBAGENT_REVIEW_TITLE_MAX_CHARS = 160;
 export const SUBAGENT_REVIEW_DETAIL_MAX_CHARS = 2000;
@@ -10,10 +16,13 @@ export const SUBAGENT_REVIEW_VERIFICATION_LIMIT = 20;
 export const SUBAGENT_DELIVERY_VERIFICATION_CHECK_LIMIT = 20;
 export const SUBAGENT_DELIVERY_VERIFICATION_EVIDENCE_MAX_CHARS = 2000;
 
+/** 评审结论：通过（`approved`）、需修改（`changes-requested`）或阻塞（`blocked`）。 */
 export type SubagentReviewDecision = 'approved' | 'changes-requested' | 'blocked';
 
+/** 评审问题的严重程度分级（从高到低：`critical` > `high` > `medium` > `low`）。 */
 export type SubagentReviewSeverity = 'critical' | 'high' | 'medium' | 'low';
 
+/** 单条代码或结果评审问题（含严重程度、标题、详情，以及可选的相对路径与行号，如 `src/foo.ts` 第 42 行）。 */
 export type SubagentReviewFinding = {
   id: string;
   severity: SubagentReviewSeverity;
@@ -39,6 +48,7 @@ export type SubagentReviewRef = {
   revision: number;
 };
 
+/** 一次完整的子代理结果评审记录（绑定目标结果、变更版本、结论、问题列表及验证项）。 */
 export type SubagentReviewRecord = {
   reviewId: string;
   revision: number;
@@ -65,6 +75,7 @@ export type SubagentVerificationRef = {
   revision: number;
 };
 
+/** 主代理将已批准的子代理改动应用到工作区后，执行的交付验证记录（如跑单测、typecheck 的结果与证据）。 */
 export type SubagentDeliveryVerification = {
   verificationId: string;
   revision: number;
@@ -168,6 +179,7 @@ function validateFinding(
   }
 }
 
+/** 浅拷贝子代理评审与修复链引用，避免调用方修改原对象时互相污染。 */
 export function pickSubagentLineageRefs(source: SubagentLineageRefs): SubagentLineageRefs {
   return {
     ...(source.reviewTarget
@@ -187,6 +199,10 @@ export function pickSubagentLineageRefs(source: SubagentLineageRefs): SubagentLi
   };
 }
 
+/**
+ * 校验评审问题与验证条目的数量上限、字段长度以及文件路径安全性。
+ * 若传入 `frozenRelativePaths`，则每条问题的 `relativePath` 必须落在该冻结文件列表内（禁止越界或 `..` 路径）。
+ */
 export function validateSubagentReviewBounds(input: {
   findings: SubagentReviewFinding[];
   verification: SubagentReviewRecord['verification'];
@@ -226,6 +242,10 @@ export function validateSubagentReviewBounds(input: {
   return issues.length === 0 ? { ok: true } : { ok: false, issues };
 }
 
+/**
+ * 校验评审结论与问题列表是否一致：
+ * `approved` 不允许存在 `critical`/`high` 问题；`changes-requested` 和 `blocked` 至少要有一条问题说明原因。
+ */
 export function validateSubagentReviewDecision(input: {
   decision: SubagentReviewDecision;
   findings: SubagentReviewFinding[];
@@ -251,6 +271,7 @@ export function validateSubagentReviewDecision(input: {
   return issues.length === 0 ? { ok: true } : { ok: false, issues };
 }
 
+/** 校验交付验证的检查项数量（最多 20 条）及每条证据文本的长度上限（2000 字符）。 */
 export function validateSubagentDeliveryVerificationBounds(input: {
   checks: SubagentDeliveryVerification['checks'];
 }): SubagentReviewBoundsResult {
@@ -275,6 +296,10 @@ export function validateSubagentDeliveryVerificationBounds(input: {
   return issues.length === 0 ? { ok: true } : { ok: false, issues };
 }
 
+/**
+ * 校验交付验证总状态（`passed`/`failed`）与各项检查结果是否一致：
+ * `passed` 要求至少有一项检查且全部通过；`failed` 要求至少有一项检查失败。
+ */
 export function validateSubagentDeliveryVerificationStatus(input: {
   status: string;
   checks: SubagentDeliveryVerification['checks'];

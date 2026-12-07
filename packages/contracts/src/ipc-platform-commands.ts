@@ -1,4 +1,12 @@
-/** Remaining HostCommand variants (host, project, media, tools, jobs, …). */
+/**
+ * @module ipc-platform-commands
+ * 平台与通用能力的 Host IPC 命令定义（除会话核心、知识库与独立子模块外的其余命令）。
+ * 覆盖宿主机探活与资源查询、项目工作区、媒体存储与文件预览、语音与实时通话、Skills/Extensions/Prompts/MCP、
+ * Git、主题与桌宠、Plan、全局配置/权限/模型目录与测试/密钥、搜索路由、外部 Agent、PTY、Marketplace、
+ * 健康摘要、定时任务/Hooks/Todo、Token 用量、受控浏览器、Walkthrough、插件与后台 Job（如 `host/status`、`git/status`、`browser/navigate`）。
+ *
+ * Remaining HostCommand variants (host, project, media, tools, jobs, …).
+ */
 
 import type { PermissionDecision, PermissionRememberScope } from './host.js';
 import type { AgentPluginHostCommand } from './agent-plugin.js';
@@ -73,6 +81,10 @@ import type { MediaReadCommandInput, MediaSaveCommandInput } from './ipc-media.j
 import type { MarketplacePiPackageSource, MarketplaceSearchSourceGroup } from './marketplace-search.js';
 import type { MarketplaceCapabilityKind, MarketplaceCategory } from './marketplace.js';
 
+/**
+ * 平台与工具类的 Host IPC 命令合集，汇入全局 `HostCommand`。
+ * 组合了插件、订阅 OAuth、Pi 环境以及所有平台管理与工作区命令。
+ */
 export type PlatformHostCommand =
   | AgentPluginHostCommand
   | SubscriptionAuthCommand

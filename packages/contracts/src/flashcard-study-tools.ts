@@ -1,4 +1,9 @@
 /**
+ * 面向模型的闪卡学习工具定义（scheduled MVP）。
+ * 包含 `flashcard_study_read` / `flashcard_study_write` 的工具名、权限动作名、允许动作列表、
+ * 禁止模型传入的内部身份字段，以及工具入参到原生 Host 学习命令的解析与转换函数。
+ * 安全约束：控制者身份（`controller principal`）始终由 Host 按当前会话绑定，绝不信任模型入参。
+ *
  * Model-facing flashcard study tool contracts (scheduled MVP).
  *
  * Host tools `flashcard_study_read` / `flashcard_study_write` admit study
@@ -27,19 +32,30 @@ import {
   parseFlashcardStudyWriteToolInputImpl,
 } from './flashcard-study-tool-input.js';
 
+/** 闪卡学习只读工具名（在 Host 工具层注册）。 */
 export const FLASHCARD_STUDY_READ_TOOL_NAME = 'flashcard_study_read' as const;
+/** 闪卡学习写入工具名（在 Host 工具层注册）。 */
 export const FLASHCARD_STUDY_WRITE_TOOL_NAME = 'flashcard_study_write' as const;
 
+/** 闪卡学习只读权限动作名，供权限规则引擎匹配。 */
 export const FLASHCARD_STUDY_READ_PERMISSION_ACTION = 'flashcards:study-read' as const;
+/** 闪卡学习写入权限动作名，供权限规则引擎匹配。 */
 export const FLASHCARD_STUDY_WRITE_PERMISSION_ACTION = 'flashcards:study-write' as const;
 
-/** Existing session tool families — no new enum values. */
+/**
+ * 复用现有会话工具分组（不新增分组名）。
+ * Existing session tool families — no new enum values.
+ */
 export const FLASHCARD_STUDY_READ_TOOL_FAMILY = 'flashcards-read' as const;
+/** 闪卡学习写入工具所属会话工具分组。 */
 export const FLASHCARD_STUDY_WRITE_TOOL_FAMILY = 'flashcards-write' as const;
 
+/** `flashcard_study_read` 允许的只读动作列表（需与 JSON Schema 同步）。 */
 export const FLASHCARD_STUDY_READ_ACTIONS = ['catalog', 'get', 'operation'] as const;
+/** `flashcard_study_read` 只读动作类型（`catalog` / `get` / `operation`）。 */
 export type FlashcardStudyReadAction = (typeof FLASHCARD_STUDY_READ_ACTIONS)[number];
 
+/** `flashcard_study_write` 允许的写入动作列表（scheduled MVP，暂不含 `goto` / `next`）。 */
 export const FLASHCARD_STUDY_WRITE_ACTIONS = [
   'start',
   'claim',
@@ -50,9 +66,13 @@ export const FLASHCARD_STUDY_WRITE_ACTIONS = [
   'resume',
   'end',
 ] as const;
+/** `flashcard_study_write` 写入动作类型（如 `start`、`rate`、`undo`）。 */
 export type FlashcardStudyWriteAction = (typeof FLASHCARD_STUDY_WRITE_ACTIONS)[number];
 
-/** Keys the model must never supply; Host binds these from admitted context. */
+/**
+ * 禁止模型在工具参数中传入的内部身份字段（如 `sessionId`、`controllerIdentity`）；由 Host 自动填充，防止越权伪造。
+ * Keys the model must never supply; Host binds these from admitted context.
+ */
 export const FLASHCARD_STUDY_TOOL_FORBIDDEN_AUTHORITY_KEYS = [
   'type',
   'controllerIdentity',
@@ -64,11 +84,13 @@ export const FLASHCARD_STUDY_TOOL_FORBIDDEN_AUTHORITY_KEYS = [
   'toolName',
 ] as const;
 
+/** 定时复习模式（`scheduled`）开启轮次时支持的范围（全部、指定卡组或指定主题）。 */
 export type FlashcardStudyScheduledStartScope =
   | { kind: 'all' }
   | { kind: 'deck'; deck: string }
   | { kind: 'topic'; topic: string };
 
+/** 校验后的 `flashcard_study_read` 工具入参（`catalog` / `get` / `operation` 三选一）。 */
 export type FlashcardStudyReadToolInput =
   | ({ action: 'catalog' } & Omit<FlashcardStudyCatalogCommand, 'type' | 'id'>)
   | ({ action: 'get' } & Omit<FlashcardStudyGetCommand, 'type' | 'id'>)
@@ -76,6 +98,7 @@ export type FlashcardStudyReadToolInput =
 
 type WriteBase = { idempotencyKey: string };
 
+/** 校验后的 `flashcard_study_write` 工具入参，所有写动作均须带防重键 `idempotencyKey`。 */
 export type FlashcardStudyWriteToolInput =
   | (WriteBase & {
       action: 'start';
@@ -98,6 +121,9 @@ export {
 } from './flashcard-study-tool-schemas.js';
 
 /**
+ * 为 Agent 驱动的学习轮次生成控制者身份标识（格式 `agent:<sessionId>`，如 `agent:sess-123`）。
+ * 校验 `sessionId` 非空、非路径样式且不含冒号；仅由 Host 按当前会话生成，绝不取自模型入参。
+ *
  * Stable controller principal for agent-driven study rounds.
  * Host derives this from the admitted product sessionId — never from model args.
  */
@@ -113,19 +139,24 @@ export function flashcardStudyAgentControllerPrincipal(
   return { ok: true, value: `agent:${sessionId}` };
 }
 
+/** 解析并校验 `flashcard_study_read` 的原始入参，拦截未知字段或伪造身份字段。 */
 export function parseFlashcardStudyReadToolInput(
   value: unknown,
 ): FlashcardStudyParseResult<FlashcardStudyReadToolInput> {
   return parseFlashcardStudyReadToolInputImpl(value);
 }
 
+/** 解析并校验 `flashcard_study_write` 的原始入参，校验动作名、防重键与版本号字段。 */
 export function parseFlashcardStudyWriteToolInput(
   value: unknown,
 ): FlashcardStudyParseResult<FlashcardStudyWriteToolInput> {
   return parseFlashcardStudyWriteToolInputImpl(value);
 }
 
-/** Map a parsed write tool input onto the native Host study command shape. */
+/**
+ * 将已校验的写工具入参转为原生 Host 学习命令（将 `idempotencyKey` 写入命令 `id`）。
+ * Map a parsed write tool input onto the native Host study command shape.
+ */
 export function flashcardStudyWriteInputToCommand(
   input: FlashcardStudyWriteToolInput,
 ):
@@ -215,7 +246,10 @@ export function flashcardStudyWriteInputToCommand(
   }
 }
 
-/** Map a parsed read tool input onto the native Host study command shape. */
+/**
+ * 将已校验的读工具入参转为原生 Host 学习查询命令。
+ * Map a parsed read tool input onto the native Host study command shape.
+ */
 export function flashcardStudyReadInputToCommand(
   input: FlashcardStudyReadToolInput,
 ): FlashcardStudyCatalogCommand | FlashcardStudyGetCommand | FlashcardStudyOperationCommand {

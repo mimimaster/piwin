@@ -1,3 +1,10 @@
+/**
+ * 编排方案（Orchestration Scheme）成员迁移、继承展开与解析。
+ *
+ * 负责将旧版 v1 `defaultProfileId`（如 `explorer` → `scout`）迁移为成员列表、
+ * 按 `inheritFrom`（如 `{ schemeId: 'ultra-code', role: 'scout' }`）单层展开继承属性、
+ * 补回内置角色的 `behavior`/`reportContract`，并校验角色名与模型/档案是否可用。
+ */
 import type { ModelRef } from './host.js';
 import { isThinkingLevel } from './host.js';
 import { BUILTIN_SCHEMES } from './orchestration-scheme-builtin.js';
@@ -34,6 +41,7 @@ const PROFILE_DEFAULT_DESCRIPTION: Readonly<Record<string, string>> = {
   tester: 'Isolated test suite execution and test fixture generation in a git worktree.',
 };
 
+/** 将可选的已知 ID 集合或数组统一转为 `ReadonlySet`，便于成员解析时快速查重。 */
 export function knownIdSet(
   known: ReadonlySet<string> | readonly string[] | undefined,
 ): ReadonlySet<string> | undefined {
@@ -45,6 +53,7 @@ function modelKey(model: ModelRef): string {
   return `${model.providerId}::${model.modelId}`;
 }
 
+/** 当方案缺少 `members` 时，按旧版 v1 `defaultProfileId`（如 `explorer` → `scout`、`implementer` → `coder`）自动补出默认成员列表。 */
 /**
  * Synthesize members from v1 defaultProfileId when members are missing/empty.
  */
@@ -114,6 +123,7 @@ export function migrateSchemeMembers(
   ];
 }
 
+/** 校验编排方案成员的角色名、描述与可用性（档案与模型是否存在），生成最终解析后的成员列表。 */
 export function resolveMembers(
   schemeId: string,
   rawMembers: OrchestrationSchemeMember[],
@@ -208,6 +218,7 @@ function findBuiltinMemberRecipe(
       : undefined);
 }
 
+/** 将内置角色的 `behavior` 与缺失的 `reportContract` 补回已解析成员；`behavior` 始终取自内置配方，不受设置页覆写影响。 */
 /**
  * Overlay of a builtin replaces the whole scheme object. Recipe fields
  * (reportContract) still apply when the overlay member omitted them.
@@ -238,6 +249,10 @@ export function applyBuiltinMemberRecipe(
   });
 }
 
+/**
+ * 按 `inheritFrom` 从目标方案单层展开成员的默认配置（如 Auto 的 `scout` 继承 Ultra Code 的 `scout`）。
+ * 禁止自继承或多级链式继承；仅覆写单个字段（如固定模型）不会切断其余字段的继承。
+ */
 /**
  * Expand `inheritFrom` members against the referenced scheme (after its
  * Settings overlay). A builtin overlay that dropped `inheritFrom` gets it back

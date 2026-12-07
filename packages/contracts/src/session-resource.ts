@@ -1,4 +1,10 @@
 /**
+ * 单会话的输入来源与输出产物（Sources/Outputs）清单定义与汇总函数（Summary P2）。
+ *
+ * 仅从 transcript 已保存的结构化字段（附件、选中的 Skill、搜索/知识库工具结果、工作区文件写入记录）提取资源，
+ * 不会从消息正文中猜测，也不会扫描本地磁盘。
+ * 同一个文件路径可以以不同来源（`provenance`）同时出现在 `input` 和 `output` 中（如先读入再修改写入）。
+ *
  * Per-session Sources/Outputs projection (Summary P2).
  *
  * Identities come from owning domains already on the transcript — attachments,
@@ -10,8 +16,10 @@
 import type { PromptContextRef } from './side-chat.js';
 import type { SessionToolCardView, SessionTranscriptMessage } from './session-transcript.js';
 
+/** 资源在会话中的方向：`input` 表示输入来源，`output` 表示产出物。 */
 export type SessionResourceRole = 'input' | 'output';
 
+/** 资源类别（如 `attachment` 附件、`skill` 技能、`search-hit` 搜索结果、`file` 工作区文件），用于决定图标、分组与点击行为。 */
 export type SessionResourceKind =
   | 'attachment'
   | 'skill'
@@ -20,8 +28,10 @@ export type SessionResourceKind =
   | 'file'
   | 'media';
 
+/** 资源可用性状态：`available` 可访问、`missing` 已缺失、`unknown` 未检查。 */
 export type SessionResourceAvailability = 'available' | 'missing' | 'unknown';
 
+/** 资源的具体来源（如 `prompt-attachment` 用户上传、`web-search-hit` 网页搜索、`workspace-write` 文件写入）。 */
 export type SessionResourceProvenance =
   | 'prompt-attachment'
   | 'prompt-skill'
@@ -32,43 +42,69 @@ export type SessionResourceProvenance =
   | 'workspace-write'
   | 'generated-media';
 
+/** 单条会话资源记录，供侧栏 Summary 展示与跳转定位。 */
 export type SessionResource = {
   id: string;
   sessionId: string;
-  /** Absent for session-scoped vault identities that never landed on a row. */
+  /**
+   * 关联的消息 ID；对于未绑定到特定消息行的会话级媒体库资产则缺省。
+   *
+   * Absent for session-scoped vault identities that never landed on a row.
+   */
   messageId?: string;
   role: SessionResourceRole;
   kind: SessionResourceKind;
   title: string;
-  /** Display-safe target: sanitized URL, relative path, skill id, or media id. */
+  /**
+   * 可安全展示的目标标识：已剥离 query/hash 的 URL、相对路径、Skill ID 或 `media:<id>`。
+   *
+   * Display-safe target: sanitized URL, relative path, skill id, or media id.
+   */
   target?: string;
   availability: SessionResourceAvailability;
   provenance: SessionResourceProvenance;
 };
 
+/** 会话级生成媒体资产引用（如会话内生成的图片），用于合并进资源列表。 */
 export type SessionGeneratedMediaRef = {
   assetId: string;
   title?: string;
 };
 
+/** 查询会话资源列表的返回数据。 */
 export type SessionResourcesData = {
   sessionId: string;
   resources: SessionResource[];
 };
 
-/** One transcript-store tail page (store cap). Host may walk older pages. */
+/**
+ * 单次从 transcript 存储读取的尾部消息窗口大小上限；Host 可继续向前翻页。
+ *
+ * One transcript-store tail page (store cap). Host may walk older pages.
+ */
 export const SESSION_RESOURCE_MESSAGE_WINDOW = 100;
 
-/** Safety cap on tail pages so a huge session cannot stream the whole path. */
+/**
+ * 向前翻页的最大安全页数（20 页），防止超大历史会话在汇总资源时全量扫描。
+ *
+ * Safety cap on tail pages so a huge session cannot stream the whole path.
+ */
 export const SESSION_RESOURCE_MAX_PAGES = 20;
 
-/** Hard cap on the projected list so Summary never dumps a whole transcript. */
+/**
+ * 最终结果保留的资源条数上限（40 条，保留最新的尾部记录），避免 Summary 面板内容过多。
+ *
+ * Hard cap on the projected list so Summary never dumps a whole transcript.
+ */
 export const SESSION_RESOURCES_MAX = 40;
 
 const SEARCH_HITS_PER_CALL = 8;
 const WRITES_PER_MESSAGE = 12;
 
 /**
+ * 将资源目标清理为可安全展示的字符串：对 `http(s)` URL 去掉查询参数与锚点（如 `https://a.com/p?token=xxx#h` → `https://a.com/p`），
+ * 其他值仅去除首尾空白。
+ *
  * Strip query/hash from http(s) URLs so chrome never shows tokens. Other
  * values pass through trimmed.
  */
@@ -302,6 +338,9 @@ function projectWorkspaceWrites(
 }
 
 /**
+ * 从按时间正序排列的活跃路径消息窗口中提取会话的输入来源与输出产物。
+ * 只读取结构化字段（如附件、工具卡片、文件写入记录），不从正文推测，并按 `SESSION_RESOURCES_MAX` 保留最新的条目。
+ *
  * Project Sources/Outputs from a chronological active-path window.
  * Does not invent identities from message text.
  */
@@ -336,6 +375,9 @@ function capSessionResources(resources: SessionResource[]): SessionResource[] {
 }
 
 /**
+ * 将会话级生成媒体资产合并进资源列表，按 `media:<assetId>` 去重避免与消息附件重复，
+ * 并保持最终总数不超过 `SESSION_RESOURCES_MAX`。
+ *
  * Fold session-scoped generated vault assets into the projection. Assets
  * already present as transcript attachments are not duplicated.
  */

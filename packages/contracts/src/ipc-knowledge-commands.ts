@@ -1,4 +1,10 @@
-/** Notes / flashcards / doccards HostCommand variants, including study commands. */
+/**
+ * @module ipc-knowledge-commands
+ * 知识模块（笔记、闪卡、目录文档闪卡 Doc Cards、闪卡学习轮次及统一知识库）的 Host IPC 命令定义。
+ * 由 `ipc-host-commands.ts` 合并进全局 `HostCommand`。
+ *
+ * Notes / flashcards / doccards HostCommand variants, including study commands.
+ */
 
 import type {
   FlashcardBatchCreateInput,
@@ -15,7 +21,13 @@ import type {
   NoteWriteInput,
 } from './notes.js';
 
-/** Knowledge-plane commands (notes, flashcards, folder-sourced cards). */
+/**
+ * 知识与学习相关的 Host IPC 命令合集（如 `notes/search`、`flashcards/rate`、`doccards/generate`）。
+ * 覆盖笔记读写与检索（ADR 0018）、FSRS 闪卡复习、文件夹文档闪卡（Doc Cards）索引与生成、
+ * 闪卡学习流程以及知识库管理与会话挂载。
+ *
+ * Knowledge-plane commands (notes, flashcards, folder-sourced cards).
+ */
 export type KnowledgeHostCommand =
   /** Notes library (ADR 0018): CRUD + hybrid search + recall eval. */
   | { id?: string; type: 'notes/list'; collection?: string; tags?: string[] }

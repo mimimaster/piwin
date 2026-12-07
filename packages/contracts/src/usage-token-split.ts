@@ -1,4 +1,12 @@
 /**
+ * 用量统计的 Token 拆分归一化工具。
+ *
+ * Piwin 统一按 Pi 口径计数：`promptTokens` 只含未命中缓存的输入 token，
+ * 且 `totalTokens = prompt + completion + cacheRead + cacheWrite`。
+ * 部分外部后端按 OpenAI 口径上报（`promptTokens` 已包含缓存，且 `totalTokens = prompt + completion`），
+ * 需先归一化，否则直接输入与缓存命中率分母会重复计数，且无法按目录单价估算费用。
+ */
+/**
  * Token split normalization for usage accounting.
  *
  * Piwin follows Pi's split: `promptTokens` is uncached input only, and
@@ -9,6 +17,7 @@
  * cache-hit denominator, and makes the row unpriceable.
  */
 
+/** 用量记录的最小 token 字段集，各类用量结构均包含这些字段。 */
 /** The token fields a usage row carries; every usage record shape has them. */
 export type UsageTokenSplit = {
   promptTokens?: number;
@@ -18,6 +27,12 @@ export type UsageTokenSplit = {
   totalTokens: number;
 };
 
+/**
+ * 将包含缓存的 OpenAI 口径 `promptTokens` 转换为 Pi 的非缓存输入口径（如 `prompt=1000, cacheRead=800, completion=200, total=1200` → `prompt=200`）。
+ *
+ * 仅在形态完全明确时转换：存在正数缓存 token、`totalTokens === promptTokens + completionTokens` 且 `promptTokens >= cacheTokens`。
+ * 本来就是 Pi 口径的含缓存记录绝不会满足 `total === prompt + completion`，会原样返回；`totalTokens` 保持不变。
+ */
 /**
  * Rewrite a cache-inclusive prompt count into Pi's uncached split.
  *

@@ -1,10 +1,17 @@
+/**
+ * Host 能力清单的构建与文本格式化工具，供 `piwin doctor` 诊断命令和桌面端设置页展示各功能是否可用及原因说明。
+ */
 /** Human-readable host capability matrix for doctor / Settings. */
 
 import type { HostStatusData } from './ipc.js';
 
+/** 能力清单中的单行记录（如 `{ id: 'pty', label: 'Interactive terminal (PTY)', available: false, note: '...' }`）。 */
 export type CapabilityRow = {
+  /** 能力唯一标识（如 `'customTools'`、`'rpcIsolation'`）。 */
   id: string;
+  /** 面向用户展示的名称（如 `'Session search'`）。 */
   label: string;
+  /** 当前 Host 模式下该功能是否可用。 */
   available: boolean;
   /** Short honesty note when degraded or partial. */
   note?: string;
@@ -22,6 +29,7 @@ function row(
   return { id, label, available };
 }
 
+/** 根据 Host 上报的 `capabilities` 与运行模式（`sdk` / `rpc` / `mock`）生成可读的能力清单。 */
 export function buildCapabilityMatrix(
   capabilities: HostStatusData['capabilities'],
   options?: { mode?: HostStatusData['mode']; mock?: boolean },
@@ -102,6 +110,7 @@ export function buildCapabilityMatrix(
   ];
 }
 
+/** 将能力清单格式化为终端可直接打印的逐行文本（如 `'Session search: yes'`）。 */
 export function formatCapabilityMatrixLines(
   capabilities: HostStatusData['capabilities'],
   options?: { mode?: HostStatusData['mode']; mock?: boolean },

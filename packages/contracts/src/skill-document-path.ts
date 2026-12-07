@@ -1,4 +1,10 @@
 /**
+ * Skill 文档路径解析与真实目录重映射工具。
+ *
+ * 打包后的 Host 会把内置 Skill 放在 `.../bundled-assets/skills/<id>/SKILL.md`，
+ * 模型读取项目本地 Skill（如 `.agents/skills/my-skill/SKILL.md`）时常误拼接这个内置前缀。
+ * 本模块从模型猜测的路径中提取规范化 Skill ID，并按 Skill 目录映射回真实的 `SKILL.md` 路径。
+ *
  * Parse a filesystem path the model used to `read` a Skill document.
  *
  * Packaged Hosts list bundled skills under
@@ -17,6 +23,13 @@ function tryNormalizeResourceId(value: string): string | null {
 }
 
 /**
+ * 从常见的 Skill 文档路径布局中提取并规范化 Skill ID：
+ * - `.../skills/<id>/SKILL.md`
+ * - `.../skills/<id>.md`
+ * - `.../skills/<id>/`
+ * - `.../<id>/SKILL.md`
+ * 无法匹配或 ID 不合法时返回 `null`。
+ *
  * Extract a skill id from common layouts:
  * - `.../skills/<id>/SKILL.md`
  * - `.../skills/<id>.md`
@@ -47,7 +60,12 @@ export function extractSkillIdFromDocumentPath(filePath: string): string | null 
   return null;
 }
 
-/** Join a catalog skill path (directory or markdown file) to SKILL.md. */
+/**
+ * 将目录形式的 Skill 路径拼接为 `SKILL.md` 路径；若本身已是 `.md` 文件则原样返回，
+ * 同时保留原路径的分隔符风格（`/` 或 Windows `\`）。
+ *
+ * Join a catalog skill path (directory or markdown file) to SKILL.md.
+ */
 export function skillMarkdownPathFromCatalogPath(skillPath: string): string {
   const normalized = skillPath.replace(/\\/g, '/').replace(/\/+$/, '');
   if (/\.md$/i.test(normalized)) {
@@ -57,6 +75,7 @@ export function skillMarkdownPathFromCatalogPath(skillPath: string): string {
   return `${normalized}${separator}SKILL.md`;
 }
 
+/** 用于路径重映射的最小 Skill 目录条目结构。 */
 export type SkillDocumentCatalogEntry = {
   resourceId?: string;
   id?: string;
@@ -64,6 +83,9 @@ export type SkillDocumentCatalogEntry = {
 };
 
 /**
+ * 将模型猜测的读取路径通过 Skill 目录重映射为真实的 `SKILL.md` 路径；
+ * 若请求路径不是 Skill 文档或对应 ID 不在目录中，则返回 `null`。
+ *
  * Catalog SKILL.md for a guessed read path, or null when this is not a skill
  * document path / the id is not in the catalog.
  */

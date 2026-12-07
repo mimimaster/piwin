@@ -1,3 +1,10 @@
+/**
+ * `@piwin/contracts` 统一导出入口。
+ *
+ * 作为整个 monorepo 最底层的共享类型包（不依赖任何其他 `@piwin/*` 包），
+ * 集中导出 Agent 插件协议、Host/IPC/远程传输、会话与运行状态、工具、知识库、
+ * 闪卡学习、健康数据及子代理编排等跨层类型和校验函数。
+ */
 export * from './agent-failure.js';
 export * from './agent-plugin.js';
 export * from './agent-plugin-manifest.js';

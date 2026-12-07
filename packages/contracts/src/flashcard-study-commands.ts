@@ -1,3 +1,10 @@
+/**
+ * 闪卡学习模式（Study Round）的 Host 命令类型与严格解析器。
+ *
+ * 覆盖查目录（`catalog`）、开始/结束轮次（`start` / `end`）、接管控制权（`claim`）、
+ * 翻面保存进度（`checkpoint`）、打分（`rate`）、撤销（`undo`）等指令；
+ * 通过 `expectedRevision` 与 `controlEpoch` 防止多端并发操作互相覆盖。
+ */
 import type { ReviewRating } from './flashcards.js';
 import {
   isFlashcardStudyModeScopeCompatible,
@@ -6,6 +13,7 @@ import {
   type FlashcardStudyScope,
 } from './flashcard-study.js';
 
+/** 闪卡目录分页默认条数（50）、最大条数（100）以及 ID 和搜索词的长度上限。 */
 export const FLASHCARD_STUDY_CATALOG_DEFAULT_LIMIT = 50;
 export const FLASHCARD_STUDY_CATALOG_MAX_LIMIT = 100;
 export const FLASHCARD_STUDY_ID_MAX_LENGTH = 256;
@@ -16,6 +24,7 @@ const RATINGS: ReadonlySet<ReviewRating> = new Set(['again', 'hard', 'good', 'ea
 const FACES: ReadonlySet<FlashcardStudyFace> = new Set(['question', 'answer']);
 const MODES: ReadonlySet<FlashcardStudyMode> = new Set(['sequence', 'scheduled']);
 
+/** 所有闪卡学习相关的 Host 命令名列表（如 `flashcards/study/start`、`flashcards/study/rate`）。 */
 export const FLASHCARD_STUDY_COMMAND_TYPES = [
   'flashcards/study/catalog',
   'flashcards/study/start',
@@ -34,6 +43,7 @@ export const FLASHCARD_STUDY_COMMAND_TYPES = [
 
 export type FlashcardStudyCommandType = (typeof FLASHCARD_STUDY_COMMAND_TYPES)[number];
 
+/** 会修改学习轮次状态的写命令列表（如 `start`、`rate`、`undo`，远程调用时需配合防重键 `idempotencyKey`）。 */
 export const FLASHCARD_STUDY_MUTATION_TYPES = [
   'flashcards/study/start',
   'flashcards/study/claim',
@@ -49,6 +59,7 @@ export const FLASHCARD_STUDY_MUTATION_TYPES = [
 
 export type FlashcardStudyMutationType = (typeof FLASHCARD_STUDY_MUTATION_TYPES)[number];
 
+/** 闪卡学习命令的解析结果：成功返回规范化后的对象，失败返回错误原因。 */
 export type FlashcardStudyParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export type FlashcardStudyCatalogCommand = {
@@ -164,6 +175,7 @@ export type FlashcardStudyOperationCommand = {
   idempotencyKey: string;
 };
 
+/** 所有闪卡学习 Host 命令的联合类型（共 13 种读写指令）。 */
 export type FlashcardStudyHostCommand =
   | FlashcardStudyCatalogCommand
   | FlashcardStudyStartCommand
@@ -179,6 +191,7 @@ export type FlashcardStudyHostCommand =
   | FlashcardStudyEndCommand
   | FlashcardStudyOperationCommand;
 
+/** 判断字符串是否为合法的闪卡学习命令名（如 `flashcards/study/get`）。 */
 export function isFlashcardStudyCommandType(type: string): type is FlashcardStudyCommandType {
   return (FLASHCARD_STUDY_COMMAND_TYPES as readonly string[]).includes(type);
 }
@@ -190,6 +203,7 @@ export function hostSupportsFlashcardStudy(
   return capabilities?.flashcardStudy === true;
 }
 
+/** 检查 ID 是否包含路径穿越或盘符特征（如 `..`、`/`、`\`、`C:`），防止目录逃逸。 */
 export function isPathLikeFlashcardStudyId(value: string): boolean {
   return (
     value.includes('..') ||
@@ -199,6 +213,7 @@ export function isPathLikeFlashcardStudyId(value: string): boolean {
   );
 }
 
+/** 校验学习 ID 是否仅含字母、数字及 `._-`，不超过长度上限且不含 `..`。 */
 export function isFlashcardStudyId(value: string): boolean {
   return (
     value.length > 0 &&
@@ -208,6 +223,7 @@ export function isFlashcardStudyId(value: string): boolean {
   );
 }
 
+/** 解析并校验任意闪卡学习 Host 命令及其字段边界（如模式与范围组合是否合法）。 */
 export function parseFlashcardStudyCommand(
   value: unknown,
 ): FlashcardStudyParseResult<FlashcardStudyHostCommand> {
@@ -476,6 +492,7 @@ function parseOperation(
   });
 }
 
+/** 解析并校验学习范围（如单卡 `item`、序列 `sequence`、框选 `selection`、全部 `all`、卡组 `deck` 或主题 `topic`）。 */
 export function parseFlashcardStudyScope(
   value: unknown,
 ): FlashcardStudyParseResult<FlashcardStudyScope> {
@@ -527,6 +544,7 @@ export function parseFlashcardStudyScope(
   }
 }
 
+/** 解析目录分页条数 `limit`：未传时默认 50，超过上限时自动截断为 100。 */
 export function parseCatalogLimit(value: unknown): FlashcardStudyParseResult<number> {
   if (value === undefined) return ok(FLASHCARD_STUDY_CATALOG_DEFAULT_LIMIT);
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {

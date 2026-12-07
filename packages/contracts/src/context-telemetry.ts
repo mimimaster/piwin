@@ -1,10 +1,20 @@
+/**
+ * 会话上下文窗口占用的统计类型与校验函数。
+ *
+ * 用于记录每个会话当前的上下文范围（当前消息叶节点、压缩边界、模型与能力指纹）、
+ * token 占用实测/估算值，以及在空闲且上下文未变化时用 `lastConfirmed` 恢复当前占用读数。
+ */
 import type { ModelRef } from './host.js';
 
+/** 上下文占用统计格式的版本号（当前为 `1`）。 */
 export const CONTEXT_TELEMETRY_VERSION = 1 as const;
 export type ContextTelemetryVersion = typeof CONTEXT_TELEMETRY_VERSION;
 
+/** 上下文占用数值的来源：`measured`（如模型提供商返回的实测值）或 `estimated`（本地估算）。 */
 export type ContextOccupancyQuality = 'measured' | 'estimated';
+/** 上下文占用统计的覆盖范围：`complete`（完整上下文）或 `partial`（仅部分片段）。 */
 export type ContextOccupancyCoverage = 'complete' | 'partial';
+/** 会话上下文统计所处的阶段（如 `empty`、`streaming`、`idle`、`compacting`）。 */
 export type SessionContextPhase =
   | 'empty'
   | 'waiting-response'
@@ -14,14 +24,21 @@ export type SessionContextPhase =
   | 'invalidated'
   | 'unavailable';
 
+/** 标识当前上下文范围与配置的指纹；任一字段变化（如切换模型、完成压缩）都会使旧的 token 读数失效。 */
 export type ContextBoundary = {
+  /** 当前活跃分支的叶子消息 ID；空会话为 `null`。 */
   activeLeafMessageId: string | null;
+  /** 最近一次压缩边界标记。 */
   compactionBoundary?: string;
+  /** 当前绑定的模型引用。 */
   model?: import('./host.js').ModelRef;
+  /** 工具/扩展能力集指纹。 */
   capabilityFingerprint?: string;
+  /** 会话初始系统提示词/种子指纹。 */
   seedFingerprint?: string;
 };
 
+/** 上下文占用情况：已知 token 数（`known`，含 `tokensUsed` 等）或未知（`unknown`，含原因如 `waiting-for-response`）。 */
 export type ContextOccupancy =
   | {
       kind: 'known';
@@ -34,12 +51,14 @@ export type ContextOccupancy =
     }
   | { kind: 'unknown'; reason: string };
 
+/** 用于判断会话是否已有可展示回复的标记，避免空回复或未完成轮次误复用旧的 token 占用。 */
 export type ContextResponseEvidence = {
   currentRunHasResponse: boolean;
   historyHasDisplayableResponse: boolean;
   evidenceMessageId?: string;
 };
 
+/** 单个会话的上下文占用快照，包含递增的修订序号 `revision` 和上下文版本号 `contextVersion`。 */
 export type SessionContextSnapshot = {
   sessionId: string;
   revision: number; // integer >= 1, per-session monotonic including hide/invalid
@@ -60,6 +79,7 @@ export type SessionContextSnapshot = {
   coveredRequestId?: string;
 };
 
+/** 单次采样的上下文占用记录（由运行时在采样瞬间分配 `sampleSequence`）。 */
 export type ContextMeasurement = {
   sessionId: string;
   runId?: string;
@@ -71,10 +91,12 @@ export type ContextMeasurement = {
   sampledAt: string;
 };
 
+/** 校验值是否为有限非负数。 */
 export function isFiniteNonNegative(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+/** 从未知输入解析完整的 `SessionContextSnapshot`；任一必填字段或嵌套结构不合法时返回 `null`。 */
 export function parseSessionContextSnapshot(value: unknown): SessionContextSnapshot | null {
   if (!isRecord(value)) {
     return null;
@@ -215,6 +237,7 @@ export function promoteLastConfirmed(snapshot: SessionContextSnapshot): SessionC
   };
 }
 
+/** 构造一条占用状态为 `unknown` 的初始或降级快照（如空会话或压缩失效后）。 */
 export function createUnknownSessionContextSnapshot(input: {
   sessionId: string;
   revision: number;
@@ -239,6 +262,7 @@ export function createUnknownSessionContextSnapshot(input: {
   };
 }
 
+/** 解析并校验 `ContextBoundary`。 */
 export function parseContextBoundary(value: unknown): ContextBoundary | null {
   if (!isRecord(value)) {
     return null;
@@ -264,6 +288,7 @@ export function parseContextBoundary(value: unknown): ContextBoundary | null {
   return boundary;
 }
 
+/** 解析并校验 `ContextOccupancy`；`unknown` 分支不允许混入 `tokensUsed` 等 `known` 专属字段。 */
 export function parseContextOccupancy(value: unknown): ContextOccupancy | null {
   if (!isRecord(value)) {
     return null;

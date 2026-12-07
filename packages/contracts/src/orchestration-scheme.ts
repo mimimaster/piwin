@@ -1,4 +1,12 @@
 /**
+ * 编排方案（Orchestration Scheme）的统一对外出口文件。
+ *
+ * 汇总单次发送按需启用子代理编排相关的所有公开类型与函数，包括类型定义、ID 校验、
+ * 内置方案（如 `ultra-code`、`reviewed-delivery`、`fusion`、`auto`）、成员迁移、解析与启动参数应用。
+ * 其中 `ids`、`builtin`、`members` 仅按名转发公开符号，防止同级子模块间共享的内部辅助项
+ * （如 `LEGACY_ULTRA_CODE_SCOUT_ROLE`、`BUILTIN_SCHEMES`、`resolveMembers`）暴露到包公共 API。
+ */
+/**
  * ORCH: Orchestration Scheme contracts (per-send opt-in subagent orchestration).
  *
  * Spec: docs/specs/orchestration-scheme.md (v1 shell)

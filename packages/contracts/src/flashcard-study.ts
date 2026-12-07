@@ -1,17 +1,31 @@
 /**
+ * 闪卡学习轮次（复习工作台）的数据模型、校验函数与错误类型。
+ * 涵盖 Host 持久化的轮次数据、下发给前端的视图快照、防重操作日志与撤销镜像，
+ * 以及多端并发冲突（版本过期、控制权被抢占、卡片内容被修改等）对应的错误类。
+ *
  * Flashcard study-round contracts (review workbench).
  * Field names follow docs/specs/2026-08-30-flashcard-review-workbench-spec.md §8.
  */
 import { PiwinError } from './piwin-error.js';
 import type { FlashcardModel, ReviewState } from './flashcards.js';
 
+/** 学习轮次持久化结构版本号，用于读时兼容校验。 */
 export const FLASHCARD_STUDY_ROUND_SCHEMA_VERSION = 1 as const;
 
+/** 学习模式：`sequence` 为顺序浏览模式，`scheduled` 为 FSRS 定时复习模式。 */
 export type FlashcardStudyMode = 'sequence' | 'scheduled';
+/** 当前卡片展示面：`question`（正面/题目）或 `answer`（背面/答案）。 */
 export type FlashcardStudyFace = 'question' | 'answer';
+/** 学习轮次生命周期状态；`completed` 为自然学完，`ended` 为用户主动提前结束。 */
 export type FlashcardStudyRoundStatus = 'active' | 'paused' | 'completed' | 'ended';
+/** 轮次内单条学习项状态：`invalidated` 表示底层卡片已被删除或失效。 */
 export type FlashcardStudyEntryState = 'pending' | 'processed' | 'invalidated';
 
+/**
+ * 学习轮次范围定义：
+ * - `item` / `sequence` / `selection` 仅适用于 `sequence` 模式；
+ * - `all` / `deck` / `topic` 用于 `scheduled` 模式（当前校验函数允许 `all` / `deck`）。
+ */
 export type FlashcardStudyScope =
   | { kind: 'item'; itemId: string }
   | { kind: 'sequence'; sequenceId: string }
@@ -20,21 +34,24 @@ export type FlashcardStudyScope =
   | { kind: 'deck'; deck: string }
   | { kind: 'topic'; topic: string };
 
+/** 学习轮次内的单条学习条目快照，记录卡片版本、状态与定时复习时的 FSRS 绑定信息。 */
 export type FlashcardStudyEntry = {
   entryId: string;
   itemId: string;
-  /** Scheduled ReviewCard identity. Absent in sequence mode. */
+  /** 定时复习模式下的 ReviewCard 标识；`sequence` 模式下必须缺省。Scheduled ReviewCard identity. Absent in sequence mode. */
   cardId?: string;
-  /** Scheduled cloze ordinal. Absent in sequence mode. */
+  /** 定时复习模式下的填空题序号；`sequence` 模式下必须缺省。Scheduled cloze ordinal. Absent in sequence mode. */
   ordinal?: number;
-  /** ReviewState.revision observed when the entry was captured / last refreshed. */
+  /** 捕获或最近刷新条目时观测到的 `ReviewState.revision`，用于评分并发防冲突。ReviewState.revision observed when the entry was captured / last refreshed. */
   reviewStateRevision?: number;
+  /** 卡片内容指纹，用于检测学习期间卡片内容是否被编辑。 */
   contentVersion: string;
   capturedPosition?: number;
   state: FlashcardStudyEntryState;
   needsReview: boolean;
 };
 
+/** 轮次进度计数，始终满足 `remaining === total - processed - invalidated`。 */
 export type FlashcardStudyCounts = {
   total: number;
   processed: number;
@@ -42,23 +59,29 @@ export type FlashcardStudyCounts = {
   remaining: number;
 };
 
+/** 持久化在 Host 端的完整学习轮次数据，用 `revision` 防并发覆盖、用 `controlEpoch` 保证单设备控制。 */
 export type FlashcardStudyRound = {
   roundId: string;
   schemaVersion: number;
   mode: FlashcardStudyMode;
   scope: FlashcardStudyScope;
   status: FlashcardStudyRoundStatus;
+  /** 轮次版本号，每次状态变更自动加 1，用于并发冲突检查。 */
   revision: number;
+  /** 控制权计数；其他设备接管（`claim`）时加 1，旧控制端的后续写操作会被拒绝。 */
   controlEpoch: number;
+  /** 当前控制端标识（设备 ID 或 `agent:<sessionId>`）。 */
   controllerIdentity: string;
   createdAt: string;
   updatedAt: string;
   entries: FlashcardStudyEntry[];
   currentEntryId: string | null;
   face: FlashcardStudyFace;
+  /** 最近一次推进操作的标识，用于校验 `undo` 目标是否仍为栈顶操作。 */
   lastAdvanceOperationId: string | null;
 };
 
+/** 不含 `entries` 数组的轮次摘要，随快照发给前端以减小传输体积。 */
 export type FlashcardStudyRoundSummary = {
   roundId: string;
   schemaVersion: number;
@@ -76,6 +99,9 @@ export type FlashcardStudyRoundSummary = {
 };
 
 /**
+ * 发给当前请求端的当前卡片内容视图。
+ * 始终带 `back` 以便前端在本地翻面看答案；下一张卡的 `nextShell` 保持空白以防提前剧透。
+ *
  * Current-card projection for the requesting principal.
  * Always includes `back` so flip can reveal locally; next-shell must stay blank.
  */
@@ -97,10 +123,11 @@ export type FlashcardStudyContentProjection = {
   sourceExcerpt?: string;
   tags?: string[];
   sequenceId?: string;
-  /** Scheduled ReviewState.revision observed for this entry. */
+  /** 该条目观测到的定时复习 `ReviewState.revision`。Scheduled ReviewState.revision observed for this entry. */
   reviewStateRevision?: number;
 };
 
+/** 下一张卡片的占位信息（不含题面与答案），供前端预渲染切卡动画而不剧透待评卡片。 */
 export type FlashcardStudyNextShell = {
   entryId: string;
   itemId: string;
@@ -110,6 +137,9 @@ export type FlashcardStudyNextShell = {
 };
 
 /**
+ * 仅在顺序浏览（`sequence`）模式下下发的整组卡片清单，供缩略图条与总览网格本地翻面。
+ * 定时复习（`scheduled`）模式刻意省略此字段，防止评分前提前看到到期队列。
+ *
  * Full-set projection for sequence browse rounds only. Powers the stacked
  * thumbnail strip and the overview grid, both of which flip locally without
  * touching Host state. Scheduled rounds omit the roster so the due queue can
@@ -125,17 +155,19 @@ export type FlashcardStudyRosterEntry = {
   back?: string;
 };
 
+/** 请求主体相对于当前学习轮次的控制权状态。 */
 export type FlashcardStudyAccessState = {
   hasControl: boolean;
   controllerIdentity: string;
   controlEpoch: number;
 };
 
+/** 下发给客户端的学习工作台完整视图快照。 */
 export type FlashcardStudySnapshot = {
   round: FlashcardStudyRoundSummary;
   current?: FlashcardStudyContentProjection;
   nextShell?: FlashcardStudyNextShell;
-  /** Sequence browse only; absent in scheduled rounds. */
+  /** 仅顺序浏览模式存在；定时复习模式缺省。Sequence browse only; absent in scheduled rounds. */
   roster?: FlashcardStudyRosterEntry[];
   counts: FlashcardStudyCounts;
   canUndo: boolean;
@@ -143,18 +175,22 @@ export type FlashcardStudySnapshot = {
   access: FlashcardStudyAccessState;
 };
 
+/** 撤销单步操作所需的前后镜像，包含轮次全量状态及（定时模式下的）FSRS 复习状态。 */
 export type FlashcardStudyUndoImage = {
   round: FlashcardStudyRound;
   reviewState?: ReviewState;
 };
 
+/** 写操作记录的结果：成功（带最新快照）、被拒绝（带错误码与原因）或未找到。 */
 export type FlashcardStudyOperationResult =
   | { status: 'success'; snapshot: FlashcardStudySnapshot }
   | { status: 'rejected'; error: string; code: string }
   | { status: 'not-found' };
 
+/** 持久化的写操作日志，用于按 `idempotencyKey` 重放结果并支持最近一步 `undo` 撤销。 */
 export type FlashcardStudyOperation = {
   idempotencyKey: string;
+  /** 请求内容摘要；同一 key 搭配不同请求内容时会触发 `StudyOperationConflictError`。 */
   payloadDigest: string;
   hostTimestamp: string;
   beforeRevision: number;
@@ -166,8 +202,10 @@ export type FlashcardStudyOperation = {
   reviewStateRevisionAfter?: number;
 };
 
+/** 学习目录页卡片磁贴类型：单卡（`single`）或序列卡组（`set`）。 */
 export type FlashcardStudyTileKind = 'single' | 'set';
 
+/** 学习目录页的单个磁贴摘要。 */
 export type FlashcardStudyTileSummary = {
   kind: FlashcardStudyTileKind;
   id: string;
@@ -177,6 +215,7 @@ export type FlashcardStudyTileSummary = {
   deck?: string;
 };
 
+/** 尚未结束（`active` 或 `paused`）的学习轮次摘要，供用户在目录页继续学习。 */
 export type FlashcardStudyUnfinishedRoundSummary = {
   roundId: string;
   mode: FlashcardStudyMode;
@@ -187,6 +226,7 @@ export type FlashcardStudyUnfinishedRoundSummary = {
   counts: FlashcardStudyCounts;
 };
 
+/** 学习工作台目录分页响应，聚合可学磁贴、到期/新卡计数与未完成轮次。 */
 export type FlashcardStudyCatalogPage = {
   tiles: FlashcardStudyTileSummary[];
   dueCount: number;
@@ -203,6 +243,7 @@ const SEQUENCE_SCOPE_KINDS: ReadonlySet<FlashcardStudyScope['kind']> = new Set([
 ]);
 const SCHEDULED_SCOPE_KINDS: ReadonlySet<FlashcardStudyScope['kind']> = new Set(['all', 'deck']);
 
+/** 检查学习模式与范围类型是否兼容：`sequence` 仅接受 `item/sequence/selection`，`scheduled` 仅接受 `all/deck`。 */
 export function isFlashcardStudyModeScopeCompatible(
   mode: FlashcardStudyMode,
   scope: FlashcardStudyScope,
@@ -211,6 +252,7 @@ export function isFlashcardStudyModeScopeCompatible(
   return SCHEDULED_SCOPE_KINDS.has(scope.kind);
 }
 
+/** 根据轮次条目列表实时派生总数、已处理、已失效与剩余计数。 */
 export function computeFlashcardStudyCounts(
   entries: readonly FlashcardStudyEntry[],
 ): FlashcardStudyCounts {
@@ -224,6 +266,7 @@ export function computeFlashcardStudyCounts(
   return { total, processed, invalidated, remaining: total - processed - invalidated };
 }
 
+/** 检查 `FlashcardStudyCounts` 各计数字段是否合法且满足 `remaining === total - processed - invalidated`，返回问题列表（空数组表示合法）。 */
 export function validateFlashcardStudyCounts(counts: FlashcardStudyCounts): string[] {
   const issues: string[] = [];
   for (const [key, value] of Object.entries(counts) as Array<[keyof FlashcardStudyCounts, number]>) {
@@ -247,6 +290,7 @@ export function validateFlashcardStudyCounts(counts: FlashcardStudyCounts): stri
   return issues;
 }
 
+/** 检查完整 `FlashcardStudyRound` 的结构一致性（版本号、模式与范围搭配、条目 ID 去重、定时模式必填字段等），返回问题列表。 */
 export function validateFlashcardStudyRound(round: FlashcardStudyRound): string[] {
   const issues: string[] = [];
   if (round.schemaVersion !== FLASHCARD_STUDY_ROUND_SCHEMA_VERSION) {
@@ -279,6 +323,7 @@ export function validateFlashcardStudyRound(round: FlashcardStudyRound): string[
   return issues;
 }
 
+/** 指定的学习轮次不存在时抛出的错误。 */
 export class StudyRoundNotFoundError extends PiwinError {
   readonly roundId: string;
 
@@ -290,6 +335,7 @@ export class StudyRoundNotFoundError extends PiwinError {
   }
 }
 
+/** 写操作携带的 `expectedRevision` 与服务端当前轮次版本号不一致时抛出的并发冲突错误。 */
 export class StudyRevisionConflictError extends PiwinError {
   readonly roundId: string;
   readonly expectedRevision: number;
@@ -307,6 +353,7 @@ export class StudyRevisionConflictError extends PiwinError {
   }
 }
 
+/** 当前设备或 Agent 已失去该学习轮次控制权（`controlEpoch` 过期或被其他主体抢占）时抛出。 */
 export class StudyControlLostError extends PiwinError {
   readonly roundId: string;
 
@@ -318,6 +365,7 @@ export class StudyControlLostError extends PiwinError {
   }
 }
 
+/** 学习过程中目标卡片内容发生变更（`contentVersion` 不匹配），要求退回题面重新作答时抛出。 */
 export class StudyContentChangedError extends PiwinError {
   readonly entryId: string;
 
@@ -331,6 +379,7 @@ export class StudyContentChangedError extends PiwinError {
   }
 }
 
+/** 撤销操作无法执行（如无最近推进记录、目标操作已过期或关联 FSRS 状态已被外部修改）时抛出。 */
 export class StudyUndoConflictError extends PiwinError {
   readonly roundId: string;
 
@@ -346,6 +395,7 @@ export class StudyUndoConflictError extends PiwinError {
   }
 }
 
+/** 同一 `idempotencyKey` 被用于不同请求内容（`payloadDigest` 不一致）时抛出的冲突错误。 */
 export class StudyOperationConflictError extends PiwinError {
   readonly idempotencyKey: string;
 
@@ -359,6 +409,7 @@ export class StudyOperationConflictError extends PiwinError {
   }
 }
 
+/** 学习轮次本地存储读写失败时抛出的错误。 */
 export class StudyStorageError extends PiwinError {
   constructor(detail: string) {
     super('StudyStorageError', `Study storage failed: ${detail}`, {

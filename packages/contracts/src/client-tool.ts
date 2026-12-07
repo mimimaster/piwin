@@ -1,4 +1,9 @@
 /**
+ * 客户端设备工具的能力协商与直连消息定义（如手机端读取 Apple Health）。
+ *
+ * 这类消息仅在 Host 与目标设备间点对点传输，不走 HostPush 的排序、重放或快照恢复流程。
+ */
+/**
  * Negotiated client-device tool wire: capability advertisement, direct
  * request/result/cancel frames, and the transport-neutral execution port.
  *
@@ -6,30 +11,44 @@
  * sequencing, replay, hydration, or snapshots.
  */
 
+/** Apple Health 上下文读取的能力标识。 */
 export const APPLE_HEALTH_READ_CONTEXT_CAPABILITY_ID = 'apple-health.read-context.v1';
 
+/** 单台设备最多可上报的能力数量。 */
 export const MAX_CLIENT_TOOL_CAPABILITIES = 32;
 export const MAX_CLIENT_TOOL_CAPABILITY_ID_CHARS = 128;
+/** 请求帧和取消帧的最大字节数（32 KiB）。 */
 export const MAX_CLIENT_TOOL_REQUEST_BYTES = 32 * 1024;
+/** 结果帧的最大字节数（128 KiB）。 */
 export const MAX_CLIENT_TOOL_RESULT_BYTES = 128 * 1024;
+/** 能力列表帧的最大字节数（8 KiB）。 */
 export const MAX_CLIENT_TOOL_CAPABILITIES_FRAME_BYTES = 8 * 1024;
+/** 单次设备工具调用的默认超时时间（120 秒）。 */
 export const CLIENT_TOOL_DEFAULT_DEADLINE_MS = 120_000;
+/** 单次设备工具调用允许设置的最大超时时间（180 秒）。 */
 export const CLIENT_TOOL_MAX_DEADLINE_MS = 180_000;
+/** 校验设备时间戳时允许的时钟偏差（±10 分钟）。 */
 export const CLIENT_TOOL_CLOCK_SKEW_MS = 10 * 60 * 1000;
+/** Host 同时允许挂起的客户端工具请求总数上限。 */
 export const MAX_CLIENT_TOOL_PENDING_HOST = 32;
+/** 单台设备同时允许挂起的 Apple Health 请求上限（每次仅处理 1 个）。 */
 export const MAX_APPLE_HEALTH_PENDING_PER_DEVICE = 1;
 export const MAX_CLIENT_TOOL_ID_CHARS = 256;
+/** 参数与结果 JSON 递归校验的最大嵌套深度，防止过深嵌套。 */
 export const MAX_CLIENT_TOOL_JSON_DEPTH = 8;
 
+/** 客户端工具消息解析结果：成功返回 `value`，失败返回可读原因 `reason`。 */
 export type ClientToolParseResult<T> =
   | { ok: true; value: T }
   | { ok: false; reason: string };
 
+/** 设备端上报的单条能力项（如 `{ id: 'apple-health.read-context.v1', version: 1 }`）。 */
 export type ClientToolCapabilityAdvertisement = {
   id: string;
   version: number;
 };
 
+/** 展示给移动端用户的操作确认文案（如指标名、时间段），由 Host 生成，防止提示词注入篡改界面。 */
 export type ClientToolRequestDisplay = {
   title: '读取 Apple Health';
   metricLabels: string[];
@@ -42,6 +61,7 @@ export type ClientToolRequestDisplay = {
   explicitTurnIntent: boolean;
 };
 
+/** Host 发给客户端设备的工具执行请求帧。 */
 export type ClientToolRequestFrame = {
   type: 'client-tool/request';
   requestId: string;
@@ -55,6 +75,7 @@ export type ClientToolRequestFrame = {
   display: ClientToolRequestDisplay;
 };
 
+/** 客户端设备执行工具后的结果状态（如 `success`、`permission-denied`、`cancelled`）。 */
 export type ClientToolResultStatus =
   | 'success'
   | 'permission-denied'
@@ -64,6 +85,7 @@ export type ClientToolResultStatus =
   | 'cancelled'
   | 'failed';
 
+/** 工具执行失败时的具体错误码（如 `local-policy-denied`、`deadline-expired`），需与对应的失败状态匹配。 */
 export type ClientToolResultErrorCode =
   | 'local-policy-denied'
   | 'user-presence-required'
@@ -73,6 +95,7 @@ export type ClientToolResultErrorCode =
   | 'deadline-expired'
   | 'cancelled';
 
+/** 客户端设备回传的执行结果帧：`success` 时必须提供 `result` 且不能带 `errorCode`，失败时则相反。 */
 export type ClientToolResultFrame = {
   type: 'client-tool/result';
   requestId: string;
@@ -82,30 +105,35 @@ export type ClientToolResultFrame = {
   errorCode?: ClientToolResultErrorCode;
 };
 
+/** Host 主动取消客户端工具调用的原因（如用户中止 `run-aborted`、超时 `deadline`）。 */
 export type ClientToolCancelReason =
   | 'run-aborted'
   | 'deadline'
   | 'connection-replaced'
   | 'host-shutdown';
 
+/** Host 发给客户端设备的取消帧。 */
 export type ClientToolCancelFrame = {
   type: 'client-tool/cancel';
   requestId: string;
   reason: ClientToolCancelReason;
 };
 
+/** 客户端设备建连后发送的能力列表帧。 */
 export type ClientToolCapabilitiesFrame = {
   type: 'client-tool/capabilities';
   capabilities: readonly ClientToolCapabilityAdvertisement[];
   sentAt: string;
 };
 
+/** 客户端工具通道上所有消息帧的联合类型（请求、结果、取消、能力列表）。 */
 export type ClientToolWireFrame =
   | ClientToolRequestFrame
   | ClientToolResultFrame
   | ClientToolCancelFrame
   | ClientToolCapabilitiesFrame;
 
+/** Host 内部通过 `ClientToolExecutionPort` 发起设备工具调用的请求参数。 */
 export type ClientToolExecutionRequest = {
   capabilityId: string;
   sessionId: string;
@@ -117,6 +145,7 @@ export type ClientToolExecutionRequest = {
   display: ClientToolRequestDisplay;
 };
 
+/** Host 汇总后的客户端工具失败原因（如设备离线 `client-device-unavailable`、超时 `client-tool-timeout`）。 */
 export type ClientToolExecutionFailureReason =
   | 'client-device-unavailable'
   | 'client-device-disconnected'
@@ -128,6 +157,7 @@ export type ClientToolExecutionFailureReason =
   | 'invalid-client-result'
   | 'client-tool-failed';
 
+/** 客户端工具调用结果：成功返回设备 ID 与结果数据，失败返回原因与是否可重试。 */
 export type ClientToolExecutionOutcome =
   | { ok: true; deviceId: string; completedAt: string; result: Record<string, unknown> }
   | {
@@ -136,6 +166,7 @@ export type ClientToolExecutionOutcome =
       retryable: boolean;
     };
 
+/** 与传输方式无关的客户端工具执行接口，由 Host 运行时注入具体通道实现。 */
 export interface ClientToolExecutionPort {
   execute(
     request: ClientToolExecutionRequest,
@@ -192,6 +223,7 @@ const COMPATIBLE_ERROR_CODES: Record<
 
 const FORBIDDEN_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+/** 检查能力 ID 是否符合字符集与长度要求（如 `apple-health.read-context.v1`）。 */
 export function isValidClientToolCapabilityId(id: string): boolean {
   return (
     id.length > 0 &&
@@ -200,6 +232,7 @@ export function isValidClientToolCapabilityId(id: string): boolean {
   );
 }
 
+/** 解析并去重设备上报的能力列表，拒绝未知字段与非法版本号。 */
 export function parseClientToolCapabilityAdvertisements(
   value: unknown,
 ): ClientToolParseResult<{ capabilities: readonly ClientToolCapabilityAdvertisement[] }> {
@@ -238,6 +271,7 @@ export function parseClientToolCapabilityAdvertisements(
   return { ok: true, value: { capabilities } };
 }
 
+/** 解析 `client-tool/request` 帧，校验各 ID、超时范围、纯 JSON 参数以及展示文案。 */
 export function parseClientToolRequestFrame(
   value: unknown,
 ): ClientToolParseResult<ClientToolRequestFrame> {
@@ -312,6 +346,7 @@ export function parseClientToolRequestFrame(
   };
 }
 
+/** 解析 `client-tool/result` 帧，校验状态与 `result`/`errorCode` 是否匹配且互斥。 */
 export function parseClientToolResultFrame(
   value: unknown,
 ): ClientToolParseResult<ClientToolResultFrame> {
@@ -390,6 +425,7 @@ export function parseClientToolResultFrame(
   };
 }
 
+/** 解析 `client-tool/cancel` 帧。 */
 export function parseClientToolCancelFrame(
   value: unknown,
 ): ClientToolParseResult<ClientToolCancelFrame> {
@@ -416,6 +452,7 @@ export function parseClientToolCancelFrame(
   };
 }
 
+/** 解析 `client-tool/capabilities` 帧。 */
 export function parseClientToolCapabilitiesFrame(
   value: unknown,
 ): ClientToolParseResult<ClientToolCapabilitiesFrame> {
@@ -442,6 +479,7 @@ export function parseClientToolCapabilitiesFrame(
   };
 }
 
+/** 按 `type` 字段分发并解析任意客户端工具消息帧。 */
 export function parseClientToolWireFrame(
   value: unknown,
 ): ClientToolParseResult<ClientToolWireFrame> {
@@ -462,6 +500,7 @@ export function parseClientToolWireFrame(
   }
 }
 
+/** 返回指定消息帧类型对应的最大字节上限（如结果帧 128 KiB、请求帧 32 KiB）。 */
 export function clientToolFrameByteCap(type: ClientToolWireFrame['type']): number {
   switch (type) {
     case 'client-tool/request':
@@ -475,6 +514,7 @@ export function clientToolFrameByteCap(type: ClientToolWireFrame['type']): numbe
   }
 }
 
+/** 判断设备上报的 RFC 3339 时间戳是否落在请求签发到截止时间的允许时钟偏差内。 */
 export function isClientToolTimestampWithinSkew(input: {
   timestamp: string;
   issuedAtMs: number;
@@ -492,10 +532,12 @@ export function isClientToolTimestampWithinSkew(input: {
   return timestampMs >= input.issuedAtMs - skewMs && timestampMs <= input.deadlineAtMs + skewMs;
 }
 
+/** 判断输入是否为合法的 RFC 3339 时间戳（如 `2026-01-01T00:00:00Z`）。 */
 export function isRfc3339Timestamp(value: unknown): value is string {
   return isRfc3339(value);
 }
 
+/** 递归检查值是否为安全纯 JSON（限制嵌套深度，并拒绝 `__proto__`/`constructor`/`prototype` 键）。 */
 export function isPlainJsonValue(value: unknown, depth: number): boolean {
   if (depth > MAX_CLIENT_TOOL_JSON_DEPTH) {
     return false;

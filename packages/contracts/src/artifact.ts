@@ -1,4 +1,8 @@
 /**
+ * Artifact 功能的公共配置、能力计算、体积上限、代码围栏语言别名和模型提示词协议。
+ * 供 Host 组装提示词、Desktop/CLI 判断渲染开关以及 `@piwin/artifact` 沙箱运行时共同使用。
+ */
+/**
  * Artifact constants, configuration types, and model-facing protocol
  * shared across packages. Renderer runtime lives in @piwin/artifact.
  */
@@ -14,6 +18,11 @@ import { formatArtifactVizKitReference } from './artifact-viz-kit.js';
 // ---------------------------------------------------------------------------
 
 /**
+ * 控制 Agent 何时主动生成 Artifact：
+ * - `automatic`：模型按内容决定输出普通 Markdown、Inline 卡片还是右侧 Canvas 面板
+ * - `explicit-only`：只在用户明确提出需求时生成（如“画个交互图”“做个页面原型”）
+ */
+/**
  * Controls when the agent proactively generates artifacts.
  *
  * - `automatic`: the agent decides based on content value whether to use
@@ -24,6 +33,11 @@ import { formatArtifactVizKitReference } from './artifact-viz-kit.js';
 export type ArtifactTriggerMode = 'automatic' | 'explicit-only';
 
 /**
+ * Artifact 决策提示词的来源：
+ * - `default`：使用 piwin 内置标准决策提示词，随版本自动更新
+ * - `custom`：用用户填写的 `customPrompt` 替换内置决策段落
+ */
+/**
  * Whether the built-in or user-authored decision prompt is used.
  *
  * - `default`: piwin maintains the canonical prompt; upgrades apply automatically.
@@ -31,9 +45,15 @@ export type ArtifactTriggerMode = 'automatic' | 'explicit-only';
  */
 export type ArtifactPromptMode = 'default' | 'custom';
 
+/** Artifact 在界面中的展示位置（写在代码围栏属性里）：`inline` 嵌在对话流中，`canvas` 打开在右侧画布面板。 */
 /** Where an artifact is rendered in the product UI. Declared in the fence. */
 export type ArtifactSurface = 'inline' | 'canvas';
 
+/**
+ * 按会话场景区分 Artifact 开关的键，与 `SessionScope.kind` 一一对应，确保 Host 和 Desktop 的判断一致：
+ * - `general`：通用对话（素笺 / 无仓库目录）
+ * - `project`：项目目录内的代码会话
+ */
 /**
  * Product-level artifact configuration stored under `~/.piwin/config.json`.
  */
@@ -47,17 +67,25 @@ export type ArtifactSurface = 'inline' | 'canvas';
  */
 export type ArtifactScopeKey = 'general' | 'project';
 
+/** 单个会话场景下各展示区域的启用开关。 */
 /** Per-surface switches inside one scope. */
 export type ArtifactSurfaceSwitches = {
+  /** 是否允许在对话流里内联渲染 Inline Artifact（如对比表、小图表）。 */
   /** Inline Artifacts rendered in the chat column. */
   inline: boolean;
+  /** 是否允许在右侧画布面板打开 Canvas Artifact（如审查报告、完整原型）。 */
   /** Right-side Canvas Artifacts. */
   canvas: boolean;
 };
 
+/** 按会话场景（`general` / `project`）分别配置的展示开关；旧配置缺少某项时按出厂默认值补齐。 */
 /** Per-scope surface switches. A missing entry keeps every surface on. */
 export type ArtifactScopesConfig = Record<ArtifactScopeKey, ArtifactSurfaceSwitches>;
 
+/**
+ * 结合总开关与当前会话场景开关计算出的最终可用 Artifact 能力。
+ * 当总开关关闭，或当前场景下 `inline` 与 `canvas` 都关闭时，`enabled` 必为 `false`。
+ */
 /**
  * Effective Artifact capability for one session/generation: the master switch
  * intersected with the session's scope switches. `enabled` is false when the
@@ -69,6 +97,7 @@ export type ResolvedArtifactCapability = {
   canvas: boolean;
 };
 
+/** 全部 Artifact 展示区域均关闭的常量配置。 */
 /** No Artifact surface at all. */
 export const DISABLED_ARTIFACT_CAPABILITY: ResolvedArtifactCapability = {
   enabled: false,
@@ -76,6 +105,7 @@ export const DISABLED_ARTIFACT_CAPABILITY: ResolvedArtifactCapability = {
   canvas: false,
 };
 
+/** Inline 与 Canvas 均开启的常量配置（出厂默认及独立调用时的回退值）。 */
 /** Every surface on — the shipped default and the isolated-caller fallback. */
 export const FULL_ARTIFACT_CAPABILITY: ResolvedArtifactCapability = {
   enabled: true,
@@ -83,32 +113,50 @@ export const FULL_ARTIFACT_CAPABILITY: ResolvedArtifactCapability = {
   canvas: true,
 };
 
+/**
+ * 存储在 `~/.piwin/config.json`（`PiwinConfig.artifact`）里的全局 Artifact 配置。
+ */
 export type ArtifactConfig = {
+  /** 总开关；关闭后不再向模型注入 Artifact 提示词，也不走沙箱解析和渲染流程。 */
   /** Master switch. When false, no artifact prompt is injected and the heavy path is disabled. */
   enabled: boolean;
+  /**
+   * 总开关之下的分场景展示开关（如项目会话默认只开 Canvas）；可选，用于兼容旧版 `config.json`。
+   */
   /**
    * Per-scope surface switches below the master switch. Optional so older
    * `config.json` files keep working: a missing scope or surface means "on".
    */
   scopes?: ArtifactScopesConfig;
+  /** 触发方式：模型自主判断（`automatic`）或只在用户明确要求时生成（`explicit-only`）。 */
   /** Proactive vs. explicit-only artifact generation. */
   triggerMode: ArtifactTriggerMode;
+  /** 决策提示词配置（控制何时生成 Artifact 以及放到 Inline 还是 Canvas）。 */
   /** Decision prompt configuration (trigger + surface routing). */
   decisionPrompt: {
     mode: ArtifactPromptMode;
+    /** 仅在 `mode === 'custom'` 时使用；为空或纯空白时自动回退到内置默认提示词。 */
     /** Used only when mode is 'custom'. Empty string falls back to default. */
     customPrompt: string;
   };
+  /** 单个 Artifact 源码的最大字节数限制，防止超大内容拖垮解析和沙箱。 */
   /** Security byte cap for artifact evaluation. */
   maxBytes: number;
+  /**
+   * 为 `true`（默认）时拦截外部 `<script src>` 并阻止渲染；若 `blockExternalResources` 已为 `true` 则已包含此限制。
+   */
   /**
    * When true (default), an external `<script src>` blocks render.
    * Ignored when {@link blockExternalResources} is also true — that already
    * covers scripts.
    */
   blockExternalScripts?: boolean;
+  /** 为 `true`（默认）时拦截所有外部网络资源请求（如外链图片、字体、脚本）并阻止渲染。 */
   /** When true (default), any external resource blocks render. */
   blockExternalResources?: boolean;
+  /**
+   * 内部风格开关（不在设置页展示）：`model` 允许模型选用 `style="expressive"`，`host-only` 强制全部采用宿主风格。
+   */
   /**
    * Internal switch, not in Settings. `model` (default) lets the model pick
    * `style="expressive"`; `host-only` renders everything under host style.
@@ -116,15 +164,18 @@ export type ArtifactConfig = {
   styleModes?: ArtifactStyleModes;
 };
 
+/** Artifact 视觉风格开关：`model` 允许模型自行选用 `style="expressive"`，`host-only` 强制统一使用宿主风格。 */
 export type ArtifactStyleModes = 'model' | 'host-only';
 
 // ---------------------------------------------------------------------------
 // Artifact language aliases and runtime constants
 // ---------------------------------------------------------------------------
 
+/** 要求模型输出的标准 HTML Artifact 代码围栏语言名（`artifact-html`）；历史兼容别名不写入提示词。 */
 /** Canonical model-output fence language. Parser-input aliases are not prompt-facing. */
 export const CANONICAL_ARTIFACT_LANGUAGE = 'artifact-html' as const;
 
+/** 解析器识别的 HTML Artifact 围栏语言别名列表（包含标准名 `artifact-html` 和历史兼容名如 `ui-html`）。 */
 export const ARTIFACT_LANGUAGE_ALIASES = [
   CANONICAL_ARTIFACT_LANGUAGE,
   'artifact_html',
@@ -133,27 +184,40 @@ export const ARTIFACT_LANGUAGE_ALIASES = [
   'html-artifact',
 ] as const;
 
+/** 可直接作为原生 HTML Artifact 识别的围栏语言名（`html`、`htm`）。 */
 export const NATIVE_HTML_ARTIFACT_LANGUAGES = ['html', 'htm'] as const;
 
+/** 可直接作为原生 SVG Artifact 识别的围栏语言名（`svg`）。 */
 export const NATIVE_SVG_ARTIFACT_LANGUAGES = ['svg'] as const;
 
+/** 默认单个 Artifact 源码体积上限（100 KiB）。 */
 export const DEFAULT_MAX_ARTIFACT_BYTES = 100 * 1024;
 
+/** 完整沙箱 HTML 文档的体积上限（2 MiB，包含内嵌图片、运行时脚本和主题样式）。 */
 /** Complete sandbox document, including embedded media and runtime/theme. */
 export const MAX_ARTIFACT_DOCUMENT_BYTES = 2 * 1024 * 1024;
 
+/** 按需向模型返回 Artifact 规则与内置套件语法的 Host 工具名（`artifact_instructions`）。 */
 /** Host tool that returns the decision policy + runtime contract on demand. */
 export const ARTIFACT_INSTRUCTIONS_TOOL_NAME = 'artifact_instructions' as const;
 
+/**
+ * 客户端在 `PromptInput.artifactKit` 上声明的渲染器版本号（`1` 表示支持扩展主题变量、`style` 与内置套件的 v14 规则）。
+ */
 /**
  * Renderer generation a shell advertises on `PromptInput.artifactKit`.
  * 1 = renders runtime contract v14 (extended tokens, `style`, built-in kit).
  */
 export const ARTIFACT_KIT_VERSION = 1 as const;
 
+/** Kit v1 内置图标名称列表（如 `check`、`code`、`git`）；`@piwin/artifact` 必须精确实现这里的全部图标（由测试校验）。 */
 /** Kit v1 icon names; `@piwin/artifact` draws exactly this set (checked by test). */
 export const ARTIFACT_KIT_V1_ICONS = ['activity', 'alert', 'arrow-down', 'arrow-left', 'arrow-right', 'arrow-up', 'book', 'bookmark', 'brain', 'bug', 'calendar', 'chart', 'check', 'check-circle', 'clock', 'cloud', 'code', 'coffee', 'database', 'doc', 'download', 'external', 'eye', 'file', 'flame', 'folder', 'fork', 'git', 'globe', 'heart', 'image', 'info', 'leaf', 'link', 'lock', 'minus', 'moon', 'pause', 'pin', 'play', 'plus', 'refresh', 'search', 'server', 'settings', 'shield', 'star', 'sun', 'table', 'target', 'terminal', 'trend-down', 'trend-up', 'user', 'users', 'warn', 'x', 'x-circle', 'zap'] as const;
 
+/**
+ * 汇总生成按需下发给模型的完整 Artifact 内置套件参考（通过 `artifact_instructions` 返回，不占常驻提示词）。
+ * 包含 Report Kit、内置图标、图表、脚本 API、Diagram Kit、Viz Kit、Interact Kit 与 Component Kit 的用法。
+ */
 /**
  * Kit reference returned by `artifact_instructions` (not resident: the
  * resident contract only carries the one-line pointer).
@@ -179,14 +243,19 @@ export function formatArtifactKitReference(): string {
   ].join('\n');
 }
 
+/** 当 `artifact.styleModes === 'host-only'` 时附加在指令开头的约束，要求所有 Artifact 统一使用 `style="host"`。 */
 /** Trigger constraint prefixed onto instructions whenever triggerMode is explicit-only. */
 /** Prefixed onto instructions when `artifact.styleModes` is `host-only`. */
 export const ARTIFACT_HOST_STYLE_ONLY_HINT =
   'Expressive style is off for this Host: every artifact fence uses `style="host"`.';
 
+/** 当 `triggerMode === 'explicit-only'` 时附加在指令开头的约束（不会被用户自定义决策提示词覆盖）。 */
 export const ARTIFACT_EXPLICIT_ONLY_HINT =
   'Use an Artifact only when the user explicitly requests an artifact, visualization, interactive page, prototype, or UI.';
 
+/**
+ * 当当前会话场景只开启了 Inline 展示时，附加在指令开头的限制提示（告知模型右侧 Canvas 不可用）。
+ */
 /**
  * Surface constraint prefixed onto instructions when the session's scope keeps
  * only the Inline surface. Like {@link ARTIFACT_EXPLICIT_ONLY_HINT} this is a
@@ -196,12 +265,20 @@ export const ARTIFACT_INLINE_ONLY_HINT =
   'Artifact surfaces for this session: Inline only (the right-side Canvas panel is unavailable). Every artifact is an Inline `artifact-html`/`svg` fence without a `surface` attribute, and the Canvas rules in the decision policy are inactive. Use Inline when a visualization helps, otherwise answer in Markdown.';
 
 /**
+ * 当当前会话场景只开启了 Canvas 展示时，附加在指令开头的限制提示（告知模型对话内联预览不可用）。
+ */
+/**
  * Surface constraint prefixed onto instructions when the session's scope keeps
  * only the Canvas surface.
  */
 export const ARTIFACT_CANVAS_ONLY_HINT =
   'Artifact surfaces for this session: Canvas only (the chat-column Artifact preview is unavailable). Every artifact declares `surface="canvas"`: standalone deliverables go there, and everything else stays ordinary Markdown.';
 
+/**
+ * 返回出厂默认的分场景 Artifact 展示开关：
+ * - `general`（通用对话）：Inline 与 Canvas 均开启
+ * - `project`（项目编程会话）：只开 Canvas，保持代码对话流简洁，独立报告或原型则在右侧画布打开
+ */
 /**
  * Shipped per-scope surface switches.
  *
@@ -217,6 +294,10 @@ export function createDefaultArtifactScopes(): ArtifactScopesConfig {
   };
 }
 
+/**
+ * 将全局总开关与指定会话场景的开关合并为最终生效的 `ResolvedArtifactCapability`。
+ * 配置尚未加载（`undefined`）或缺少对应场景字段时，按 `createDefaultArtifactScopes()` 回退到出厂默认值。
+ */
 /**
  * Resolve the master switch and the per-scope switches into the capability a
  * generation or a transcript render actually gets.
@@ -247,6 +328,9 @@ export function resolveArtifactCapability(
 }
 
 /**
+ * 根据最终能力返回单区域限制提示（如仅 Inline 或仅 Canvas）；双区域均可用或整体关闭时返回 `undefined`。
+ */
+/**
  * Constraint line describing a surface-restricted capability. Undefined when
  * both surfaces are available (nothing to override) or when nothing is
  * enabled (the instructions must not be injected at all).
@@ -263,6 +347,7 @@ export function resolveArtifactSurfaceHint(
   return capability.inline ? ARTIFACT_INLINE_ONLY_HINT : ARTIFACT_CANVAS_ONLY_HINT;
 }
 
+/** 生成出厂默认的完整 `ArtifactConfig`（默认开启 Artifact、自动触发、拦截外部脚本与外部资源）。 */
 export function createDefaultArtifactConfig(): ArtifactConfig {
   return {
     enabled: true,
@@ -282,6 +367,10 @@ export function createDefaultArtifactConfig(): ArtifactConfig {
 // Default artifact decision prompt
 // ---------------------------------------------------------------------------
 
+/**
+ * 内置标准 Artifact 决策提示词（用户可在设置中替换），指导模型判断何时用普通 Markdown、Inline Artifact 或 Canvas Artifact。
+ * 围栏格式、主题变量等渲染规则由 `formatArtifactProtocol` 单独提供，不在此重复。
+ */
 /**
  * The canonical artifact decision prompt. This is the *configurable* part
  * that tells the model when to choose Markdown vs. artifact, and when to
@@ -304,6 +393,9 @@ export const DEFAULT_ARTIFACT_DECISION_PROMPT = [
 ].join('\n');
 
 /**
+ * 根据配置返回实际生效的决策提示词：仅在 `custom` 模式且自定义文本非空时使用自定义内容，否则回退到内置默认提示词。
+ */
+/**
  * Resolves the effective artifact decision prompt based on configuration.
  * Falls back to the default prompt when custom mode is selected but the
  * custom prompt is empty.
@@ -322,6 +414,10 @@ export function resolveArtifactDecisionPrompt(config: ArtifactConfig): string {
 // Model-facing runtime protocol (fence format, theme, layout)
 // ---------------------------------------------------------------------------
 
+/**
+ * 生成面向模型的标准 Artifact 渲染规则文本（代码围栏写法、主题 CSS 变量、背景/视口流式规则及内置套件入口）。
+ * 生成的 HTML 围栏语言只写标准名 `artifact-html`，绝不暴露历史兼容别名。
+ */
 /**
  * Canonical output-surface rules. The only HTML fence language this formatter
  * may emit is `artifact-html`. Parser-input aliases stay out of prompts.
@@ -365,11 +461,18 @@ export function formatArtifactProtocol(): string {
 }
 
 /**
+ * 随决策提示词一并下发的固定 Artifact 渲染规则常量（由 `formatArtifactProtocol()` 生成）。
+ */
+/**
  * Fixed artifact runtime contract injected alongside the configurable
  * decision prompt. Always produced by `formatArtifactProtocol`.
  */
 export const ARTIFACT_RUNTIME_CONTRACT = formatArtifactProtocol();
 
+/**
+ * 拼装完整的面向模型 Artifact 指令：依次拼接硬性约束（如仅显式触发、仅宿主风格、仅单区域可用）、决策提示词和渲染规则。
+ * 当当前会话没有可用 Artifact 能力（`!capability.enabled`）时返回空字符串，调用方不应注入指令。
+ */
 /**
  * Full model-facing Artifact instructions: configured decision policy plus
  * the shared runtime protocol. `artifact_instructions` and any default

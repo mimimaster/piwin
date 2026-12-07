@@ -1,4 +1,8 @@
 /**
+ * 交互式学习 Artifact 套件（Interact Kit，ADR 0105）的组件类型和模型参考说明。
+ * 定义零 `eval`、零网络请求的声明式教学组件（如参数滑块实验室 `lab`、带纠错反馈的微测验 `quiz`、依赖关系透视图 `xray`），模型只需输出 JSON 即可在 `@piwin/artifact` 沙箱内渲染。
+ */
+/**
  * Interactive artifact kit (ADR 0105): declarative parameter sandboxes
  * (`data-piwin-lab`), inline micro-quizzes with misconception feedback and
  * progressive hints (`data-piwin-quiz`), and weighted token/segment arc
@@ -7,14 +11,30 @@
  * `@piwin/artifact` must implement every kind listed here (checked by test).
  */
 
+/**
+ * 支持的声明式交互学习组件类型：`lab`（参数实验室）、`quiz`（微测验与渐进提示）、`xray`（结构关系透视）。
+ * `@piwin/artifact` 必须实现这里的每一种组件（由单元测试校验）。
+ */
 export const ARTIFACT_INTERACT_KINDS = ['lab', 'quiz', 'xray'] as const;
 
+/** 交互式学习 Artifact 组件类型（`'lab' | 'quiz' | 'xray'`）。 */
 export type ArtifactInteractKind = (typeof ARTIFACT_INTERACT_KINDS)[number];
 
+/**
+ * 参数实验室（`data-piwin-lab`）支持的图表视图：
+ * - `dots`：样本点阵图（最多 400 格，如概率分布演示）
+ * - `bars`：实时对比条形图
+ * - `curve`：实时二维函数曲线图
+ */
 export const ARTIFACT_LAB_VIEW_KINDS = ['dots', 'bars', 'curve'] as const;
 
+/** 参数实验室支持的图表视图类型（`'dots' | 'bars' | 'curve'`）。 */
 export type ArtifactLabViewKind = (typeof ARTIFACT_LAB_VIEW_KINDS)[number];
 
+/**
+ * 生成按需下发给模型的 Interact Kit 字段参考（通过 `artifact_instructions` 返回，不占常驻提示词）。
+ * 说明 `data-piwin-lab`、`data-piwin-quiz`、`data-piwin-xray` 的 JSON 字段、安全算术表达式白名单以及 `ask` 追问草稿按钮的用法。
+ */
 /** Field reference returned by `artifact_instructions` (not resident). */
 export function formatArtifactInteractKitReference(): string[] {
   return [

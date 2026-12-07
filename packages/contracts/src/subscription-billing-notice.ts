@@ -1,15 +1,23 @@
 /**
+ * 第三方订阅 OAuth（如 Anthropic Claude）的 extra usage 计费说明与报错文案改写。
+ * 由 Desktop、CLI 与 Host 共用，保证登录提示、配额页和请求报错中的计费说明口径一致。
+ */
+/**
  * Anthropic bills third-party OAuth (Pi / piwin) from extra usage, not
  * Claude Pro/Max plan limits. Official clients keep the included pool.
  * Copy is shared so Desktop, CLI, and Host error rewrite stay aligned.
  */
 
+/** Claude Extra Usage 额度管理页链接。 */
 export const CLAUDE_EXTRA_USAGE_SETTINGS_URL = 'https://claude.ai/settings/usage';
 
+/** 第三方客户端需按 extra usage 计费（不走套餐内限额）的订阅 Provider 列表（当前为 `anthropic`）。 */
 export const THIRD_PARTY_EXTRA_USAGE_PROVIDER_IDS = ['anthropic'] as const;
 
+/** 计费提示文案支持的语言（中文 `zh-CN` 或英文 `en`）。 */
 export type SubscriptionBillingNoticeLocale = 'zh-CN' | 'en';
 
+/** 订阅计费提示的整套本地化文案（涵盖登录横幅、配额说明及报错改写）。 */
 export type SubscriptionBillingNoticeCopy = {
   kind: 'third-party-extra-usage';
   title: string;
@@ -25,10 +33,12 @@ export type SubscriptionBillingNoticeCopy = {
   errorExhausted: string;
 };
 
+/** 判断指定 Provider（如 `'anthropic'`）在第三方客户端中是否按 extra usage 计费。 */
 export function subscriptionUsesThirdPartyExtraUsage(providerId: string): boolean {
   return (THIRD_PARTY_EXTRA_USAGE_PROVIDER_IDS as readonly string[]).includes(providerId);
 }
 
+/** 判断模型配置是否受第三方 extra usage 计费影响（需同时满足 `source === 'subscription'`）。 */
 export function modelUsesThirdPartyExtraUsage(model: {
   providerId: string;
   source?: string;
@@ -36,6 +46,7 @@ export function modelUsesThirdPartyExtraUsage(model: {
   return model.source === 'subscription' && subscriptionUsesThirdPartyExtraUsage(model.providerId);
 }
 
+/** 按 Provider 与语言获取订阅计费提示文案；不涉及 extra usage 计费的 Provider 返回 `undefined`。 */
 export function getSubscriptionBillingNotice(
   providerId: string,
   locale: SubscriptionBillingNoticeLocale,
@@ -52,6 +63,7 @@ const EXTRA_USAGE_POLICY =
   /third-party|plan limits|claude\.ai\/settings\/usage/i;
 const EXTRA_USAGE_EXHAUSTED = /out of extra usage/i;
 
+/** 判断原始报错文本是否属于 Anthropic extra usage 策略限制或额度耗尽错误（如包含 `out of extra usage`）。 */
 export function isAnthropicExtraUsageErrorMessage(message: string): boolean {
   if (!EXTRA_USAGE_ERROR.test(message)) {
     return false;
@@ -59,6 +71,7 @@ export function isAnthropicExtraUsageErrorMessage(message: string): boolean {
   return EXTRA_USAGE_POLICY.test(message) || EXTRA_USAGE_EXHAUSTED.test(message);
 }
 
+/** 将 Anthropic 的原始 extra usage 报错改写为易懂的本地化提示（附管理页链接）；非此类错误返回 `undefined`。 */
 export function formatAnthropicExtraUsageError(
   message: string,
   locale: SubscriptionBillingNoticeLocale,

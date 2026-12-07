@@ -1,3 +1,11 @@
+/**
+ * @module ipc-commands-content
+ * 内容与工作区扩展类的 Host IPC 命令定义。
+ * 涵盖客户端发往 Host 的媒体存取、文件预览、语音转写与实时通话、Skills/Extensions/Prompts/MCP 管理、
+ * Git 操作、主题与桌宠、笔记与闪卡（含 Doc Cards）、PTY 终端、定时任务/Hooks/Todo、浏览器控制、
+ * 插件管理以及后台 Job 编排等命令（如 `media/save`、`git/commit`、`browser/navigate`）。
+ */
+
 import type { CronJob, HookDefinition, SessionTodoList } from './automation.js';
 import type { BrowserInputEvent, BrowserTargetIdentity } from './browser.js';
 import type { IndexFolderOptions, RetrieveOptions } from './doc-rag.js';
@@ -57,35 +65,67 @@ import type {
 } from './voice-live.js';
 
 /**
+ * 单次保存媒体文件的命令参数（如粘贴截图或拖拽 PDF）。
+ *
+ * 字节内容仅在 Desktop 发往 Host 时使用 base64 编码；
+ * Host 收到后会立即写入 `~/.piwin/media/`，调用方不得把 base64 直接拼进模型文本提示词。
+ *
  * Bytes are base64 only while crossing the desktop-to-host transport.
  * The host persists them immediately; callers must never put this payload in a model prompt.
  */
 export type MediaSaveCommandInput = {
+  /** 归属会话 ID。 */
   sessionId: string;
+  /** 媒体 MIME 类型（如 `image/png`、`application/pdf`）。 */
   mimeType: string;
+  /** 可选原始文件名（如 `screenshot.png`）。 */
   name?: string;
+  /** 可选附件内容分类（如图片、文档、音频）。 */
   contentKind?: import('./attachment.js').AttachmentContentKind;
+  /** 媒体来源（如 `paste` 粘贴、`drop` 拖拽、`generated` 工具生成）。 */
   source: SaveMediaInput['source'];
+  /** 仅用于跨 IPC 传输的 base64 字节数据。 */
   base64Data: string;
 };
 
 /**
+ * 读取媒体文件的命令参数（ADR 0052）。
+ *
+ * 始终使用逻辑标识（`sessionId` + `assetId`）定位文件，不接受 Host 绝对路径，
+ * 避免远程客户端获知或伪造宿主机路径。
+ *
  * Addressed by logical identity (sessionId + assetId) — never by a
  * host-absolute path — so remote clients can fetch vault bytes without
  * learning or forging host paths (ADR 0052).
  */
 export type MediaReadCommandInput = {
+  /** 归属会话 ID。 */
   sessionId: string;
+  /** 媒体资产 ID。 */
   assetId: string;
+  /** 可选最大读取字节数，防止单次响应过大。 */
   maxBytes?: number;
-  /** `thumb` returns a grid WebP sidecar. Default is the original file. */
+  /**
+   * 读取版本：`thumb` 返回网格预览用的 WebP 缩略图，默认返回原图/原文件。
+   * `thumb` returns a grid WebP sidecar. Default is the original file.
+   */
   variant?: MediaReadVariant;
-  /** 256 (dense) or 384 (standard). Ignored unless variant is `thumb`. */
+  /**
+   * 缩略图长边像素：`256`（紧凑）或 `384`（标准）；仅当 `variant` 为 `thumb` 时有效。
+   * 256 (dense) or 384 (standard). Ignored unless variant is `thumb`.
+   */
   thumbEdge?: MediaThumbEdge;
+  /** 分片读取的起始字节位置。 */
   offset?: number;
+  /** 分片读取的请求字节数。 */
   length?: number;
 };
 
+/**
+ * 内容与工作区扩展子系统的 Host IPC 命令集合。
+ * 包含媒体存储、文件预览、语音与实时通话、技能与扩展、MCP、Git、主题/桌宠、
+ * 笔记/闪卡/Doc Cards、PTY、市场、定时任务/Hooks/Todo、受控浏览器、插件与后台 Job 等命令。
+ */
 export type HostContentCommand =
   | { id?: string; type: 'media/save'; input: MediaSaveCommandInput }
   | { id?: string; type: 'media/save-begin'; input: MediaSaveBeginInput }

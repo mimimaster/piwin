@@ -1,9 +1,14 @@
+/**
+ * 外部智能体插件清单（v1 旧版声明与 v2 可执行清单）的纯结构解析与校验。
+ * 仅检查字段白名单、格式、路径安全性和体积上限；文件哈希校验、来源检查与平台匹配由安装器负责。
+ */
 import type {
   AgentPluginOutputDirectory,
   ExecutableAgentPluginManifest,
   LegacyAgentPluginManifest,
 } from './agent-plugin.js';
 
+/** 可执行插件产物允许的最大体积（32 MiB）。 */
 export const AGENT_PLUGIN_MAX_ARTIFACT_BYTES = 32 * 1024 * 1024;
 const MANIFEST_KEYS = ['schemaVersion', 'id', 'name', 'version', 'minHostVersion', 'protocol', 'protocolVersion',
   'minHostProtocolVersion', 'platforms', 'verifiedCliVersions', 'helpUrl', 'sourceRevision', 'artifact',
@@ -17,6 +22,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return Object.keys(value).every((key) => keys.includes(key));
 }
+/** 校验外部智能体插件 ID：小写字母开头，仅含小写字母、数字和连字符（最长 64 字符，如 `'grok'`），且不能为保留名 `'pi'`。 */
 export function isAgentPluginId(value: unknown): value is string {
   return typeof value === 'string' && value !== 'pi' && /^[a-z][a-z0-9-]{0,63}$/.test(value);
 }
@@ -27,6 +33,7 @@ function isHttpsUrl(value: unknown): value is string {
     return url.protocol === 'https:' && !url.username && !url.password && !url.hash;
   } catch { return false; }
 }
+/** 校验字面相对路径（如 `'outputs/img.png'`）：长度 1..512，按 `/` 分段后禁止 `.`、`..`、反斜杠与特殊字符。 */
 /** Literal filesystem-relative paths only; no URL decoding, backslashes or traversal aliases. */
 export function isAgentPluginRelativePath(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 512 &&
@@ -42,6 +49,10 @@ function parseOutputDirectory(value: unknown): AgentPluginOutputDirectory | unde
   return { id: value.id, base: value.base, relativePath: value.relativePath, kind: value.kind };
 }
 
+/**
+ * 解析媒体输出目录声明列表（最多 16 项，ID 不可重复），并检查路径模板占位符（如 `{backendSessionId}`）的安全性。
+ * 所有后端声明共用此校验，确保下载式插件与扩展内嵌后端以相同规则解析媒体目录。
+ */
 /**
  * Bounded, duplicate-free output directory list.
  *
@@ -63,6 +74,7 @@ export function parseOutputDirectories(
 
 const LEGACY_KEYS = ['schemaVersion', 'id', 'name', 'version', 'minHostVersion', 'protocol', 'recipe', 'platforms', 'verifiedCliVersions', 'helpUrl'];
 
+/** 解析 v1 旧版插件清单（如旧版 Grok 声明）：仅用于识别并引导用户迁移，不含可执行产物、不能启动。 */
 /** v1 is identifiable for an explicit migration offer. It has no artifact and cannot be launched. */
 export function parseLegacyAgentPluginManifest(value: unknown): LegacyAgentPluginManifest | undefined {
   if (!isRecord(value) || !hasOnlyKeys(value, LEGACY_KEYS) || value.schemaVersion !== 1 ||
@@ -81,6 +93,10 @@ export function parseLegacyAgentPluginManifest(value: unknown): LegacyAgentPlugi
   };
 }
 
+/**
+ * 解析并校验 v2 可执行智能体插件清单（仅做结构校验，不执行网络或文件 I/O）；
+ * 校验通过后按固定字段顺序返回对象，数组保持原声明顺序。
+ */
 /** Structural validation only: I/O digest/source/Host/platform checks belong to the installer. */
 export function parseExecutableAgentPluginManifest(value: unknown): ExecutableAgentPluginManifest | undefined {
   if (!isRecord(value) || !hasOnlyKeys(value, MANIFEST_KEYS) || value.schemaVersion !== 2 ||

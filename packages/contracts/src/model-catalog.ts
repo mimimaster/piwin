@@ -1,4 +1,12 @@
 /**
+ * 参考模型目录（Reference Model Catalog）与多模态生成模型注册表（由 Host 持有内存快照）。
+ *
+ * - 前端不直接导入 Pi 包，而是通过 IPC（`models/catalog/search`、`models/catalog/status`、
+ *   `models/catalog/sync`、`models/image-catalog/search`）查询只读参考目录；用户可编辑的模型列表仍在 `providers[].models`。
+ * - 内置图片生成（如 `gpt-image-1`、`FLUX.1-schnell`）、视频生成（如 `sora-2`、`veo-3`，ADR 0043）与实时语音模型的注册表、
+ *   查找及启发式识别函数，兼容混合中转网关与国产推理平台（如 SiliconFlow）的非标准模型 ID。
+ */
+/**
  * Reference model catalog types (Host-owned snapshot).
  * Writable catalog remains `providers[].models`. Apps never import Pi packages;
  * they query via IPC `models/catalog/search`, `models/catalog/status`, and
@@ -13,6 +21,10 @@ import type {
 import { isCloudCredentialProtocol } from './config.js';
 
 /**
+ * 返回云凭据协议（`amazon-bedrock`、`google-vertex`）对应的参考目录提供方 ID，以便按原样匹配平台模型 ID；
+ * 其他协议返回 `undefined`，表示在整个参考目录中搜索。
+ */
+/**
  * Catalog provider whose model ids a cloud platform row accepts verbatim
  * (Bedrock inference-profile ids, Vertex publisher ids). Other protocols
  * search the whole catalog.
@@ -21,7 +33,11 @@ export function platformCatalogProviderId(protocol: ModelProviderConfig['protoco
   return isCloudCredentialProtocol(protocol) ? protocol : undefined;
 }
 
+/** 对话参考模型目录中的单条模型信息（支持模态、上下文窗口、费率与推理能力）。 */
 export type ModelCatalogEntry = {
+  /**
+   * Pi 参考目录中的提供方 ID（如 `anthropic` / `openai`），仅用于展示与筛选，绝不直接写入 piwin 的 providerId。
+   */
   /**
    * Pi catalog provider id (anthropic / openai / …).
    * Display + filter only — never written as piwin provider id.
@@ -33,6 +49,7 @@ export type ModelCatalogEntry = {
   reasoning: boolean;
   contextWindow: number;
   maxTokens: number;
+  /** 每百万 token 价格（美元）。 */
   /** USD per million tokens. */
   cost: {
     input: number;
@@ -40,42 +57,58 @@ export type ModelCatalogEntry = {
     cacheRead: number;
     cacheWrite: number;
   };
+  /** 缺失定价的费率字段列表（缺失不代表免费；旧版目录快照可能省略此字段）。 */
   /** Missing rates are not free. Omitted in older catalog snapshots. */
   missingCostFields?: readonly (keyof ModelCatalogEntry['cost'])[];
 };
 
+/** `models/catalog/search` 命令的检索筛选条件。 */
 export type ModelCatalogSearchRequest = {
+  /** 按模型 ID 或名称的不区分大小写子串过滤；为空时不按文本过滤。 */
   /** Model id or name substring, case-insensitive. Empty = no text filter. */
   query?: string;
+  /** 仅匹配指定参考目录提供方（可选）。 */
   /** Match only this catalog provider (optional). */
   catalogProviderId?: string;
+  /** 要求模型输入模态包含指定类型（可选）。 */
   /** Require input to include this modality (optional). */
   inputIncludes?: ModelInputModality;
+  /** 返回条数上限（默认 50，最大 200）。 */
   /** Default 50, max 200. */
   limit?: number;
 };
 
+/** `models/catalog/search` 命令的返回结果及对应目录版本号。 */
 export type ModelCatalogSearchResult = {
   entries: ModelCatalogEntry[];
+  /** 目录版本标识（如 `pi-ai` 包版本号或 `models.dev` 快照 ID）。 */
   /** e.g. pi-ai package version, or models.dev snapshot id. */
   catalogVersion: string;
 };
 
+/** Host 当前内存中参考模型目录的数据来源（在线同步的 `models.dev` 或内置兜底 `pi-bootstrap`）。 */
 /** Where the Host in-memory reference catalog currently comes from. */
 export type ModelCatalogSource = 'models.dev' | 'pi-bootstrap';
 
+/** `models/catalog/status` 返回的当前目录快照元信息与条目计数。 */
 export type ModelCatalogStatus = {
   source: ModelCatalogSource;
   catalogVersion: string;
+  /** 最近一次远程同步的 ISO 时间戳；`pi-bootstrap` 内置快照时省略。 */
   /** ISO timestamp; omit for pi-bootstrap. */
   fetchedAt?: string;
   entryCount: number;
   imageEntryCount: number;
 };
 
+/** `models/catalog/sync` 同步成功时的返回数据（失败走标准 Host 错误响应）。 */
 /** Successful `models/catalog/sync` payload. Failures use the Host error response. */
 export type ModelCatalogSyncResult = ModelCatalogStatus & { ok: true };
 
+/**
+ * Pi 图像生成模型参考目录条目（通过 `models/image-catalog/search` 查询）。
+ * Pi 单独维护与对话模型分离的 `ImagesModel` 目录，此结构供图像生成设置页使用。
+ */
 /**
  * Pi image-generation model catalog projection.
  *
@@ -92,11 +125,13 @@ export type ImageModelCatalogEntry = {
   output: readonly ModelInputModality[];
 };
 
+/** `models/image-catalog/search` 命令的返回结果。 */
 export type ImageModelCatalogSearchResult = {
   entries: ImageModelCatalogEntry[];
   catalogVersion: string;
 };
 
+/** 提取模型 ID 中最后一个 `/` 之后的纯模型名片段（如 `"openai/gpt-image-1"` → `"gpt-image-1"`）。 */
 /**
  * Extract the model-name segment after the last `/`.
  * `"openai/gpt-image-1"` → `"gpt-image-1"`.
@@ -106,17 +141,26 @@ export function splitModelName(modelId: string): string {
   return index >= 0 ? modelId.slice(index + 1) : modelId;
 }
 
+/** 图像参考目录条目与已发现模型 ID 的单条匹配结果。 */
 export type SuggestionMatch = {
   entry: ImageModelCatalogEntry;
+  /** 命中的已发现模型原始 ID（用于展示）。 */
   /** The discovered model id that matched (for display). */
   matchedId: string;
 };
 
+/** `matchImageCatalog` 的三分法匹配结果：已匹配、未匹配，以及仅在发现列表中识别出的图像模型。 */
 export type SuggestionResult = {
+  /** 与已发现模型成功匹配的 Pi 图像目录条目。 */
   /** Pi image models that have a matching discovered model. */
   matched: SuggestionMatch[];
+  /** 未命中任何已发现模型的 Pi 图像目录条目。 */
   /** Pi image models with no matching discovered model. */
   unmatched: ImageModelCatalogEntry[];
+  /**
+   * 未匹配任何 Pi 目录条目、但经能力标签或启发式判断具备生图能力的已发现模型
+   * （常见于 SiliconFlow 或本地网关的自定义命名），应始终置顶展示在主下拉列表中。
+   */
   /**
    * Discovered models that look image-capable but did not match any Pi catalog
    * entry (common for SiliconFlow / local gateways whose ids differ from
@@ -129,6 +173,10 @@ export type SuggestionResult = {
 };
 
 /**
+ * 将 Pi 图像目录与已发现的模型 ID 按优先级（完整 ID → `/` 后片段 → 去标点归一 → 家族前缀，如 `flux.2-pro` ↔ `FLUX.1-schnell`）
+ * 分为 `matched`、`unmatched` 与 `discoveredOnly`。保持原目录顺序，且同一个发现 ID 不会被多个家族条目重复占用。
+ */
+/**
  * Partition Pi image catalog entries into matched / unmatched against
  * a set of discovered model ids. Matching is case-insensitive on the
  * split name segment (after last `/`), or on the full id.
@@ -139,8 +187,10 @@ export function matchImageCatalog(
   catalog: readonly ImageModelCatalogEntry[],
   discoveredIds: readonly string[],
   options?: {
+    /** 按发现 ID 索引的可选展示标签（用于 `discoveredOnly` 展示）。 */
     /** Optional labels keyed by discovered id (for discoveredOnly display). */
     labelsById?: ReadonlyMap<string, string> | Record<string, string>;
+    /** 按发现 ID 索引的可选能力标签集合。 */
     /** Optional capability tags keyed by discovered id. */
     capabilitiesById?: ReadonlyMap<string, readonly string[]> | Record<string, readonly string[]>;
   },
@@ -211,6 +261,7 @@ export function matchImageCatalog(
   return { matched, unmatched, discoveredOnly };
 }
 
+/** 按不区分大小写的子串过滤模型建议列表（匹配 `modelId` 或 `name`），保持原输入顺序不变。 */
 /**
  * Filter suggestion entries by a text query (case-insensitive substring
  * on modelId or name). Preserves input order.
@@ -228,6 +279,10 @@ export function filterSuggestions<T extends ImageModelCatalogEntry>(
   );
 }
 
+/**
+ * 启发式判断已发现模型是否为图像生成模型（如 `FLUX.1-schnell`、`Kolors`、`gpt-image-1`）：
+ * 优先看 `capabilities` 中是否带 `image-generation`，否则用关键字正则匹配 `modelId` 与 `label`。
+ */
 /**
  * Heuristic: does this discovered model look like an image-generation model?
  * Used when provider ids do not line up with Pi's OpenRouter-centric catalog.
@@ -345,26 +400,37 @@ function toStringArrayMap(
 
 
 /**
+ * 精选视频生成模型注册表条目（ADR 0043），按协议与模型 ID/别名映射默认异步 API 风格与创建任务路径（如 `sora-2` → `/videos`）。
+ */
+/**
  * Curated video-generation model registry entry (ADR 0043).
  * Keyed by provider protocol and exact model id / aliases.
  */
 export type VideoGenerationRegistryEntry = {
+  /** 可选协议过滤；省略表示适用于任意协议。 */
   /** Optional protocol filter; omit means any protocol. */
   protocol?: 'openai-compatible' | 'anthropic-compatible' | 'google-gemini' | 'google-vertex' | 'amazon-bedrock';
+  /** 规范模型 ID。 */
   /** Canonical model id. */
   modelId: string;
+  /** 不区分大小写的别名列表，用于匹配已发现或手动配置的模型 ID。 */
   /** Case-insensitive aliases matched against discovered / configured ids. */
   aliases?: readonly string[];
+  /** 为 `true` 时允许按 `modelId-…` / `modelId.…` 前缀匹配衍生版本（如 `grok-imagine-video-1.5-preview`）。 */
   /** Match `modelId-…` / `modelId.…` variants (grok-imagine-video-1.5-preview). */
   prefix?: boolean;
+  /** 设置页展示名称。 */
   /** Display label for settings. */
   label?: string;
+  /** 视频设置表单默认选用的异步任务 API 风格。 */
   /** Preferred async API style for the Video settings form. */
   apiStyle: VideoGenerationApiStyle;
+  /** 适配器默认的创建任务接口路径。 */
   /** Default create-task path for the adapter. */
   path?: string;
 };
 
+/** 精选图像生成模型注册表条目，记录接口风格、默认路径及是否同时保留在对话模型选择器中。 */
 export type ImageGenerationRegistryEntry = {
   protocol?: 'openai-compatible' | 'anthropic-compatible' | 'google-gemini' | 'google-vertex' | 'amazon-bedrock';
   modelId: string;
@@ -374,18 +440,24 @@ export type ImageGenerationRegistryEntry = {
   apiStyle: ImageGenerationApiStyle;
   path?: string;
   /**
+   * 为 `true` 时模型发现会同时附加 `chat` 标签使其保留在会话选择器中（如 Gemini 多模态生图）；
+   * 纯辅助生图模型（DALL·E、FLUX、gpt-image）省略此项。
+   */
+  /**
    * When true, discovery also tags `chat` so the model stays in the session
    * picker. Omit for auxiliary-only image models (DALL·E, FLUX, gpt-image).
    */
   chatSurface?: boolean;
 };
 
+/** 精选视频生成模型注册表的发布版本号；精确/别名命中可自动打标 `video-generation`，启发式仅作建议。 */
 /**
  * Versioned curated registry of known video-generation models.
  * Exact id / alias matches may auto-tag `video-generation`; heuristics only suggest.
  */
 export const VIDEO_GENERATION_MODEL_REGISTRY_VERSION = '2026-08-10';
 
+/** 已知视频生成模型及其异步任务协议的精选只读注册表。 */
 export const VIDEO_GENERATION_MODEL_REGISTRY: readonly VideoGenerationRegistryEntry[] = [
   {
     protocol: 'openai-compatible',
@@ -449,8 +521,13 @@ export const VIDEO_GENERATION_MODEL_REGISTRY: readonly VideoGenerationRegistryEn
   },
 ];
 
+/** 精选图像生成模型注册表的发布版本号。 */
 export const IMAGE_GENERATION_MODEL_REGISTRY_VERSION = '2026-08-19';
 
+/**
+ * 已知图像生成模型的接口风格注册表。
+ * 通道协议不等于生图协议：同一混合中转网关下可能同时挂着 OpenAI images、Gemini 原生与 Imagen 接口。
+ */
 /**
  * Known image-generation wire formats. Channel protocol is not the image
  * protocol: a mixed CPA can host OpenAI images, Gemini native, and Imagen.
@@ -536,12 +613,14 @@ const VIDEO_GENERATION_HINT_PATTERN =
 const VIDEO_UNDERSTANDING_HINT_PATTERN =
   /(?:^|[^a-z0-9])(?:video-?(?:understand|understanding|analysis|analyze|caption|qa|chat|llm)|multimodal-?video|vision-?video)(?:[^a-z0-9]|$)/i;
 
+/** 视频生成注册表查询结果，包含命中条目及匹配方式（`exact` 精确、`alias` 别名、`prefix` 前缀）。 */
 export type VideoGenerationLookupResult = {
   entry: VideoGenerationRegistryEntry;
   matchedId: string;
   matchKind: 'exact' | 'alias' | 'prefix';
 };
 
+/** 图像生成注册表查询结果，包含命中条目及匹配方式（`exact` 精确、`alias` 别名、`prefix` 前缀）。 */
 export type ImageGenerationLookupResult = {
   entry: ImageGenerationRegistryEntry;
   matchedId: string;
@@ -618,6 +697,10 @@ function lookupGenerationRegistry<T extends GenerationRegistryEntry>(
 }
 
 /**
+ * 按协议与模型 ID 查询精选视频生成注册表（不区分大小写，支持完整 ID、`/` 后片段、别名与前缀）。
+ * 同协议命中优先；混合网关下允许回退到跨协议的模型 ID 命中，确保 Sora/Grok 保持正确接口格式。
+ */
+/**
  * Look up a curated video-generation registry entry by protocol + model id.
  * Matching is case-insensitive on full id, split name after `/`, and aliases.
  * A protocol filter prefers the same-channel row; mixed gateways still fall
@@ -630,6 +713,7 @@ export function lookupVideoGenerationRegistry(
   return lookupGenerationRegistry(VIDEO_GENERATION_MODEL_REGISTRY, modelId, protocol);
 }
 
+/** 按模型 ID（如 `gemini-2.5-flash-image`、`gpt-image-1`）查询对应的图像生成接口配置。 */
 /** Look up the working image wire format by model id, not channel protocol. */
 export function lookupImageGenerationRegistry(
   modelId: string,
@@ -638,6 +722,10 @@ export function lookupImageGenerationRegistry(
   return lookupGenerationRegistry(IMAGE_GENERATION_MODEL_REGISTRY, modelId, protocol);
 }
 
+/**
+ * 启发式判断模型是否为视频**生成**模型（如 `sora-2`、`veo-3`、`kling`，ADR 0043）。
+ * 刻意排除裸 `"video"` 及视频理解/视觉分析关键词，避免把多模态视频理解模型误标为视频生成模型。
+ */
 /**
  * Heuristic: does this model look like a video-*generation* model?
  * Deliberately excludes bare "video" so vision/understanding models are not
@@ -661,6 +749,10 @@ export function isLikelyVideoGenerationModel(
 const REALTIME_AUDIO_HINT_PATTERN = /\brealtime\b|grok-voice|speech-to-speech|voice-agent/i;
 const REALTIME_AUDIO_EXCLUDE_PATTERN = /\b(whisper|grok-stt|speech-to-text|asr)\b/i;
 
+/**
+ * 启发式判断模型是否为实时语音对话（如 `gpt-realtime`、`grok-voice`）模型。
+ * 排除纯语音识别（`whisper`、`grok-stt`、`asr`）模型，普通对话音频预览模型也不归入实时语音。
+ */
 /**
  * Heuristic: OpenAI-Realtime / speech-to-speech voice models.
  * ASR-only ids (whisper, grok-stt) stay out; chat audio-preview is not Live.

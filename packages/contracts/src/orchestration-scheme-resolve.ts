@@ -1,3 +1,9 @@
+/**
+ * 编排方案的运行时解析入口。
+ *
+ * 负责在新建会话时选定默认方案 ID（如 `reviewed-delivery` 或 `off`），
+ * 并在每次发送消息前将 `schemeId` 展开为包含最终成员列表、profile 校验与并发上限的 `ResolvedOrchestrationScheme`。
+ */
 import { isThinkingLevel } from './host.js';
 import { listOrchestrationSchemes } from './orchestration-scheme-builtin.js';
 import {
@@ -20,6 +26,11 @@ import type {
 } from './orchestration-scheme-types.js';
 
 /**
+ * 计算新建会话输入框默认应选中的编排方案 ID（如 `ultra-code` 或 `off`）。
+ * 遇到未知、已删除、格式不合法或关闭状态时回退为 {@link ORCHESTRATION_SCHEME_OFF_ID}；
+ * 内置方案即使未在设置中自定义也视为有效。
+ */
+/**
  * Scheme id for a new conversation's composer.
  * Unknown, deleted, and Off ids resolve to {@link ORCHESTRATION_SCHEME_OFF_ID}.
  * Builtins count even when Settings has no overlay for them.
@@ -33,6 +44,14 @@ export function resolveNewSessionOrchestrationSchemeId(
   return known ? raw : ORCHESTRATION_SCHEME_OFF_ID;
 }
 
+/**
+ * 按单次发送传入的 `schemeId` 解析完整编排方案。
+ *
+ * 处理规则：
+ * - 缺省、空串或 `off` 返回 `undefined`，调用方跳过所有编排逻辑；
+ * - 格式不合法（如含大写或下划线）、未知方案、缺失 profile 或 `systemPreamble` 为空时直接抛出 `OrchestrationSchemeError`，不静默降级为关闭；
+ * - 自动兼容无 `members` 的 v1 方案，展开跨方案继承的成员并应用内置角色规则，并发与任务上限取方案值与全局值的较小值。
+ */
 /**
  * Resolve a per-send scheme id.
  *

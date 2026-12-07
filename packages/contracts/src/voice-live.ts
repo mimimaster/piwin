@@ -1,12 +1,21 @@
 /**
+ * piwin Live 实时语音通话的 Host/客户端公共类型（ADR 0065）。
+ *
+ * 涵盖传输方式、通话阶段、设置项定义、发起设备（Owner）专属连接材料，以及状态/事件推送结构；
+ * 广播给所有客户端的公共状态中严禁携带上游 URL、JWT、SDP 或鉴权令牌。
+ */
+/**
  * piwin Live — public Host/Desktop types (ADR 0065 + 2026-08-29 provider adapter).
  * No upstream URLs, JWT, SDP, tokens, or raw vendor event shapes on status/push.
  */
 
+/** 实时语音底层传输方式：`webrtc-sdp`（WebRTC 协商）或 `pcm-websocket`（PCM 音频 WebSocket 流）。 */
 export type LiveMediaKind = 'webrtc-sdp' | 'pcm-websocket';
 
+/** 支持的实时语音媒体驱动（如 `codex-webrtc-v1`、`gemini-live-v1beta`、`openai-realtime-ws-v1`）。 */
 export type LiveMediaDriverId = 'codex-webrtc-v1' | 'gemini-live-v1beta' | 'openai-realtime-ws-v1';
 
+/** 所有受支持的实时语音媒体驱动 ID 列表。 */
 export const LIVE_MEDIA_DRIVER_IDS = [
   'codex-webrtc-v1',
   'gemini-live-v1beta',
@@ -15,8 +24,10 @@ export const LIVE_MEDIA_DRIVER_IDS = [
 
 export type LiveProviderId = string;
 
+/** 实时语音通话阶段：`starting` 启动中、`active` 通话中、`reconnecting` 重连中、`ending` 挂断中、`ended` 已结束、`failed` 失败。 */
 export type LiveCallPhase = 'starting' | 'active' | 'reconnecting' | 'ending' | 'ended' | 'failed';
 
+/** 实时通话中的瞬时交互状态（如 `listening` 倾听中、`user-speaking` 用户说话中、`agent-working` 智能体执行任务中）。 */
 export type LiveCallActivity =
   | 'listening'
   | 'user-speaking'
@@ -25,6 +36,7 @@ export type LiveCallActivity =
   | 'agent-working'
   | 'waiting-for-permission';
 
+/** 实时语音通话失败或被拒时的统一错误码（如 `live-microphone-denied` 麦克风被拒、`live-call-busy` 已有通话进行中）。 */
 export type LiveCallErrorCode =
   | 'live-disabled'
   | 'live-provider-auth'
@@ -62,6 +74,7 @@ export const LIVE_CALL_ERROR_CODES = [
   'live-not-owner',
 ] as const satisfies readonly LiveCallErrorCode[];
 
+/** 发起实时通话前缺失的前置条件（如 `provider-auth` 未登录/缺密钥、`microphone` 无麦克风权限）。 */
 export type LiveReadyMissing =
   | 'provider-auth'
   | 'microphone'
@@ -87,6 +100,7 @@ export type LiveSettingField = {
   options: LiveSettingOption[];
 };
 
+/** 单个实时语音服务商的信息，包含传输驱动、当前鉴权状态和可配置表单项。 */
 export type LiveProviderDescriptor = {
   providerId: LiveProviderId;
   title: string;
@@ -96,6 +110,7 @@ export type LiveProviderDescriptor = {
   settings: LiveSettingField[];
 };
 
+/** 返回给客户端的实时语音设置视图，附带并发版本号 `revision` 防旧提交覆盖。 */
 export type LiveSettingsView = {
   revision: number;
   selectedProviderId: LiveProviderId;
@@ -122,6 +137,7 @@ export type LiveStatusInput = {
   };
 };
 
+/** 广播给所有客户端的脱敏通话状态（不含密钥、SDP 或上游地址）。 */
 export type LiveCallView = {
   callId: string;
   revision: number;
@@ -169,6 +185,7 @@ export type LiveRebindInput = {
 
 export type LiveGeminiThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 
+/** 仅下发给通话发起设备（Owner）的媒体连接引导材料（如 WebRTC `answerSdp`、临时 token），观察者设备不可见。 */
 export type LiveOwnerBootstrap =
   | { mediaDriverId: 'codex-webrtc-v1'; answerSdp: string }
   | {
@@ -226,6 +243,7 @@ export type LiveEndInput = {
   reason: 'user' | 'error' | 'settings' | 'logout' | 'host';
 };
 
+/** Owner 设备上报给 Host 的实时事件（如语音委派任务 `delegation`、说话状态变化 `activity`、媒体断连 `media-closed`）。 */
 export type LiveOwnerEvent =
   | { type: 'delegation'; providerDelegationId: string; instruction: string }
   | { type: 'activity'; activity: 'listening' | 'user-speaking' | 'assistant-speaking' }
@@ -248,6 +266,7 @@ export type LiveUpdatedPush = {
 export type LiveContextAppendChannel = 'speakable' | 'commentary';
 export type LiveContextAppendTarget = 'session' | 'delegation';
 
+/** Host 推送给 Owner 设备的控制指令（如释放麦克风 `release-media`、弹窗报错 `show-error`、确认委派 `ack-delegation`）。 */
 export type LiveOwnerActionPush = {
   type: 'voice/live-owner-action';
   callId: string;
@@ -263,9 +282,12 @@ export type LiveOwnerActionPush = {
   target?: LiveContextAppendTarget;
 };
 
+/** 实时语音委派指令文本的字节上限（8 KiB）。 */
 export const LIVE_DELEGATION_INSTRUCTION_MAX_BYTES = 8_192;
+/** WebRTC SDP Offer 文本的字节上限（256 KiB）。 */
 export const LIVE_SDP_OFFER_MAX_BYTES = 256 * 1024;
 
+/** 判断值是否为受支持的实时语音驱动 ID（如 `gemini-live-v1beta`）。 */
 export function isLiveMediaDriverId(value: unknown): value is LiveMediaDriverId {
   return (
     value === 'codex-webrtc-v1' ||
@@ -274,10 +296,12 @@ export function isLiveMediaDriverId(value: unknown): value is LiveMediaDriverId 
   );
 }
 
+/** 判断值是否为已知的实时语音错误码（如 `live-call-busy`）。 */
 export function isLiveCallErrorCode(value: unknown): value is LiveCallErrorCode {
   return typeof value === 'string' && (LIVE_CALL_ERROR_CODES as readonly string[]).includes(value);
 }
 
+/** 判断来自 Owner 设备的事件对象是否符合 `LiveOwnerEvent` 结构。 */
 export function isLiveOwnerEvent(value: unknown): value is LiveOwnerEvent {
   if (!value || typeof value !== 'object') return false;
   const record = value as { type?: unknown };
@@ -299,6 +323,7 @@ export function isLiveOwnerEvent(value: unknown): value is LiveOwnerEvent {
   );
 }
 
+/** 校验服务商设置表单定义本身是否合法（无重复键、无重复选项、默认值在选项列表中）。 */
 export function validateLiveSettingFields(
   fields: readonly LiveSettingField[],
 ): { ok: true } | { ok: false; message: string } {
@@ -321,6 +346,7 @@ export function validateLiveSettingFields(
   return { ok: true };
 }
 
+/** 校验并规整客户端提交的实时语音设置值，拒绝未知字段或不在选项列表内的值。 */
 export function validateLiveApplyValues(
   fields: readonly LiveSettingField[],
   values: Readonly<Record<string, string>>,

@@ -1,31 +1,55 @@
+/**
+ * 单次 Assistant 回复的用量与耗时记录类型及解析校验。
+ * 用于统一记录各模型后端的 Token 消耗、首字延迟、总耗时和费用（如统计会话用量面板），并安全解析来自磁盘或事件的原始数据。
+ */
 import { isThinkingLevel, type ThinkingLevel } from './host.js';
 import type { UsageFirstTokenKind, UsageTimingScope } from './usage.js';
 
+/** 单条 Assistant 消息的用量与延迟统计记录（如记录一次回答耗费了多少 Token、首字耗时几毫秒）。 */
 export type AssistantUsageMeasurement = {
+  /** 稳定唯一标识；建议由 `sessionId + runtimeGenerationId + messageId` 组合生成。 */
   measurementId: string; // stable; suggested key sessionId + runtimeGenerationId + messageId
+  /** 所属会话 ID。 */
   sessionId: string;
+  /** 关联的 Host Run ID（若在 Run 上下文中产生）。 */
   runId?: string;
+  /** 本次测量的运行时实例编号（每次重启或重建后端实例会变化）。 */
   runtimeGenerationId?: string;
+  /** 对应的 Assistant 消息 ID。 */
   messageId: string;
+  /** 实际执行的模型 ID（如 `'claude-sonnet-4-5'`）。 */
   modelId?: string;
+  /** 本次推理使用的思考深度等级（如 `'medium'`、`'high'`）。 */
   thinkingLevel?: ThinkingLevel;
+  /** 输入提示词消耗的 Token 数。 */
   promptTokens?: number;
+  /** 模型输出补全消耗的 Token 数。 */
   completionTokens?: number;
+  /** 命中上下文缓存读取的 Token 数。 */
   cacheReadTokens?: number;
+  /** 写入上下文缓存的 Token 数。 */
   cacheWriteTokens?: number;
+  /** 总 Token 消耗（必填非负有限数）。 */
   totalTokens: number;
+  /** 整体生成耗时（毫秒）。 */
   durationMs?: number;
+  /** 首字到达耗时（TTFT，毫秒）。 */
   firstTokenMs?: number;
+  /** 耗时统计范围：`request`（单次模型请求）或 `turn`（含工具调用的整轮对话）。 */
   timingScope?: UsageTimingScope;
   /** Reasoning tokens when the provider reports them; a subset of completionTokens. */
   reasoningTokens?: number;
+  /** 首个输出 Token 的类型：`reasoning`（思考过程）或 `content`（正式回复）。 */
   firstTokenKind?: UsageFirstTokenKind;
   /** Direct USD charge reported by an external backend CLI when available. */
   costUsd?: number;
+  /** 模型停止生成的原因（如 `'end_turn'`、`'max_tokens'`、`'tool_use'`）。 */
   stopReason?: string;
+  /** 记录时间戳（ISO-8601 字符串）。 */
   recordedAt: string;
 };
 
+/** 从未知数据中安全解析 `AssistantUsageMeasurement`；缺少必填标识或数值非法（如负数、NaN）时返回 `null`。 */
 export function parseAssistantUsageMeasurement(value: unknown): AssistantUsageMeasurement | null {
   if (!isRecord(value)) {
     return null;

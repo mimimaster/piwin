@@ -1,4 +1,9 @@
 /**
+ * 并行子代理编排类型与批次校验（CE-SUB-ORCH）。
+ * 定义批次调度请求、工作区租约（readonly / worktree）、冻结后的 Provider 配置、
+ * 父会话中的委派调用记录、结构化失败信息、后端执行器接口（`SubagentTaskRunner`）及批次校验函数，
+ * 供调度器、进程后端、worktree 集成、Plan 执行与 Desktop 共用，不暴露 Pi 原生结构。
+ *
  * CE-SUB-ORCH: safe parallel subagent orchestration contracts.
  *
  * Provider runtime envelope for worker sessions.
@@ -12,6 +17,10 @@
  */
 
 /**
+ * 跨包传递的精简 Provider 运行时配置（包含协议、模型列表与鉴权描述）。
+ * 编排器在派发前把配置冻结好，避免 Worker 进程自己去读配置或解析密钥；
+ * 结构需与 `@piwin/agent-host` 中的 `SerializableProviderRuntime` 保持一致。
+ *
  * Minimal provider runtime envelope for cross-package transport.
  *
  * Contracts cannot import from agent-host, so this type mirrors the
@@ -82,10 +91,16 @@ import type { BackendPreparedPrompt } from './backend-prepared-prompt.js';
 import type { BackendSessionBlueprint } from './backend-session-blueprint.js';
 import type { SessionSeedMessage } from './session-seed.js';
 
-/** What to do when a task in a batch fails. */
+/**
+ * 批次中单个任务失败时的处理策略：`continue` 继续跑其余无依赖任务，`fail-fast` 立即中止未完成任务。
+ * What to do when a task in a batch fails.
+ */
 export type SubagentFailurePolicy = 'continue' | 'fail-fast';
 
-/** A readonly workspace lease allocated by the workspace service. */
+/**
+ * 只读工作区租约：子代理直接在父仓库目录做只读查询（如代码探索、审查），不创建独立 worktree。
+ * A readonly workspace lease allocated by the workspace service.
+ */
 export type SubagentReadonlyWorkspaceLease = {
   readonly mode: 'readonly';
   readonly cwd: string;
@@ -96,6 +111,9 @@ export type SubagentReadonlyWorkspaceLease = {
 };
 
 /**
+ * Host 在新建 worktree 后执行的依赖安装结果（如 `pnpm install` 耗时与状态）。
+ * 由 Host 统一安装，避免子代理在空 worktree 里自己软链主目录 `node_modules` 导致误测主分支代码。
+ *
  * Host-run dependency install for a fresh worktree. A bare `git worktree add`
  * has no installed packages; children that improvise (for example by
  * symlinking node_modules to the main checkout) end up verifying the main
@@ -116,7 +134,10 @@ export type SubagentWorktreeDependencySetup = {
   readonly fingerprint?: string;
 };
 
-/** A worktree workspace lease allocated by the workspace service. */
+/**
+ * 独立 Git worktree 工作区租约：允许子代理隔离改代码，可独占新建也可复用项目共享的 writer-slot 池。
+ * A worktree workspace lease allocated by the workspace service.
+ */
 export type SubagentWorktreeWorkspaceLease = {
   readonly mode: 'worktree';
   readonly cwd: string;
@@ -149,6 +170,10 @@ export type SubagentWorktreeWorkspaceLease = {
 };
 
 /**
+ * 保存在父仓库 Git 对象库中的子代理产出快照。
+ * 用 `refs/piwin/results/<resultId>` 锚定 `tree` 与 `commit`，即使副本目录已回收或父分支做过 rebase，
+ * 仍能无损还原符号链接、可执行权限和大文件。
+ *
  * Authoritative child result as Git objects inside the parent repository.
  *
  * `tree` is the frozen S1 tree, `commit` parents it on the lease `baseCommit`,
@@ -158,16 +183,25 @@ export type SubagentWorktreeWorkspaceLease = {
  * regular-file-only CAS.
  */
 export type SubagentGitSnapshot = {
+  /** 冻结后的子工作区树对象哈希（S1）。 */
   readonly tree: string;
+  /** 以租约 `baseCommit` 为父提交创建的快照提交哈希。 */
   readonly commit: string;
+  /** 防止 Git GC 回收该快照的引用路径（如 `refs/piwin/results/res_123`）。 */
   readonly ref: string;
 };
 
-/** A workspace lease allocated by the workspace service. */
+/**
+ * 工作区服务分配给子代理的租约（只读目录或独立 worktree 二选一）。
+ * A workspace lease allocated by the workspace service.
+ */
 export type SubagentWorkspaceLease =
   SubagentReadonlyWorkspaceLease | SubagentWorktreeWorkspaceLease;
 
-/** A single task in a batch request. */
+/**
+ * 编排批次中的单个子代理任务定义，包含依赖关系（`dependsOn`）、隔离模式覆写、评审/交付方式及续跑信息。
+ * A single task in a batch request.
+ */
 export type SubagentTaskSpec = {
   id: string;
   parentSessionId: string;
@@ -257,11 +291,18 @@ export type SubagentTaskSpec = {
   continuationRestore?: { baseCommit: string; tree: string };
 };
 
-/** Durable parent-transcript projection for one delegation tool invocation. */
+/**
+ * 父会话对话记录中单次子代理委派的持久化状态（如 `running`、`needs-integration` 待合入、`completed`）。
+ * Durable parent-transcript projection for one delegation tool invocation.
+ */
 export type SubagentInvocationStatus =
   'queued' | 'starting' | 'running' | 'completed' | 'needs-integration' | 'failed' | 'cancelled';
 
-/** Display-safe semantic activity retained across reconnect and Host restart. */
+/**
+ * 可直接展示在 UI 上的子代理当前活动（如 `thinking`、`tool` 正在调用某工具、`permission` 等待授权），
+ * 断线重连或 Host 重启后仍可恢复。
+ * Display-safe semantic activity retained across reconnect and Host restart.
+ */
 export type SubagentInvocationActivity =
   | { kind: 'queued' }
   | { kind: 'preparing' }
@@ -275,6 +316,7 @@ export type SubagentInvocationActivity =
   | { kind: 'cancelled' };
 
 /**
+ * Host 从子会话事件流统计并持久化的资源消耗（如调用了 6 次工具、消耗 18500 Token、发起 3 次模型请求）。
  * Host-measured work of one invocation's child run. The Host counts these
  * from the child's own event stream (distinct `tool/start` calls and
  * finalized provider requests), not from any client-side bounded tail, and
@@ -294,6 +336,10 @@ export type SubagentInvocationUsage = {
   requests: number;
 };
 
+/**
+ * 父会话中单次子代理委派的持久化记录，挂在对应的父工具调用下；
+ * `revision` 随每次更新递增，客户端可据此丢弃乱序到达的旧推送。
+ */
 export type SubagentInvocation = {
   id: string;
   parentSessionId: string;
@@ -327,7 +373,10 @@ export type SubagentInvocation = {
   updatedAt: string;
 };
 
-/** Stable, redacted, display-safe failure projection for persisted results. */
+/**
+ * 可直接存盘并展示给用户的失败类别（如 `integration-conflict` 合入冲突、`provider` 模型报错、`host-interrupted` Host 重启中断）。
+ * Stable, redacted, display-safe failure projection for persisted results.
+ */
 export type SubagentFailureKind =
   | 'host-interrupted'
   | 'integration-conflict'
@@ -337,10 +386,16 @@ export type SubagentFailureKind =
   | 'internal'
   | 'cancelled';
 
-/** Which lifecycle axis produced the failure. */
+/**
+ * 标识失败发生在哪个环节：执行阶段（execution）、合入阶段（integration）或清理阶段（cleanup）。
+ * Which lifecycle axis produced the failure.
+ */
 export type SubagentFailurePhase = 'execution' | 'integration' | 'cleanup';
 
 /**
+ * 附在任务结果上的结构化失败信息。
+ * `code` 为稳定错误码，`message` 已脱敏并限制长度；原有的纯文本 `error` 字段仅作兼容保留。
+ *
  * Structured failure attached to a task result. `code` is a stable
  * machine-readable identifier; `message` is bounded and redacted. The
  * human-readable `error` field remains for compatibility but must never be
@@ -354,7 +409,10 @@ export type SubagentFailure = {
   message: string;
 };
 
-/** A batch of tasks to orchestrate. */
+/**
+ * 提交给编排器执行的一批子代理任务请求。
+ * A batch of tasks to orchestrate.
+ */
 export type SubagentBatchRequest = {
   parentSessionId: string;
   tasks: SubagentTaskSpec[];
@@ -362,10 +420,16 @@ export type SubagentBatchRequest = {
   failurePolicy?: SubagentFailurePolicy;
 };
 
-/** Absolute product safety ceiling; Settings may only lower this value. */
+/**
+ * 单批次最多允许提交的子代理任务数（硬上限 8 个）；用户设置只能调低不能调高。
+ * Absolute product safety ceiling; Settings may only lower this value.
+ */
 export const MAX_SUBAGENT_TASKS_PER_BATCH = 8 as const;
 
-/** Per-task result after orchestration. */
+/**
+ * 单个子代理任务结算后的完整结果，汇总执行/摘要/集成三项状态、变更文件、Git 快照及评审验证引用。
+ * Per-task result after orchestration.
+ */
 export type SubagentTaskResult = {
   runId: string;
   taskId: string;
@@ -419,7 +483,10 @@ export type SubagentTaskResult = {
   predecessorResult?: SubagentResultRef;
 };
 
-/** Batch-level result after all tasks settle. */
+/**
+ * 批次内所有任务终结后的聚合结果。
+ * Batch-level result after all tasks settle.
+ */
 export type SubagentBatchResult = {
   runId: string;
   status: 'completed' | 'failed' | 'cancelled' | 'needs-integration';
@@ -427,6 +494,9 @@ export type SubagentBatchResult = {
 };
 
 /**
+ * 状态查询命令返回的批次实时快照。
+ * 与终态 `SubagentBatchResult` 分开定义（多了 `running` 与 `unknown`），避免调用方把还在跑的批次误当成已完成。
+ *
  * Current batch projection returned by the status command.
  *
  * Active batches intentionally use a separate type from the terminal result
@@ -438,25 +508,39 @@ export type SubagentBatchProjection = {
   results: SubagentTaskResult[];
 };
 
-/** A ready-to-run batch produced by the scheduler. */
+/**
+ * 调度器产出的就绪任务集合（其前置依赖已全部满足）。
+ * A ready-to-run batch produced by the scheduler.
+ */
 export type SubagentReadyBatch = {
   /** Task ids that are ready to execute (dependencies satisfied). */
   taskIds: string[];
 };
 
-/** Validation issue for a batch request. */
+/**
+ * 批次请求校验发现的单条问题记录。
+ * Validation issue for a batch request.
+ */
 export type SubagentBatchValidationIssue = {
   taskId?: string;
   message: string;
 };
 
-/** Capabilities reported by the task runner backend. */
+/**
+ * 后端执行器上报的实际能力（如 `processIsolation: true` 表示每个子代理跑在独立 Worker 进程中）。
+ * Capabilities reported by the task runner backend.
+ */
 export type SubagentTaskRunnerCapabilities = {
   /** True when the backend runs tasks in isolated worker processes. */
   processIsolation: boolean;
 };
 
-/** Frozen input for a task run — the runner does not re-read Settings or profiles. */
+/**
+ * 派发给后端执行器的已冻结任务输入（含会话蓝图、预处理后的提示词、工作区租约与运行时快照）。
+ * 执行器运行期间不再回读 Settings 或 Profile，保证中途改配置不影响已派发任务。
+ *
+ * Frozen input for a task run — the runner does not re-read Settings or profiles.
+ */
 export type SubagentTaskRunInput = {
   taskRunId: string;
   parentSessionId: string;
@@ -485,7 +569,10 @@ export type SubagentTaskRunInput = {
   providers?: SubagentProviderEnvelope[];
 };
 
-/** Output from a task run. */
+/**
+ * 单次后端任务运行的输出结果。
+ * Output from a task run.
+ */
 export type SubagentTaskRunOutput = {
   executionStatus: SubagentExecutionStatus;
   summaryStatus: SubagentSummaryStatus;
@@ -498,6 +585,9 @@ export type SubagentTaskRunOutput = {
 };
 
 /**
+ * 子代理后端执行器接口：在隔离的 Pi 会话或进程中运行单个已冻结任务。
+ * 并发数大于 1 时要求 `capabilities.processIsolation === true`（SC-06/SC-07）。
+ *
  * Backend seam: runs a single task in an isolated Pi session/process.
  *
  * The input is frozen before dispatch. The runner does not re-read Settings,
@@ -512,6 +602,10 @@ export interface SubagentTaskRunner {
 }
 
 /**
+ * 校验子代理批次请求并返回问题列表（不抛异常，由调用方决定是否拒绝）。
+ * 检查项包括：任务列表为空、超过 `MAX_SUBAGENT_TASKS_PER_BATCH`（8 个）、任务 ID 缺失或重复、
+ * 引用不存在的依赖、自依赖、循环依赖（如 A → B → A），以及 `maxConcurrency < 1`。
+ *
  * Validate a batch request. Returns issues (never throws); the caller
  * decides whether to reject the batch. Checks for:
  * - empty tasks

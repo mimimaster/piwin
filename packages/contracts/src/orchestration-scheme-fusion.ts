@@ -1,4 +1,10 @@
 /**
+ * 内置 Fusion 编排方案定义。
+ *
+ * 采用“Lead（主代理）+ 单一常驻 `sidekick` 写入子代理”的配对模式：主代理负责规划、
+ * 消歧与审查，`sidekick` 在保留的 git worktree 中执行有界实现任务，且无法看到主会话历史。
+ */
+/**
  * Built-in Fusion orchestration scheme.
  *
  * Kept beside `orchestration-scheme.ts` so the Lead preamble and sidekick
@@ -7,10 +13,13 @@
 
 import type { OrchestrationScheme } from './orchestration-scheme.js';
 
+/** 内置 Fusion 编排方案的稳定唯一标识。 */
 export const FUSION_SCHEME_ID = 'fusion' as const;
 
+/** Fusion 方案中单一写入子代理（sidekick）的角色标识。 */
 export const FUSION_SIDEKICK_ROLE = 'sidekick' as const;
 
+/** 包裹发往 sidekick 独立任务简报的协议头标记，用于识别隔离上下文信封。 */
 export const PIWIN_FUSION_BRIEF_MARKER = '[piwin-fusion-brief]';
 
 const FUSION_SIDEKICK_DESCRIPTION =
@@ -39,6 +48,7 @@ Judgment-as-deliverable stays here. Do not delegate architecture, unresolved pro
 Pairing is sticky for this conversation. Do not try to switch the sidekick model per turn.
 </orchestration_discipline>`;
 
+/** 注入给 Fusion `sidekick` 子代理的汇报格式要求：末条回复是主代理唯一读取的结果，首行固定为 `done`、`blocked` 或 `escalate`。 */
 /** Child seed: last assistant message is the only Result the parent reads. */
 export const FUSION_SIDEKICK_REPORT_CONTRACT = `<sidekick_contract>
 You execute one brief in a retained worktree. You cannot see the parent conversation. This brief is the entire assignment.
@@ -59,6 +69,10 @@ Body:
 </sidekick_contract>`;
 
 /**
+ * 将主代理撰写的任务简报包进 `[piwin-fusion-brief]` 隔离信封，作为 `sidekick` 唯一可见的输入。
+ * 调用方只传简报正文，不得拼接主会话消息，以保证 `sidekick` 上下文隔离。
+ */
+/**
  * Wrap a Lead task as the only text the sidekick may see.
  * Does not accept parent messages; callers must pass brief text only.
  */
@@ -73,6 +87,10 @@ export function formatFusionBriefEnvelope(task: string): string {
   ].join('\n');
 }
 
+/**
+ * 内置 Fusion 编排方案定义：Lead（父会话）搭配一个常驻 worktree 通道的 `sidekick` 写入者。
+ * 若未在设置中为 sidekick 固定模型，则默认继承主会话模型。
+ */
 /**
  * Builtin Fusion: Lead (parent) + one sidekick writer.
  * Models inherit the parent unless Settings overlays pin the sidekick.

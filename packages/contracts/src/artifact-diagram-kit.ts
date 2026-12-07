@@ -1,4 +1,8 @@
 /**
+ * Artifact 流程与关系图样式套件（Diagram Kit）的公共类名和提示词定义。
+ * 模型只需输出带这些类名的普通 HTML（如 `ol.piwin-flow` 流程图、`table.piwin-lanes` 泳道图），无需手写 `<style>` 或 SVG 坐标，由 `@piwin/artifact` 统一渲染；旧版客户端也能退化为可读列表或表格。
+ */
+/**
  * Diagram kit: host-styled shapes for information that has order, actors,
  * time or hierarchy.
  *
@@ -14,6 +18,10 @@
  * `@piwin/artifact` and must define a rule for every class listed here.
  */
 
+/**
+ * Diagram Kit 预置的全部 CSS 类名（如 `piwin-flow` 流程、`piwin-lanes` 泳道、`piwin-timeline` 时间线、`piwin-tree` 树形）。
+ * `@piwin/artifact` 的样式表必须为每一项提供对应规则。
+ */
 export const ARTIFACT_DIAGRAM_KIT_CLASSES = [
   'piwin-flow',
   'piwin-lanes',
@@ -21,8 +29,13 @@ export const ARTIFACT_DIAGRAM_KIT_CLASSES = [
   'piwin-tree',
 ] as const;
 
+/** Diagram Kit 可用的预置 CSS 类名（如 `'piwin-flow'`、`'piwin-tree'`）。 */
 export type ArtifactDiagramKitClass = (typeof ARTIFACT_DIAGRAM_KIT_CLASSES)[number];
 
+/**
+ * 生成常驻对话提示词里的 Diagram Kit 简要说明（单行）。
+ * 为节省常驻提示词 token 预算（CHT-803），这里只列出可用图形类名（如 `ol.piwin-flow`），具体 HTML 写法通过 `artifact_instructions` 按需获取。
+ */
 /**
  * Model-facing line of the Artifact runtime contract. It rides in the
  * resident conversation prompt (fixed token budget, CHT-803), so it names the
@@ -32,6 +45,10 @@ export function formatArtifactDiagramKit(): string {
   return '- Diagram built-ins (optional, host-styled): `ol.piwin-flow` (steps joined by arrows), `table.piwin-lanes` (swimlane with `data-to` handoffs), `ol.piwin-timeline`, `ul.piwin-tree`; `artifact_instructions` has the markup. Inline `<svg viewBox>` in theme vars covers every other relation.';
 }
 
+/**
+ * 生成按需下发给模型的 Diagram Kit 完整示例（通过 `artifact_instructions` 返回，不占常驻提示词）。
+ * 包含流程、泳道、时间线、树形结构以及通用内联 SVG 的写法示例（如带 `data-to` 交接标记的泳道表）。
+ */
 /** Worked examples returned by `artifact_instructions` (not resident). */
 export function formatArtifactDiagramKitReference(): string[] {
   return [

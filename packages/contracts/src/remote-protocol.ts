@@ -1,3 +1,8 @@
+/**
+ * 客户端（Desktop/CLI/移动端/Web）与 Host 之间的远程通信协议定义。
+ * 涵盖握手消息（`client/hello` / `host/hello`）、双边能力协商、命令/响应/推送/补发/全量状态快照帧与错误帧，
+ * 以及脱敏后的项目、会话、消息和媒体数据结构（防止宿主机绝对路径与凭据泄漏到远端）。
+ */
 import type {
   AgentMessageRole,
   HostMode,
@@ -22,6 +27,7 @@ import type {
   ClientToolResultFrame,
 } from './client-tool.js';
 
+/** 客户端与 Host 通信协议主版本号（v1）；客户端工具等新功能通过可选字段向后兼容协商。 */
 /**
  * The first version of the private shell-to-host wire protocol.
  * Client-tool frames are additive optional fields/types under version 1:
@@ -30,10 +36,13 @@ import type {
  */
 export const HOST_PROTOCOL_VERSION = 1 as const;
 
+/** 通信协议版本号字面量类型（固定为 `1`）。 */
 export type HostProtocolVersion = typeof HOST_PROTOCOL_VERSION;
 
+/** 连接 Host 的客户端类型（如 `desktop`、`cli`、`mobile`、`web`）。 */
 export type HostClientType = 'mobile' | 'desktop' | 'cli' | 'web';
 
+/** 客户端在 `client/hello` 中上报的可选协议能力（如批量推送、按会话过滤、二进制浏览器截图通道）。 */
 /** Capabilities a client advertises before the server selects batch framing. */
 export type HostClientCapabilities = {
   pushBatching?: boolean;
@@ -55,6 +64,7 @@ export type HostClientCapabilities = {
   browserFrameBinary?: true;
 };
 
+/** 客户端连接后发送的首帧握手消息，携带协议版本、断线续传序号 `lastSeq`、能力列表及鉴权/配对凭据。 */
 export type HostClientHello = {
   type: 'client/hello';
   protocolVersion: HostProtocolVersion;
@@ -76,6 +86,7 @@ export type HostClientHello = {
   deviceName?: string;
 };
 
+/** 客户端实时推送的过滤列表（仅接收指定 `sessionIds` 的会话流，以及按需开启日志流的 `jobIds`）。 */
 export type HostClientSubscriptions = {
   sessionIds?: string[];
   /**
@@ -87,6 +98,7 @@ export type HostClientSubscriptions = {
   jobIds?: string[];
 };
 
+/** 历史保留的远程允许命令回退白名单；若 `host/hello` 未返回 `allowedCommands`，则表示操作者角色开放全部命令。 */
 /**
  * Historical subset kept for tests that still name it. Hello that omits
  * `allowedCommands` means the admitted client is the operator: every command
@@ -220,6 +232,7 @@ export const FALLBACK_REMOTE_ALLOWED_COMMANDS = [
   'flashcards/study/operation',
 ] as const satisfies readonly HostCommand['type'][];
 
+/** 判断远端 Host 是否允许执行指定命令（如 `session/prompt`）：`allowedCommands` 未传时视为全部开放，否则检查白名单。 */
 /** True when this Host advertised the command, or omitted the ceiling (operator). */
 export function remoteHostSupportsCommand(
   allowedCommands: readonly HostCommand['type'][] | undefined,
@@ -231,6 +244,7 @@ export function remoteHostSupportsCommand(
   return allowedCommands.includes(type);
 }
 
+/** Host 在握手中下发的远端能力摘要，包含允许的命令范围、增量补发/全量恢复能力、功能开关（如知识库、闪卡）及宿主机系统信息。 */
 export type RemoteCapabilitySummary = {
   /**
    * Exact command ceiling selected by the Host for this connection.
@@ -314,6 +328,7 @@ export type RemoteCapabilitySummary = {
   embeddedTui?: boolean;
 };
 
+/** Host 返回的握手确认帧，携带实例 ID、当前事件序号、能力摘要、一次性配对凭据（仅首次配对返回）与最新连接地址。 */
 export type HostHello = {
   type: 'host/hello';
   protocolVersion: HostProtocolVersion;
@@ -334,12 +349,14 @@ export type HostHello = {
   endpoints?: HostEndpointsData;
 };
 
+/** Host 发给客户端的连接地址更新推送（如中继服务器地址或中继用户变更时刷新客户端本地地址簿）。 */
 /** ADR 0101: Host → client when its addresses or relay user change. */
 export type HostEndpointsFrame = {
   type: 'host/endpoints';
   endpoints: HostEndpointsData;
 };
 
+/** 远程客户端获取的 Host 运行状态摘要（含无仓库通用工作区的逻辑 ID `generalWorkspaceProjectId`）。 */
 export type RemoteHostStatusData = {
   hostInstanceId: string;
   protocolVersion: HostProtocolVersion;
@@ -355,6 +372,7 @@ export type RemoteHostStatusData = {
   generalWorkspaceProjectId?: string;
 };
 
+/** 远程项目摘要，以逻辑 `projectId` 标识，并附带 Git worktree 归组与分支信息。 */
 export type RemoteProjectSummary = {
   projectId: string;
   displayName: string;
@@ -376,8 +394,10 @@ export type RemoteProjectSummary = {
   workspaceAvailability?: 'missing';
 };
 
+/** 远程会话归属类型：`general`（无仓库工作区）、`project`（具体项目）或 `unknown`。 */
 export type RemoteSessionScopeKind = 'general' | 'project' | 'unknown';
 
+/** 远程安全的会话列表项（不暴露宿主机绝对路径或适配器私有配置）。 */
 export type RemoteSessionSummary = {
   sessionId: string;
   /** Durable agent identity only; native bindings and adapter options stay on the Host. */
@@ -406,6 +426,7 @@ export type RemoteSessionSummary = {
   storage?: import('./session-storage.js').RemoteSessionStorageInfo;
 };
 
+/** 远程会话列表返回结果，包含截断前的总条数 `totalCount` 与截断标记 `truncated`。 */
 export type RemoteSessionListData = {
   sessions: RemoteSessionSummary[];
   /** Filtered, ordered count before truncation. */
@@ -414,8 +435,10 @@ export type RemoteSessionListData = {
   truncated: boolean;
 };
 
+/** 远程分页会话列表返回结果（复用通用分页结构）。 */
 export type RemoteSessionListPageData = SessionListPageResult<RemoteSessionSummary>;
 
+/** 远程消息中的单个工具调用记录（宿主机根路径已脱敏或缩略为文件名）。 */
 export type RemoteTranscriptTool = {
   toolCallId: string;
   toolName: string;
@@ -429,6 +452,7 @@ export type RemoteTranscriptTool = {
   presentation?: ToolPresentation;
 };
 
+/** 远程会话消息条目，附件路径统一改写为不透明的 `remote-asset:<id>` 引用，避免暴露宿主机路径。 */
 export type RemoteTranscriptMessage = {
   id: string;
   role: AgentMessageRole;
@@ -459,6 +483,7 @@ export type RemoteTranscriptMessage = {
   instructionDelivery?: import('./session-transcript.js').SessionTranscriptMessage['instructionDelivery'];
 };
 
+/** 远程安全的媒体文件元信息（不含宿主机本地路径）。 */
 /** Remote-safe media projection; Host filesystem paths never cross this boundary. */
 export type RemoteMediaAsset = {
   id: string;
@@ -470,15 +495,18 @@ export type RemoteMediaAsset = {
   height?: number;
 };
 
+/** 远程媒体保存接口的返回结果。 */
 export type RemoteMediaSaveData = {
   asset: RemoteMediaAsset;
 };
 
+/** 远程拉取会话消息列表的返回结果。 */
 export type RemoteSessionMessagesData = {
   sessionId: string;
   messages: RemoteTranscriptMessage[];
 };
 
+/** 远程消息分页元信息（含版本号、消息起止下标、字节大小与向前翻页游标 `olderCursor`）。 */
 export type RemoteSessionTranscriptPageInfo = {
   turnSummaries?: import('./session-transcript-page.js').SessionTurnSummary[];
   revision: string;
@@ -492,6 +520,7 @@ export type RemoteSessionTranscriptPageInfo = {
   olderCursor?: string;
 };
 
+/** 远程消息分页返回结果：正常返回一页消息，或提示游标过期并给出最新 `currentRevision`。 */
 export type RemoteSessionTranscriptPageData =
   | {
       status: 'page';
@@ -503,6 +532,7 @@ export type RemoteSessionTranscriptPageData =
       currentRevision: string;
     };
 
+/** 远程会话大纲中的单条消息预览（如用于侧边目录快速跳转）。 */
 export type RemoteSessionOutlineNode = {
   id: string;
   role: AgentMessageRole;
@@ -510,6 +540,7 @@ export type RemoteSessionOutlineNode = {
   createdAt: string;
 };
 
+/** 远程恢复会话（`session/resume`）的返回结果，包含消息窗口、当前模型、编排方案与上下文占用快照。 */
 export type RemoteSessionResumeData = {
   sessionId: string;
   live: boolean;
@@ -531,6 +562,7 @@ export type RemoteSessionResumeData = {
   nativeHistory?: 'unsynced';
 };
 
+/** 客户端发给 Host 的命令请求帧，通过 `requestId` 匹配响应，写操作可附带 `idempotencyKey`。 */
 export type HostCommandFrame = {
   type: 'command';
   requestId: string;
@@ -538,12 +570,15 @@ export type HostCommandFrame = {
   idempotencyKey?: string;
 };
 
+/** 单条连接最多同时订阅实时推送的会话数（8 个，与桌面端 8 分屏工作区上限一致）。 */
 /** One Desktop Conversation workspace may keep all eight visible panes live. */
 export const LIVE_SUBSCRIPTION_MAX_SESSION_IDS = 8 as const;
 
+/** 单条连接最多同时订阅 `job/log` 实时日志的任务数（16 个）。 */
 /** Job log monitors are heavyweight per append; keep the opt-in list small. */
 export const LIVE_JOB_LOG_MAX_IDS = 16 as const;
 
+/** 客户端发给 Host 的订阅过滤更新帧，用递增的 `revision` 标识新旧顺序。 */
 export type HostClientSubscriptionsFrame = {
   type: 'client/subscriptions';
   requestId: string;
@@ -551,6 +586,7 @@ export type HostClientSubscriptionsFrame = {
   subscriptions: HostClientSubscriptions;
 };
 
+/** Host 发给客户端的订阅生效确认帧：序号大于 `fenceSeq` 的推送将按新过滤集下发。 */
 export type HostSubscriptionsAppliedFrame = {
   type: 'subscriptions/applied';
   requestId: string;
@@ -558,12 +594,14 @@ export type HostSubscriptionsAppliedFrame = {
   fenceSeq: number;
 };
 
+/** Host 发给客户端的命令响应帧。 */
 export type HostResponseFrame = {
   type: 'response';
   requestId: string;
   response: HostResponse;
 };
 
+/** Host 发给客户端的单条有序推送事件帧（携带全局递增 `seq` 与唯一 `eventId`）。 */
 export type HostPushFrame = {
   type: 'push';
   seq: number;
@@ -571,12 +609,14 @@ export type HostPushFrame = {
   push: HostPush;
 };
 
+/** 客户端断线重连后发给 Host 的增量事件补发请求帧（从 `sinceSeq` 之后开始补发）。 */
 export type HostReplayFrame = {
   type: 'replay';
   requestId: string;
   sinceSeq: number;
 };
 
+/** Host 发给客户端的补发结束帧，告知实际补发的序号区间（`fromSeq`–`toSeq`）以及是否完整覆盖。 */
 export type HostReplayDoneFrame = {
   type: 'replay/done';
   requestId: string;
@@ -586,6 +626,7 @@ export type HostReplayDoneFrame = {
   complete: boolean;
 };
 
+/** Host 发给客户端的轻量状态快照帧（补发游标过旧或客户端主动请求时下发）。 */
 export type HostSnapshotFrame = {
   type: 'snapshot';
   requestId?: string;
@@ -594,6 +635,7 @@ export type HostSnapshotFrame = {
   status: RemoteHostStatusData;
 };
 
+/** 当断线时间过长无法增量补发时，用于全量替换客户端状态的有界快照（不含宿主机本地路径）。 */
 /** Bounded, host-path-free state replacement used after replay continuity is lost. */
 export type HostHydrationSnapshot = {
   snapshotId: string;
@@ -607,6 +649,7 @@ export type HostHydrationSnapshot = {
   truncatedSessionIds: string[];
 };
 
+/** 全量状态快照中携带的待处理权限请求，保留完整风险上下文（如外部 Agent 的可选项），以便新接入客户端正常审批。 */
 export type RemotePendingPermission = {
   sessionId: string;
   requestId: string;
@@ -622,12 +665,14 @@ export type RemotePendingPermission = {
   runId?: string;
 };
 
+/** Host 发给客户端的全量状态恢复帧（触发原因：补发游标过旧、Host 实例重启或客户端主动请求）。 */
 export type HostHydrationFrame = {
   type: 'hydration';
   reason: 'replay-too-old' | 'host-instance-changed' | 'requested';
   snapshot: HostHydrationSnapshot;
 };
 
+/** 通信协议层错误码（如 `protocol-mismatch` 版本不匹配、`not-authenticated` 未鉴权），区别于业务命令报错。 */
 export type HostWireErrorCode =
   | 'bad-message'
   | 'protocol-mismatch'
@@ -637,6 +682,10 @@ export type HostWireErrorCode =
   | 'request-failed'
   | 'replay-failed';
 
+/**
+ * Host 拒绝 `client/hello` 握手的结构化原因码（如 `pairing-token-invalid`、`device-credential-revoked`），
+ * 客户端直接按原因码映射本地化提示，不解析英文报错原文。
+ */
 /**
  * Why the Host turned a hello away. `message` stays Host-authored English for
  * logs; shells localize from this so the wording is not part of the protocol.
@@ -656,14 +705,17 @@ export const HOST_HELLO_REJECT_REASONS = [
   'secure-channel-required',
 ] as const;
 
+/** Host 握手拒绝原因码联合类型。 */
 export type HostHelloRejectReason = (typeof HOST_HELLO_REJECT_REASONS)[number];
 
+/** 校验输入是否为已知的握手拒绝原因码（{@link HostHelloRejectReason}）。 */
 export function isHostHelloRejectReason(value: unknown): value is HostHelloRejectReason {
   return (
     typeof value === 'string' && (HOST_HELLO_REJECT_REASONS as readonly string[]).includes(value)
   );
 }
 
+/** Host 发给客户端的协议级错误帧，握手被拒时附带结构化 `reason`。 */
 export type HostErrorFrame = {
   type: 'error';
   requestId?: string;
@@ -673,6 +725,7 @@ export type HostErrorFrame = {
   reason?: HostHelloRejectReason;
 };
 
+/** 客户端与 Host 之间收发的全部协议帧类型集合。 */
 export type HostWireMessage =
   | HostClientHello
   | HostHello
@@ -693,6 +746,10 @@ export type HostWireMessage =
   | ClientToolCancelFrame
   | ClientToolCapabilitiesFrame;
 
+/**
+ * 仅允许客户端发给 Host 的出站帧集合（如命令、补发请求、订阅更新），
+ * 在类型层排除 Host 下行指令帧，防止客户端误发。
+ */
 /**
  * Frames a client transport may send. Host-to-client request/cancel are
  * intentionally absent so the client outbound API cannot express them.

@@ -1,3 +1,9 @@
+/**
+ * @module ipc-push
+ * Host 主动发往客户端的下行推送消息与传输层序号定义（ADR 0027）。
+ * 供 `ipc-envelope.ts` 等模块引用，按 `type` 字段区分各类推送（如 `event`、`session/index-updated`、`permission/request`），并附带可选 `seq`/`eventId`。
+ */
+
 import type { SessionTodoList } from './automation.js';
 import type {
   BrowserControllerPush,
@@ -37,18 +43,31 @@ import type { LiveOwnerActionPush, LiveUpdatedPush } from './voice-live.js';
 import type { WalkthroughArtifact } from './walkthrough-artifact.js';
 
 /**
+ * 传输层推送排序与去重字段（ADR 0027）。
+ * 连接启用有序通道时由 Host 附加在每条推送上；通过交叉类型附加，保持按 `type` 收窄类型的写法不变。
+ *
  * ADR 0027: transport-level sequencing fields attached to every push when a
  * sequenced sink is attached. Optional on every variant; existing consumers
  * ignore them. Applied via intersection below so the discriminated union on
  * `type` stays intact.
  */
 export type HostPushSequencing = {
-  /** Monotonic per host process, not per session. Used for `host/replay`. */
+  /**
+   * Host 进程内递增的全局序号（非按会话独立编号），供 `host/replay` 断线补发使用。
+   * Monotonic per host process, not per session. Used for `host/replay`.
+   */
   seq?: number;
-  /** Stable id for idempotent delivery (distinct from AgentEventEnvelope.eventId). */
+  /**
+   * 传输层事件唯一 ID，用于客户端去重（区别于 `AgentEventEnvelope.eventId`）。
+   * Stable id for idempotent delivery (distinct from AgentEventEnvelope.eventId).
+   */
   eventId?: string;
 };
 
+/**
+ * Host 下行推送的所有业务消息类型（不含传输层序号字段）。
+ * 涵盖 Agent 事件流、会话列表/命名/分支/消息增量、设置、Plan、Subagent、权限审批、PTY、浏览器、扩展与 Job/Run 状态推送。
+ */
 export type HostPushVariant =
   | { type: 'event'; sessionId: string; event: AgentEvent; envelope?: AgentEventEnvelope }
   | {
@@ -262,5 +281,8 @@ export type HostPushVariant =
       snapshot: import('./desktop-memory.js').DesktopMemoryObservabilitySnapshot;
     };
 
-/** ADR 0027: HostPush is the variant union plus optional transport sequencing. */
+/**
+ * 完整的 Host 下行推送类型：业务推送消息加上可选的传输层序号和去重 ID（ADR 0027）。
+ * ADR 0027: HostPush is the variant union plus optional transport sequencing.
+ */
 export type HostPush = HostPushVariant & HostPushSequencing;

@@ -1,4 +1,8 @@
 /**
+ * 外部后端发起结构化用户输入（如表单提问与作答）的类型定义和纯校验函数（`backend-user-input`）。
+ * 只做严格的长度与结构校验（不合法直接拒绝），不管 Host 挂起请求表、弹窗 UI 或 Run 生命周期。
+ */
+/**
  * Bounded native backend user-input request/answer contracts.
  *
  * Pure validators only: no Host pending-request registry, UI, or run lifecycle.
@@ -6,15 +10,19 @@
  */
 import type { BackendOption } from './agent-backend-capabilities.js';
 
+/** 单次用户输入请求允许的最大问题数。 */
 export const BACKEND_USER_INPUT_MAX_QUESTIONS = 8;
+/** 单道选择题允许的最大选项数。 */
 export const BACKEND_USER_INPUT_MAX_CHOICES_PER_QUESTION = 20;
 export const BACKEND_USER_INPUT_MAX_TITLE_CHARS = 120;
 export const BACKEND_USER_INPUT_MAX_ID_CHARS = 128;
 export const BACKEND_USER_INPUT_MAX_LABEL_CHARS = 500;
 export const BACKEND_USER_INPUT_MAX_DESCRIPTION_CHARS = 2000;
 export const BACKEND_USER_INPUT_MAX_TEXT_CHARS = 8000;
+/** 单次请求或作答序列化后的最大 JSON 字节数（64 KiB）。 */
 export const BACKEND_USER_INPUT_MAX_JSON_BYTES = 64 * 1024;
 
+/** 文本输入框问题（如让用户填写分支名或备注）。 */
 export type BackendUserInputTextQuestion = {
   id: string;
   prompt: string;
@@ -24,6 +32,7 @@ export type BackendUserInputTextQuestion = {
   required?: boolean;
 };
 
+/** 单选或多选列表问题（支持“其他”自定义输入）。 */
 export type BackendUserInputSelectQuestion = {
   id: string;
   prompt: string;
@@ -36,26 +45,32 @@ export type BackendUserInputSelectQuestion = {
   required?: boolean;
 };
 
+/** 后端可发起的问题类型（文本题或选择题）。 */
 export type BackendUserInputQuestion = BackendUserInputTextQuestion | BackendUserInputSelectQuestion;
 
+/** 后端发起的完整用户输入表单（包含标题和 1~8 道问题）。 */
 export type BackendUserInputRequest = {
   title: string;
   questions: readonly BackendUserInputQuestion[];
 };
 
+/** 文本题的用户回答。 */
 export type BackendUserInputTextAnswer = {
   questionId: string;
   text: string;
 };
 
+/** 选择题的用户回答（选中的选项 ID 列表，以及可选的“其他”补充文本）。 */
 export type BackendUserInputSelectAnswer = {
   questionId: string;
   optionIds: readonly string[];
   otherText?: string;
 };
 
+/** 单道问题的用户回答（文本回答或选择回答）。 */
 export type BackendUserInputAnswer = BackendUserInputTextAnswer | BackendUserInputSelectAnswer;
 
+/** 用户输入表单的最终结果：要么取消（`{ cancelled: true }`），要么按原问题顺序返回全部回答。 */
 export type BackendUserInputResult =
   | { cancelled: true }
   | { answers: readonly BackendUserInputAnswer[] };
@@ -203,6 +218,7 @@ export function parseBackendUserInputRequest(value: unknown): BackendUserInputRe
   return request;
 }
 
+/** 判断未知值是否为合法的 `BackendUserInputRequest`（失败返回 `false`）。 */
 export function isBackendUserInputRequest(value: unknown): value is BackendUserInputRequest {
   return parseBackendUserInputRequest(value) !== undefined;
 }
@@ -323,6 +339,7 @@ export function parseBackendUserInputResult(
   return result;
 }
 
+/** 判断未知值是否为匹配指定 `request` 的合法 `BackendUserInputResult`（如取消或各题作答均合法）。 */
 export function isBackendUserInputResult(
   value: unknown,
   request: BackendUserInputRequest,

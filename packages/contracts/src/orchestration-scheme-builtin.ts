@@ -1,3 +1,9 @@
+/**
+ * 内置编排方案注册表、默认角色模板与旧角色名兼容转换。
+ *
+ * 汇总 Ultra Code、Reviewed Delivery、Fusion、Auto 四个内置方案，
+ * 提供配置覆盖合并（`listOrchestrationSchemes`）以及旧角色名 `searcher → scout` 的兼容映射。
+ */
 import { BUILTIN_AUTO_SCHEME } from './orchestration-scheme-auto.js';
 import { BUILTIN_FUSION_SCHEME } from './orchestration-scheme-fusion.js';
 import {
@@ -40,6 +46,10 @@ You are the composer agent: orchestrate, synthesize, and decide. Prevent context
 </orchestration_discipline>`;
 
 /**
+ * 内置 Ultra Code 编排方案：面向高投入主代理的只读侦察包（单 `scout` 模板、低思考预算、
+ * 统一等待侦察结果纪律），用户可在设置中按同 ID 覆盖微调。
+ */
+/**
  * Builtin Ultra Code: article-aligned scout pack (single scout template +
  * wait discipline + soft generic). Users may overlay-edit via settings.
  */
@@ -70,6 +80,7 @@ export const BUILTIN_ULTRA_CODE_SCHEME: OrchestrationScheme = {
   systemPreamble: ULTRA_CODE_PREAMBLE,
 };
 
+/** 全部内置编排方案的有序只读列表，顺序同时决定合并展示时的默认排列顺序。 */
 export const BUILTIN_SCHEMES: readonly OrchestrationScheme[] = [
   BUILTIN_ULTRA_CODE_SCHEME,
   BUILTIN_REVIEWED_DELIVERY_SCHEME,
@@ -77,6 +88,10 @@ export const BUILTIN_SCHEMES: readonly OrchestrationScheme[] = [
   BUILTIN_AUTO_SCHEME,
 ];
 
+/**
+ * 供设置页“添加角色”使用的默认角色模板种子（`scout`、`coder`、`reviewer`、`tester`）。
+ * 不会自动注入任意方案，仅作为新建或编辑自定义方案时的起点参考。
+ */
 /**
  * Default role seeds for new user schemes (Settings "add role" templates).
  * Not auto-inserted into every scheme — UI may offer these as starters.
@@ -118,6 +133,10 @@ export const DEFAULT_ORCHESTRATION_ROLE_TEMPLATES: readonly OrchestrationSchemeM
 ] as const;
 
 /**
+ * 将已退役的 Ultra Code 角色名 `searcher` 转为 `scout`（如 `ultra-code` 下的 `searcher` → `scout`）；
+ * 自定义方案中的 `searcher` 保持原样不改写。
+ */
+/**
  * Map the retired Ultra Code role `searcher` onto `scout`. Custom schemes may
  * still use `searcher` as their own role id.
  */
@@ -128,6 +147,10 @@ export function canonicalizeOrchestrationRole(schemeId: string, role: string): s
   return role;
 }
 
+/**
+ * 对设置中保存的 Ultra Code 覆盖配置执行历史角色迁移：把残留的 `searcher` 成员与 `defaultRole`
+ * 改写为 `scout`；若覆盖配置中已同时存在 `scout` 成员，则保留 `searcher` 以免产生重复角色。
+ */
 /**
  * Rewrite an ultra-code overlay that still stores `searcher` so Settings and
  * resolve see `scout`. Leaves `searcher` in place only if the overlay already
@@ -165,6 +188,11 @@ export function canonicalizeUltraCodeSchemeSettings<T extends OrchestrationSchem
   return scheme;
 }
 
+/**
+ * 合并内置编排方案与用户设置中的自定义/覆盖方案。
+ * 同 ID 的用户配置会覆盖对应内置方案（并将 `source` 标记为 `'settings'`），
+ * 仅存在于设置中的自定义方案按原顺序追加在全部内置方案之后。
+ */
 /**
  * Merge builtin schemes with Settings schemes. Settings with the same id
  * override builtin fields (source becomes settings). Settings-only schemes

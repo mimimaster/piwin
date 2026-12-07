@@ -1,4 +1,10 @@
 /**
+ * @module desktop-memory
+ * 桌面端内存监控与回收管线的跨层数据结构（S00 基线）。
+ * 与 Tauri 原生监控和清理路径的 camelCase JSON 字段一一对应；只承载采样数据，分级和回收策略由桌面应用层决定。
+ * 平台无法采集的可选字段必须省略，不能填 `null` 或伪造 `0` 字节。
+ */
+/**
  * Wire contract for the desktop memory observability pipeline (S00 baseline).
  * These types mirror the payload shapes emitted by the Tauri native memory
  * monitor and purge path; they carry data only — classification, budgets and
@@ -7,9 +13,11 @@
  * platform could not sample them.
  */
 
+/** 被采样进程归属的角色：主窗口进程（`main`）或辅助/置顶子 WebView 进程（`auxiliary`）。 */
 /** Whether a sampled process belongs to the main window or an auxiliary webview. */
 export type DesktopMemoryProcessRole = 'main' | 'auxiliary';
 
+/** 单个桌面窗口对应的 WebContent/WebView 进程内存归因采样。 */
 /** One attributed process sample for a desktop window. */
 export type DesktopMemoryProcessSample = {
   /** Tauri window label this process serves. */
@@ -28,15 +36,19 @@ export type DesktopMemoryProcessSample = {
   shared: boolean;
 };
 
+/** 应用层判定的内存压力等级（`normal` / `moderate` / `critical`）。 */
 /** App-owned pressure tier attached to a sample (`level`). */
 export type DesktopMemoryPressureLevel = 'normal' | 'moderate' | 'critical';
 
+/** 操作系统上报的内存压力等级（`normal` / `warning` / `urgent` / `critical`）。 */
 /** OS-reported memory pressure tier (`osPressure`). */
 export type DesktopMemoryOsPressureLevel = 'normal' | 'warning' | 'urgent' | 'critical';
 
+/** 原生监控器的单类探针采样失败类型：`webview-pid`、`footprint` 或 `os-pressure`。 */
 /** Kind of per-window sampling failure reported by the native monitor. */
 export type DesktopMemorySampleErrorKind = 'webview-pid' | 'footprint' | 'os-pressure';
 
+/** 单条采样探针失败记录（标识失败探针、可选窗口标签与可读错误信息）。 */
 /** One sampling failure: which probe failed, optionally on which window, and why. */
 export type DesktopMemorySampleError = {
   /** Which probe failed. */
@@ -47,6 +59,7 @@ export type DesktopMemorySampleError = {
   message: string;
 };
 
+/** 自上次采样以来已退出的 WebContent 进程记录，用于内存释放归因。 */
 /** A process that exited since the previous sample (retained for attribution). */
 export type DesktopMemoryRetiredProcess = {
   /** OS pid that exited. */
@@ -59,9 +72,14 @@ export type DesktopMemoryRetiredProcess = {
   lastFootprintBytes?: number;
 };
 
+/** 单次采样的完整度评级：`full`（全部探针成功）、`partial`（部分失败）或 `unavailable`（不可用）。 */
 /** How complete a sample is: all probes OK, partially sampled, or unavailable. */
 export type DesktopMemorySampleQuality = 'full' | 'partial' | 'unavailable';
 
+/**
+ * 原生 `desktop:memory-pressure` 事件数据。
+ * 保留旧字段 `bytes`、`availableBytes`、`level` 的含义，同时补充多进程明细、已退出进程和采样完整度信息。
+ */
 /**
  * Payload of the native `desktop:memory-pressure` event. `bytes`,
  * `availableBytes` and `level` keep their legacy meaning; everything else is
@@ -102,9 +120,11 @@ export type DesktopMemoryPressureSample = {
   quality?: DesktopMemorySampleQuality;
 };
 
+/** `desktop:memory-purge` 内存清理事件的状态：`requested`、`completed`、`timeout` 或 `unavailable`。 */
 /** Outcome status of a `desktop:memory-purge` lifecycle event. */
 export type DesktopMemoryPurgeStatus = 'requested' | 'completed' | 'timeout' | 'unavailable';
 
+/** `desktop:memory-purge` 内存清理事件数据，通过 `requestId` 对应发起的清理请求与结果。 */
 /** Payload of a `desktop:memory-purge` lifecycle event. */
 export type DesktopMemoryPurgeResult = {
   /** Purge request id this result resolves. */
@@ -117,6 +137,7 @@ export type DesktopMemoryPurgeResult = {
   error?: string;
 };
 
+/** 原生 `memory_observability_snapshot` 命令返回的近期采样与清理历史快照。 */
 /** Return shape of the native `memory_observability_snapshot` command. */
 export type DesktopMemoryObservabilitySnapshot = {
   /** Retained recent pressure samples. */
@@ -129,6 +150,7 @@ export type DesktopMemoryObservabilitySnapshot = {
   stalledTicks: number;
 };
 
+/** 桌面端内存观测与主动回收策略设置（缺省值由桌面端应用层提供）。 */
 /** Client-side memory-reclamation settings (defaults live in the app). */
 export type DesktopMemorySettings = {
   /** Master switch for memory observability/reclamation. */
@@ -147,6 +169,7 @@ export type DesktopMemorySettings = {
   maxTranscriptItemsPerSession?: number;
 };
 
+/** 附加在诊断包中的前端渲染层计数指标（如渲染提交次数、缓存估算、DOM 节点密度），全字段可选以兼容独立演进。 */
 /**
  * Frontend (renderer-side) observability attached to a diagnostics bundle.
  * Mirrors the desktop `collectObservability()` counters — every field is
@@ -176,6 +199,7 @@ export type DesktopFrontendObservability = {
   domMetrics?: Record<string, number>;
 };
 
+/** 内存管线完整诊断包：汇总最新原生监控快照与可选的前端渲染层计数器。 */
 /**
  * Diagnostics bundle for the memory pipeline: the latest native
  * observability snapshot plus optional frontend observability counters.

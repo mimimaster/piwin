@@ -1,4 +1,11 @@
 /**
+ * piwin 统一错误处理模块（Node 端与桌面端通用）。
+ *
+ * 提供跨 IPC 边界的错误分类（{@link PiwinErrorCategory}，如 `not-found`、`permission`）、
+ * 可序列化错误视图（{@link PiwinErrorView}）、支持跨包 `instanceof` 的领域错误基类（{@link PiwinError}），
+ * 以及统一的错误文本提取与用户取消判断函数。
+ */
+/**
  * Unified error handling contracts for piwin.
  *
  * Every layer (CLI, Desktop, host-runtime, agent-host) normalizes caught
@@ -14,6 +21,10 @@
  *   across package boundaries without symbol-based branding.
  */
 
+/**
+ * 跨 IPC 边界的通用错误分类（如 `config`、`permission`、`not-found`、`network`）。
+ * 各领域包可在子类上携带更细的 `code`（如 `session-not-found`），由 Host 归入此分类集。
+ */
 /**
  * Stable, coarse-grained error categories that cross the IPC boundary.
  *
@@ -35,6 +46,9 @@ export type PiwinErrorCategory =
   | 'unknown';
 
 /**
+ * 可安全放进 IPC 响应或推送事件的结构化错误视图，剥离内部堆栈与敏感信息。
+ */
+/**
  * Structured error view that can be embedded in IPC responses or push
  * events without leaking internal stack traces or secrets.
  */
@@ -47,6 +61,10 @@ export type PiwinErrorView = {
   retryable?: boolean;
 };
 
+/**
+ * 所有 piwin 领域错误的基类，携带稳定的 `code`（如 `'session-not-found'`）、`category` 与 `retryable` 标记，
+ * 并显式设置原型链以确保跨包 `instanceof PiwinError` 生效。
+ */
 /**
  * Base class for all piwin domain errors.
  *
@@ -88,6 +106,9 @@ export class PiwinError extends Error {
   }
 
   /**
+   * 转换为可序列化的 {@link PiwinErrorView}，供 IPC 响应或推送事件传输。
+   */
+  /**
    * Convert to a serializable {@link PiwinErrorView} for IPC / push events.
    */
   toView(): PiwinErrorView {
@@ -100,6 +121,9 @@ export class PiwinError extends Error {
   }
 }
 
+/**
+ * 将任意捕获到的错误值（`PiwinError`、`Error`、字符串或未知对象）转为安全可读的文本；永不抛异常且不返回空串。
+ */
 /**
  * Normalize any caught value (Error, PiwinError, string, unknown) into a
  * safe user-facing message string.
@@ -140,6 +164,9 @@ export function formatError(error: unknown): string {
 }
 
 /**
+ * 从任意捕获值提取 {@link PiwinErrorView}；若为 `PiwinError` 则保留原有字段，否则归类为 `'unknown'` 并格式化消息。
+ */
+/**
  * Extract a {@link PiwinErrorView} from any caught value.
  *
  * When the value is a `PiwinError`, its structured fields are preserved.
@@ -156,6 +183,10 @@ export function toErrorView(error: unknown): PiwinErrorView {
   };
 }
 
+/**
+ * 判断捕获到的错误是否属于用户主动取消或中止（如 `category === 'cancelled'`、`AbortError` 或消息含 aborted/cancelled），
+ * 方便上层隐藏非故障类的错误弹窗。
+ */
 /**
  * True when the caught value represents a cancellation / abort rather than
  * a real failure. Useful for suppressing error UI on user-initiated cancels.
@@ -178,6 +209,9 @@ export function isCancellation(error: unknown): boolean {
   return false;
 }
 
+/**
+ * 生成带命令名上下文前缀的 `HostResponse` 错误文本（如 `host command 'session/get' failed: ...`），统一 Host 与客户端的报错格式。
+ */
 /**
  * Build a `HostResponse`-compatible error string with a command context prefix.
  *

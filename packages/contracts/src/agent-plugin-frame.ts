@@ -1,3 +1,7 @@
+/**
+ * Agent 插件子进程通信帧（单行 NDJSON）的解析与校验。
+ * 对插件子进程与 Host 之间收发的请求、响应和事件做格式、协议版本、作用域（plugin 或指定 session 实例）与大小上限检查。
+ */
 import { isAgentPromptOutcome, type AgentPromptOutcome } from './agent-prompt-outcome.js';
 import { isAgentPluginRelativePath } from './agent-plugin-manifest.js';
 import {
@@ -5,6 +9,7 @@ import {
   type AgentPluginFrame, type AgentPluginMediaProposal, type AgentPluginMethod, type AgentPluginScope,
 } from './agent-plugin-protocol.js';
 
+/** 插件协议校验或帧解析失败时抛出的错误，供边界层识别协议异常。 */
 export class AgentPluginProtocolError extends Error {
   override readonly name = 'AgentPluginProtocolError';
 }
@@ -42,10 +47,18 @@ function isPluginMethod(method: AgentPluginMethod): boolean {
 }
 const FAILURE_CODES = ['invalid-request', 'unsupported', 'unavailable', 'backend-error', 'cancelled', 'migration-required'] as const;
 
+/**
+ * 解析单帧时的预期匹配条件，用于在 Host 侧确认响应或事件属于当前请求与当前运行实例，
+ * 防止旧会话实例（stale generation）或串扰响应被误接收。
+ */
 export type AgentPluginFrameExpectation = {
+  /** 期望的作用域（插件级，或指定会话 ID 与运行实例 ID）。 */
   scope?: AgentPluginScope;
+  /** 期望匹配的请求 ID（如 `'req-1'`，仅用于 request/response）。 */
   requestId?: string;
+  /** 期望匹配的方法名（如 `'session/prompt'`、`'plugin/init'`）。 */
   method?: AgentPluginMethod;
+  /** 期望的帧类型（`'request'`、`'response'` 或 `'event'`）。 */
   kind?: AgentPluginFrame['kind'];
 };
 
@@ -100,6 +113,7 @@ export function parseAgentPluginPromptOutcome(value: unknown): AgentPromptOutcom
   return isAgentPromptOutcome(value) ? value : fail('invalid prompt outcome');
 }
 
+/** 解析并校验插件产出的媒体导入提议（图片或视频），确保目录 ID 与相对路径合法、无路径穿越。 */
 export function parseAgentPluginMediaProposal(value: unknown): AgentPluginMediaProposal {
   if (!isRecord(value) || !hasOnlyKeys(value, ['directoryId', 'relativePath', 'kind', 'importKey', 'prompt', 'createdAt']) ||
       typeof value.directoryId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(value.directoryId) ||

@@ -1,3 +1,8 @@
+/**
+ * 对话消息中计划展示卡片的数据格式与运行时校验器。
+ *
+ * 用于将已保存的 `SessionPlan` 快照绑定到消息上（含文档路径与计划内容），供桌面端渲染卡片并点击跳转到计划文档。
+ */
 import { MAX_PLAN_INDEPENDENT_STEPS, MAX_PLAN_STEPS, type SessionPlan } from './plan.js';
 
 /** Versioned message-bound payload used to render a saved SessionPlan. */
@@ -94,6 +99,7 @@ function isPlanSnapshot(value: unknown): value is SessionPlan {
   return true;
 }
 
+/** 校验来自持久化工具详情中的 `PlanDisplayPayload` 是否合法（检查版本、路径、计划状态与步骤字段）；任一字段不合法返回 `null`。 */
 /** Parse untrusted persisted tool details without making the UI trust casts. */
 export function parsePlanDisplayPayload(value: unknown): PlanDisplayPayload | null {
   if (!isRecord(value) || value.version !== 1) return null;

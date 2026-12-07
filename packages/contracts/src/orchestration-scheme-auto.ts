@@ -1,4 +1,11 @@
 /**
+ * 内置 Auto 编排方案（Orchestration Scheme）定义。
+ *
+ * Auto 复用现有方案的角色：默认 `scout`（只读查代码）和 `sidekick`（单一写入实现）分别继承自 Ultra Code 与 Fusion，
+ * `reviewer`（只读审查）和 `tester`（后台验证）作为可选配方仅在用户手动加入后生效。
+ * 规则按需披露：常驻系统前言保持精简，具体角色操作步骤由 `piwin_scheme_playbook` 按需返回。
+ */
+/**
  * Built-in Auto orchestration scheme.
  *
  * Auto composes existing roles instead of defining a new orchestrator: the
@@ -20,13 +27,22 @@ import {
   REVIEWED_DELIVERY_SCHEME_ID,
 } from './orchestration-scheme-reviewed-delivery.js';
 
+/** 内置 Auto 编排方案的稳定唯一标识。 */
 export const AUTO_SCHEME_ID = 'auto' as const;
 
+/** Auto 方案中只读侦察子代理（scout）的角色标识。 */
 export const AUTO_SCOUT_ROLE = 'scout' as const;
+/** Auto 方案中单一写入实现子代理（sidekick）的角色标识。 */
 export const AUTO_SIDEKICK_ROLE = 'sidekick' as const;
+/** Auto 方案中用户可选独立只读审查子代理（reviewer）的角色标识。 */
 export const AUTO_REVIEWER_ROLE = 'reviewer' as const;
+/** Auto 方案中用户可选后台验证子代理（tester）的角色标识。 */
 export const AUTO_TESTER_ROLE = 'tester' as const;
 
+/**
+ * Auto 方案 `scout` 成员的默认继承源（指向 Ultra Code 的 `scout` 角色）。
+ * 因 `orchestration-scheme.ts` 导入本模块，为避免循环依赖而以字面量声明，并由单测确保两者一致。
+ */
 /**
  * Ultra Code ids live in `orchestration-scheme.ts`, which imports this module;
  * a value import back would be circular. A contracts test pins these equal to
@@ -34,8 +50,10 @@ export const AUTO_TESTER_ROLE = 'tester' as const;
  */
 export const AUTO_SCOUT_SOURCE = { schemeId: 'ultra-code', role: 'scout' } as const;
 
+/** 主代理按需查询各角色完整操作循环（L1 Playbook）的内置工具名。 */
 export const PIWIN_SCHEME_PLAYBOOK_TOOL_NAME = 'piwin_scheme_playbook';
 
+/** 兼容旧版配置保留的默认主代理自审规模阈值；当前 Auto 已不再将其绑定到 sidekick。 */
 /** Legacy settings default; Auto no longer attaches this limit to sidekick. */
 export const AUTO_LEAD_REVIEW_LIMIT: OrchestrationLeadReviewLimit = {
   maxFiles: 5,
@@ -71,6 +89,7 @@ You are the Lead. Before acting, output one line: [Goal] + [minimal files to rea
 Before the first use of a role in this conversation, call ${PIWIN_SCHEME_PLAYBOOK_TOOL_NAME} with that role for its exact loop.
 </orchestration_discipline>`;
 
+/** 注入给 Auto 方案 `tester` 子代理的汇报格式要求：只报可观测的行为证据（命令退出码、截图等），不刷覆盖率也不改源码。 */
 /** Child seed for the tester: evidence of behavior, not coverage. */
 export const AUTO_TESTER_REPORT_CONTRACT = `<tester_contract>
 You verify one delivered change against acceptance criteria. You run in a snapshot of the user's workspace; your edits are never applied.
@@ -93,6 +112,7 @@ Body:
 - For blocked: what was missing
 </tester_contract>`;
 
+/** Auto 方案的可选角色配方（`reviewer` 与 `tester`），仅在用户显式添加到花名册后才生效。 */
 /** Recipes apply only when the user adds these members to Auto. */
 export const AUTO_OPTIONAL_MEMBERS: readonly OrchestrationSchemeMember[] = [
   {
@@ -112,6 +132,7 @@ export const AUTO_OPTIONAL_MEMBERS: readonly OrchestrationSchemeMember[] = [
   },
 ];
 
+/** 按角色名索引的 L1 详细操作步骤（如 `scout`、`sidekick`、`reviewer`、`tester`），由 `piwin_scheme_playbook` 按需返回给主代理。 */
 /** Per-role loops (L1), returned by `piwin_scheme_playbook`. */
 export const AUTO_ROLE_PLAYBOOKS: Readonly<Record<string, string>> = {
   [AUTO_SCOUT_ROLE]: `<playbook role="scout">
@@ -147,6 +168,10 @@ export const AUTO_ROLE_PLAYBOOKS: Readonly<Record<string, string>> = {
 </playbook>`,
 };
 
+/**
+ * 按角色名查找对应的 Auto 角色操作手册；若传入未知角色，
+ * 返回包含全部合法角色列表的明确提示而非空字符串。
+ */
 /** Unknown roles get the list of valid ones instead of an empty playbook. */
 export function formatAutoRolePlaybook(role: string): string {
   const playbook = AUTO_ROLE_PLAYBOOKS[role.trim()];
@@ -154,6 +179,10 @@ export function formatAutoRolePlaybook(role: string): string {
   return `No playbook for role "${role}". Valid roles: ${Object.keys(AUTO_ROLE_PLAYBOOKS).join(', ')}.`;
 }
 
+/**
+ * 内置 Auto 编排方案定义。
+ * 默认花名册仅包含 `scout` 与 `sidekick`，可选角色（`reviewer`/`tester`）不自动加入。
+ */
 /**
  * Builtin Auto includes only scout / sidekick; optional recipes are not roster members.
  */

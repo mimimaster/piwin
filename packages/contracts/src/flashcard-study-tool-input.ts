@@ -1,4 +1,10 @@
 /**
+ * 闪卡学习模型工具（`flashcard_study_read` / `flashcard_study_write`）的严格入参解析器。
+ *
+ * 拦截模型伪造的内部身份字段（如 `sessionId`、`controllerIdentity`、`principal`），
+ * 并在当前 scheduled MVP 阶段仅允许 `scheduled` 模式及 `all` / `deck` / `topic` 范围。
+ */
+/**
  * Strict parsers for flashcard_study_read / flashcard_study_write tool inputs.
  * Scheduled MVP: all|deck scopes, no authority injection, no sequence/goto/next.
  */
@@ -49,6 +55,7 @@ const SCOPE_KEYS_BY_KIND: Readonly<Record<FlashcardStudyScope['kind'], readonly 
 
 const SCHEDULED_MVP_SCOPE_KINDS: ReadonlySet<string> = new Set(['all', 'deck', 'topic']);
 
+/** 解析并校验 `flashcard_study_read` 工具入参（仅允许 `catalog` 查目录、`get` 查轮次、`operation` 查写操作结果）。 */
 export function parseFlashcardStudyReadToolInputImpl(
   value: unknown,
 ): FlashcardStudyParseResult<FlashcardStudyReadToolInput> {
@@ -74,6 +81,7 @@ export function parseFlashcardStudyReadToolInputImpl(
   }
 }
 
+/** 解析并校验 `flashcard_study_write` 工具入参（如 `start`、`rate`、`undo`），强制要求 `idempotencyKey` 并拒绝越权字段。 */
 export function parseFlashcardStudyWriteToolInputImpl(
   value: unknown,
 ): FlashcardStudyParseResult<FlashcardStudyWriteToolInput> {

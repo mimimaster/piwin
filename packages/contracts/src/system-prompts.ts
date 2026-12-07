@@ -1,4 +1,10 @@
 /**
+ * 系统提示词（System Prompts）的预设管理、内置槽位文件栈合并与优先级解析定义。
+ *
+ * 用户预设和内置模块槽位（如 `agent.default`、`delegate.vision`）均引用一组有序的 `.md` / `.txt` 文件，
+ * 生效顺序固定为 `session > project > global > builtin`。
+ */
+/**
  * System Prompts management & inspection contracts.
  *
  * Custom presets and built-in module prompt slots reference ordered stacks of
@@ -13,6 +19,7 @@ import { DEFAULT_ARTIFACT_DECISION_PROMPT } from './artifact.js';
 import { AGENT_MODE_SYSTEM_PREAMBLES, DEFAULT_AGENT_MODE_SYSTEM_PROMPT } from './permission.js';
 import { DEFAULT_FETCH_DELEGATE_OUTPUT_CHARS } from './web.js';
 
+/** 自定义预设的应用方式：`append` 追加到默认提示词末尾，`replace` 完全替换默认提示词。 */
 export type SystemPromptMode = 'append' | 'replace';
 
 export const ALLOWED_SYSTEM_PROMPT_FILE_EXTENSIONS = ['.md', '.txt'] as const;
@@ -21,6 +28,7 @@ export const MAX_SYSTEM_PROMPT_FILE_BYTES = 256 * 1024;
 export const MAX_SYSTEM_PROMPT_PRESETS = 100;
 export const MAX_SYSTEM_PROMPT_CONTENT_CHARS = 128_000;
 
+/** 一条用户自定义的系统提示词预设（如“前端代码规范”预设，按顺序挂载多个 `.md` 文件）。 */
 export type SystemPromptPreset = {
   id: string;
   name: string;
@@ -30,6 +38,7 @@ export type SystemPromptPreset = {
   updatedAt: string;
 };
 
+/** 支持通过外部文件栈定制的内置提示词槽位（如 `agent.default` 编程智能体、`web.fetch-extract` 网页正文提取）。 */
 export type BuiltinSystemPromptSlotId =
   | 'agent.default'
   | 'agent.goal'
@@ -141,6 +150,7 @@ export type BuiltinSystemPromptDescriptor = {
   defaultContent: string;
 };
 
+/** 内置系统提示词槽位列表，供设置页与诊断面板展示中英文名称、说明和默认正文。 */
 export const BUILTIN_SYSTEM_PROMPTS: readonly BuiltinSystemPromptDescriptor[] = [
   {
     slotId: 'agent.default',
@@ -211,12 +221,14 @@ const BUILTIN_SLOT_ID_SET: ReadonlySet<string> = new Set(
   BUILTIN_SYSTEM_PROMPTS.map((item) => item.slotId),
 );
 
+/** 判断字符串是否为受支持的内置提示词槽位 ID（如 `agent.default`、`delegate.vision`）。 */
 export function isBuiltinSystemPromptSlotId(value: string): value is BuiltinSystemPromptSlotId {
   return BUILTIN_SLOT_ID_SET.has(value);
 }
 
 const SYSTEM_PROMPT_PRESET_ID_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
 
+/** 检查预设 ID 是否合法：须以小写字母或数字开头，仅含小写字母、数字、`-` 和 `_`（如 `rust-strict_v1`）。 */
 export function isValidSystemPromptPresetId(id: string): boolean {
   return SYSTEM_PROMPT_PRESET_ID_RE.test(id);
 }
@@ -233,6 +245,7 @@ export function isSupportedSystemPromptFilePath(filePath: string): boolean {
   return ALLOWED_SYSTEM_PROMPT_FILE_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
+/** 清洗提示词文件路径列表：去空白、过滤非法扩展名、去重，并截断至上限（20 个文件）。 */
 export function normalizeSystemPromptFileStack(paths: readonly string[]): string[] {
   const normalized: string[] = [];
   const seen = new Set<string>();
@@ -251,6 +264,7 @@ export function normalizeSystemPromptFileStack(paths: readonly string[]): string
   return normalized;
 }
 
+/** 将多个提示词文件的内容用空行拼接为完整文本，超出字符上限（128,000 字）时截断。 */
 export function formatSystemPromptFileStack(contents: readonly string[]): string {
   const sections: string[] = [];
   for (const raw of contents) {
@@ -266,10 +280,12 @@ export function formatSystemPromptFileStack(contents: readonly string[]): string
   return combined.slice(0, MAX_SYSTEM_PROMPT_CONTENT_CHARS);
 }
 
+/** 创建空的默认系统提示词配置（`{ presets: [] }`）。 */
 export function createDefaultSystemPromptsConfig(): SystemPromptsConfig {
   return { presets: [] };
 }
 
+/** 根据预设名称生成不与现有 ID 冲突的合法 slug（如 `"My Prompt"` → `"my-prompt"`，重名时追加 `-1`）。 */
 export function slugifySystemPromptPresetId(
   name: string,
   existingIds: Iterable<string> = [],
@@ -294,6 +310,7 @@ export function slugifySystemPromptPresetId(
   return `preset-${Date.now()}`;
 }
 
+/** 按槽位 ID 查找对应的内置提示词说明；传入未知 ID 时直接抛错。 */
 export function findBuiltinSystemPromptDescriptor(
   slotId: BuiltinSystemPromptSlotId,
 ): BuiltinSystemPromptDescriptor {
@@ -304,6 +321,7 @@ export function findBuiltinSystemPromptDescriptor(
   return found;
 }
 
+/** 读取指定内置槽位当前生效的提示词内容，兼容旧版独立覆盖字段（如 `replyWriter.systemPrompt`、`visionDelegation.systemPrompt`）。 */
 export function readBuiltinSystemPromptValue(
   config: PiwinConfig | null | undefined,
   slotId: BuiltinSystemPromptSlotId,
@@ -349,6 +367,7 @@ export function readBuiltinSystemPromptValue(
   };
 }
 
+/** 读取指定内置槽位的文件栈配置；未配置时默认保留内置正文（`includeBuiltin: true`）且外部文件为空。 */
 export function readBuiltinSystemPromptStack(
   config: PiwinConfig | null | undefined,
   slotId: BuiltinSystemPromptSlotId,
@@ -360,12 +379,14 @@ export function readBuiltinSystemPromptStack(
   };
 }
 
+/** 判断内置槽位是否经过用户定制（关闭了内置正文，或挂载了外部 `.md` / `.txt` 文件）。 */
 export function isBuiltinSystemPromptStackCustomized(
   stack: BuiltinSystemPromptStackConfig,
 ): boolean {
   return !stack.includeBuiltin || stack.filePaths.length > 0;
 }
 
+/** 将槽位的内置基础文本与外部文件内容按顺序拼接，生成最终生效的提示词文本。 */
 export function compileBuiltinSystemPromptStackContent(params: {
   baseContent: string;
   stack: BuiltinSystemPromptStackConfig;
@@ -383,6 +404,7 @@ export function compileBuiltinSystemPromptStackContent(params: {
   return formatSystemPromptFileStack(parts);
 }
 
+/** 返回更新指定内置槽位文件栈后的新配置对象；若恢复为默认状态（保留内置且无外部文件）则移除该槽位的覆盖项。 */
 export function applyBuiltinSystemPromptStack(
   config: PiwinConfig,
   slotId: BuiltinSystemPromptSlotId,
@@ -424,6 +446,7 @@ export type ResolvedSystemPromptSelection = {
   effectiveSelectionId: string;
 };
 
+/** 按 `session > project > global > builtin` 顺序解析当前生效的系统提示词预设（如会话设为 `__builtin__` 时跳过项目与全局预设）。 */
 export function resolveActiveSystemPromptSelection(params: {
   config: PiwinConfig | null | undefined;
   projectPath?: string | null | undefined;

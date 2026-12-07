@@ -1,4 +1,9 @@
 /**
+ * @module config-store-path
+ * 宿主配置目录（如 `~/.piwin`、`~/.piwin-test`）的路径解析与脱敏展示工具。
+ * 将工具或界面上报的文件路径转换为当前 Host 配置根目录下的相对路径，拦截 `..` 路径穿越、跨配置目录混读，以及把 `media/` 当配置文本读取。
+ */
+/**
  * Map a path a chip or tool reported onto the Host config store.
  *
  * A path counts only when it lies under *this* Host's config root. The root
@@ -47,6 +52,11 @@ function relativeUnder(root: string, path: string): string | null {
   return path.toLowerCase().startsWith(`${root.toLowerCase()}/`) ? path.slice(root.length + 1) : null;
 }
 
+/**
+ * 将上报的文件路径转为当前 Host 配置根目录下的相对路径（如 `/Users/me/.piwin/config.json` → `config.json`）。
+ * - 同时兼容 `~/` 缩写与绝对路径（macOS/Windows 大小写不敏感匹配，保留原大小写）
+ * - 遇到 `..` 穿越、空路径段、根目录自身或 `media/` 目录时返回 `null`
+ */
 export function configStoreRelativePath(
   filePath: string,
   configRoot: string | null | undefined,
@@ -72,6 +82,10 @@ export function configStoreRelativePath(
   return relative;
 }
 
+/**
+ * 将配置目录中的相对路径格式化为可安全展示给远程客户端的引用（如 `~/.piwin/config.json` 或 `~/.piwin-test/config.json`）。
+ * 始终使用 Host 实际配置目录名，不暴露宿主机绝对路径。
+ */
 /**
  * How to show a config-store file: `~/<store>/<relative>`, naming the store the
  * Host actually uses (`.piwin-test` on a test Host), never a hard-coded one.

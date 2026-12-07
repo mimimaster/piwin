@@ -1,9 +1,20 @@
+/**
+ * @module ipc-commands-runtime
+ * Host 运行时与全局管理类的 IPC 命令定义。
+ * 涵盖客户端向 Host 发起的探活、状态与资源查询、推送回放（ADR 0027）、全局配置与设置写入、
+ * 权限规则与审批、模型目录与连通性测试、视觉委派、密钥存取、搜索测试及 Token 用量统计（如 `host/ping`、`settings/apply`、`permission/resolve`）。
+ */
+
 import type { ModelProviderConfig } from './config.js';
 import type { PermissionDecision, PermissionRememberScope } from './host.js';
 import type { PermissionRulesFile } from './permission.js';
 import type { ApplySettingsInput } from './settings.js';
 import type { SearchRoutePreviewInput, WebSearchTestInput } from './web.js';
 
+/**
+ * Host 运行时管理命令集合。
+ * 包含探活与状态查询、断线事件回放、配置/权限/密钥管理、模型发现与测试、搜索路由与日志、权限审批及用量统计。
+ */
 export type HostRuntimeCommand =
   | { id?: string; type: 'host/ping' }
   | { id?: string; type: 'host/status' }

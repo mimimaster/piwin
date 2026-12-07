@@ -1,3 +1,11 @@
+/**
+ * @module ipc-commands-session
+ * 项目、会话与执行流相关的 Host IPC 命令定义。
+ * 涵盖项目工作区管理、会话生命周期（创建、恢复、分页、搜索、归档、复制、分叉、分支切换、截断、导出、冷存）、
+ * 前台运行与队列回合、运行中干预（steer / intervention / follow-up）、上下文压缩、侧边对话（Side Chat）、
+ * 计划执行（Plan）、子代理批处理与 Worktree 操作，以及 Walkthrough 交付报告等命令（如 `session/prompt`、`session/fork`、`plan/execute`）。
+ */
+
 import type { CreateSessionInput, PromptInput, SessionScope } from './host.js';
 import type {
   PlanStatus,
@@ -20,6 +28,10 @@ import type {
 import type { SessionUserMessageIndexQuery } from './session-user-message-index.js';
 import type { SubagentBatchRequest } from './subagent-orchestration.js';
 
+/**
+ * 项目与会话领域的 Host IPC 命令集合。
+ * 作为单 Host 架构下的核心会话指令集，供 Desktop、CLI 和远程客户端统一调用（如 `project/open`、`session/create`、`session/prompt`）。
+ */
 export type HostSessionCommand =
   | { id?: string; type: 'project/list' }
   | { id?: string; type: 'project/open'; path: string }

@@ -1,4 +1,11 @@
-/** Host → client push variants and sequencing. */
+/**
+ * @module ipc-host-push
+ * Host 主动发往客户端的下行推送消息与序号定义（ADR 0027）。
+ * 覆盖 Agent 事件流、会话列表/命名/分支/消息增量、设置与权限、Plan/Subagent/Job/Run 状态、
+ * PTY 终端输出、浏览器画面与事件、扩展 UI、Walkthrough、知识库与闪卡变更，以及批量推送帧。
+ *
+ * Host → client push variants and sequencing.
+ */
 
 import type {
   AgentEvent,
@@ -51,18 +58,32 @@ import type {
 } from './backend-user-input-host.js';
 
 /**
+ * 传输层推送排序与去重字段（ADR 0027）。
+ * 连接启用有序通道时由 Host 附加在每条推送上；通过交叉类型与 `HostPushVariant` 合并，
+ * 保持按 `type` 字段收窄类型的写法不变，旧客户端可直接忽略这些可选字段。
+ *
  * ADR 0027: transport-level sequencing fields attached to every push when a
  * sequenced sink is attached. Optional on every variant; existing consumers
  * ignore them. Applied via intersection below so the discriminated union on
  * `type` stays intact.
  */
 export type HostPushSequencing = {
-  /** Monotonic per host process, not per session. Used for `host/replay`. */
+  /**
+   * Host 进程内递增的全局序号（非按会话独立编号），用于 `host/replay` 断线补发。
+   * Monotonic per host process, not per session. Used for `host/replay`.
+   */
   seq?: number;
-  /** Stable id for idempotent delivery (distinct from AgentEventEnvelope.eventId). */
+  /**
+   * 传输层事件唯一 ID，用于客户端去重（区别于 `AgentEventEnvelope.eventId`）。
+   * Stable id for idempotent delivery (distinct from AgentEventEnvelope.eventId).
+   */
   eventId?: string;
 };
 
+/**
+ * Host 下行推送的所有业务消息类型（不含传输层序号字段）。
+ * 按 `type` 区分来源，如 `event` 承载对话/工具事件，`session/index-updated` 通知会话列表变化，`permission/request` 触发权限审批弹窗。
+ */
 export type HostPushVariant =
   | { type: 'event'; sessionId: string; event: AgentEvent; envelope?: AgentEventEnvelope }
   | {
@@ -295,24 +316,46 @@ export type HostPushVariant =
       snapshot: import('./desktop-memory.js').DesktopMemoryObservabilitySnapshot;
     };
 
-/** ADR 0027: HostPush is the variant union plus optional transport sequencing. */
+/**
+ * 完整的 Host 下行推送类型：业务推送消息加上可选的传输层序号和去重 ID（ADR 0027）。
+ * ADR 0027: HostPush is the variant union plus optional transport sequencing.
+ */
 export type HostPush = HostPushVariant & HostPushSequencing;
 
-/** One canonical sequenced push inside a cursor batch. */
+/**
+ * 批量推送帧中的单条有序推送项。
+ * One canonical sequenced push inside a cursor batch.
+ */
 export type HostSequencedPush = {
+  /** Host 全局递增序号（如 101、102）。 */
   seq: number;
+  /** 推送唯一 ID，用于客户端去重。 */
   eventId: string;
+  /** 实际推送内容。 */
   push: HostPush;
 };
 
-/** Additive bounded batch framing for local and remote Host transports. */
+/**
+ * 本地与远程 Host 传输共用的批量推送帧。
+ * Additive bounded batch framing for local and remote Host transports.
+ */
 export type HostPushBatchFrame = {
   type: 'push/batch';
+  /** 当前 Host 实例 ID；变化说明 Host 重启过，客户端需重新同步快照。 */
   hostInstanceId: string;
-  /** Cursor the receiver must hold before applying this frame. */
+  /**
+   * 接收端在应用本帧前应已消费到的序号游标。
+   * Cursor the receiver must hold before applying this frame.
+   */
   afterSeq: number;
-  /** Highest canonical sequence examined for this client. */
+  /**
+   * 本次为该客户端扫描到的最大序号。
+   * Highest canonical sequence examined for this client.
+   */
   throughSeq: number;
-  /** Ordered subset in (afterSeq, throughSeq]. */
+  /**
+   * 落在 `(afterSeq, throughSeq]` 区间内的有序推送列表。
+   * Ordered subset in (afterSeq, throughSeq].
+   */
   items: HostSequencedPush[];
 };

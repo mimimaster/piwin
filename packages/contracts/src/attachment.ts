@@ -1,5 +1,9 @@
+/**
+ * 附件分类与 MIME 类型推断工具，供桌面端文件选择器、Media 服务与 Host 共用。
+ */
 /** Shared attachment classification used by Desktop, Media and Host layers. */
 
+/** 附件大类：`image`（如 PNG/WebP）、`text`（如代码/Markdown/JSON）、`document`（如 PDF）。 */
 export type AttachmentContentKind = 'image' | 'text' | 'document';
 
 export const ATTACHMENT_IMAGE_MIME_TYPES = [
@@ -106,6 +110,7 @@ export const ATTACHMENT_FILE_ACCEPT = [
   ...Object.keys(EXTENSION_TO_MIME),
 ].join(',');
 
+/** 按 MIME 类型归类附件大类；SVG（`image/svg+xml`）归入 `text` 按源码处理，不支持的类型返回 `null`。 */
 export function contentKindForMimeType(mimeType: string): AttachmentContentKind | null {
   const normalized = mimeType.trim().toLowerCase();
   if (normalized === 'image/svg+xml' || normalized.startsWith('text/')) {
@@ -123,6 +128,7 @@ export function contentKindForMimeType(mimeType: string): AttachmentContentKind 
   return null;
 }
 
+/** 判断给定 MIME 类型（如 `'image/png'`、`'text/markdown'`）是否在允许上传和读取的白名单内。 */
 export function isSupportedAttachmentMimeType(mimeType: string): boolean {
   return contentKindForMimeType(mimeType) !== null;
 }
@@ -217,6 +223,7 @@ export function inferAttachmentMimeType(
     : null;
 }
 
+/** 提取小写文件扩展名（含点号，如 `'.ts'`）；无扩展名或纯隐藏文件（如 `'.gitignore'`）返回空字符串。 */
 export function fileExtension(fileName: string): string {
   const normalized = fileName.trim().toLowerCase();
   const lastSlash = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'));
@@ -225,6 +232,7 @@ export function fileExtension(fileName: string): string {
   return dot > 0 ? baseName.slice(dot) : '';
 }
 
+/** 结合文件名、浏览器声明的 MIME 和文件头魔数，判断附件所属大类（如 `image` / `text` / `document`）。 */
 export function attachmentContentKindForFile(
   fileName: string,
   declaredMimeType?: string,
@@ -234,6 +242,7 @@ export function attachmentContentKindForFile(
   return mimeType ? contentKindForMimeType(mimeType) : null;
 }
 
+/** 从本地路径（支持 `/` 和 `\`）提取附件文件名（如 `'/a/b/demo.png'` → `'demo.png'`）；路径为空时回退为 `'attachment'`。 */
 export function attachmentNameFromPath(path: string): string {
   const normalized = path.replaceAll('\\', '/');
   return normalized.slice(normalized.lastIndexOf('/') + 1) || 'attachment';

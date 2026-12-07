@@ -1,5 +1,9 @@
-/** Theme package contracts — tokens only, no executable CSS/JS payloads. */
+/**
+ * 主题包数据结构：仅包含颜色/字体等样式 Token 与清单信息，不包含可执行 CSS 或 JS。
+ * Theme package contracts — tokens only, no executable CSS/JS payloads.
+ */
 
+/** 基础主题颜色与排版 Token（如背景 `bg`、强调色 `accent`、圆角 `radius`、字体 `font`），内置与第三方主题均须提供。 */
 export type ThemeColorTokens = {
   bg: string;
   panel: string;
@@ -16,6 +20,9 @@ export type ThemeColorTokens = {
 };
 
 /**
+ * Desktop Deck 界面使用的完整层级表面、文字、边框与状态色阶（如运行中 `ember`、成功 `mint`、警告 `amber`）。
+ * 内置主题手动填写以精确控制层次感；仅提供基础 `ThemeColorTokens` 的第三方主题会由前端自动推导。
+ *
  * Deck palette — the full surface/content/signal ramp used by the desktop
  * shell (docs/design/deck-design-system.md).
  *
@@ -67,6 +74,7 @@ export type ThemeDeckTokens = {
   sky: string;
 };
 
+/** 单个主题包的完整清单，包含基础 Token、可选 Deck 色阶，以及 `@piwin/artifact` 沙箱的 CSS 变量映射。 */
 export type ThemeManifest = {
   id: string;
   name: string;
@@ -102,6 +110,7 @@ export type ThemeManifest = {
   }>;
 };
 
+/** 主题列表项摘要，标注主题来源（内置 `bundled` 或用户安装 `user`）及当前是否激活。 */
 export type ThemeSummary = {
   id: string;
   name: string;
@@ -112,6 +121,7 @@ export type ThemeSummary = {
   active: boolean;
 };
 
+/** 持久化保存的用户主题偏好（记录当前生效的 `activeThemeId`，如 `deck-dark`）。 */
 export type ThemePreference = {
   activeThemeId: string;
 };

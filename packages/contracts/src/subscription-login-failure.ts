@@ -1,4 +1,8 @@
 /**
+ * 订阅账号 OAuth 登录失败的错误分类与双语提示文案。
+ * Pi 的本地回调页在换取 Token 之前就会显示“授权完成”，后续失败容易无声消失；
+ * Desktop 与 CLI 共用本模块的分类函数和文案，保证失败原因与错误码始终展示给用户。
+ *
  * User-facing copy for a failed subscription sign-in.
  *
  * Pi renders the browser "authorization complete" page from its loopback
@@ -8,10 +12,14 @@
  * are always visible.
  */
 
+/** 登录失败文案支持的语言（中文 `zh-CN` 或英文 `en`）。 */
 export type SubscriptionLoginFailureLocale = 'zh-CN' | 'en';
 
+/** 展示给用户的登录失败信息，包含错误码与对应语言的提示文案。 */
 export type SubscriptionLoginFailureCopy = {
+  /** 稳定错误码（内置错误码如 `oauth-network`，或 Host 原样透传的错误码）。 */
   code: string;
+  /** 面向用户的本地化排查提示。 */
   message: string;
 };
 
@@ -96,6 +104,11 @@ function errorText(error: unknown): { name: string; text: string } {
 }
 
 /**
+ * 将未知登录异常（沿 `Error.cause` 最多向下展开 8 层）归类为稳定错误码：
+ * 依次匹配回调端口占用（如 `EADDRINUSE` → `oauth-callback-port-busy`）、网络或超时故障
+ * （如 `ETIMEDOUT`/`fetch failed` → `oauth-network`）、平台鉴权拒绝（如 `401`/`invalid_grant` → `provider-authentication`），
+ * 其余归入 `login-failed`。
+ *
  * Login failures without a code used to be reported as a platform rejection.
  * A later successful sign-in proved those were often just transport failures.
  */
@@ -107,6 +120,10 @@ export function classifySubscriptionLoginFailure(error: unknown): string {
   return 'login-failed';
 }
 
+/**
+ * 按错误码与语言返回用户可读的登录失败提示；遇到未收录的错误码时原样保留在文案中，方便上报排查。
+ * `errorCode` 为空或仅空白时默认按 `provider-authentication` 处理。
+ */
 export function describeSubscriptionLoginFailure(
   errorCode: string | undefined,
   locale: SubscriptionLoginFailureLocale,

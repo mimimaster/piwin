@@ -1,4 +1,10 @@
 /**
+ * @module extension-session-backend
+ * 扩展 `piwin.json` 中 `sessionBackend` 声明的类型定义、严格校验解析器与列表提取函数。
+ * 后端型扩展提供完整的外部会话后端（如独立 CLI Agent 适配器），随扩展不可变版本一起分发；
+ * Host 仅按纯数据读取和校验该声明，在暂存、列举和校验阶段绝不导入或执行扩展代码。
+ */
+/**
  * Versioned `sessionBackend` declaration in an extension's `piwin.json`.
  *
  * A backend-type extension contributes a complete session backend instead of
@@ -20,8 +26,10 @@ import {
   parseOutputDirectories,
 } from './agent-plugin-manifest.js';
 
+/** 当前支持的 `sessionBackend` 声明格式版本号（`1`）。 */
 export const EXTENSION_SESSION_BACKEND_SCHEMA_VERSION = 1;
 
+/** 保留的内置会话后端 ID 列表（如 `pi` 为内置 Pi 后端，任何扩展均不可占用）。 */
 /** `pi` is the built-in Pi backend; an extension may never claim it. */
 export const RESERVED_EXTENSION_BACKEND_IDS = ['pi'] as const;
 
@@ -41,6 +49,11 @@ const DIGEST = /^[a-f0-9]{64}$/;
 const PLATFORMS = ['darwin', 'win32', 'linux'] as const;
 
 /**
+ * 会话后端扩展声明的品牌图标（`piwin.json -> sessionBackend.icon`）：
+ * `brand` 复用 `@piwin/ui-kit` 内置品牌标识（如 `claude`、`codex`、`xai`）；
+ * `glyph` 为受限单色 SVG 路径数据（严禁原始 HTML）。
+ */
+/**
  * Vendor mark declared by a session-backend extension (`piwin.json` -> `sessionBackend.icon`).
  *
  * - `brand`: reuses a built-in `@piwin/ui-kit` `ProviderIcon` brand slug (e.g. `claude`, `codex`, `xai`, `antigravity`).
@@ -55,6 +68,7 @@ export type ExtensionSessionBackendIcon =
       fillRule?: 'nonzero' | 'evenodd';
     };
 
+/** 随扩展不可变版本一同分发的自包含 Node ESM 适配器文件描述（通过相对路径如 `dist/agent.mjs`、SHA-256 与字节大小校验）。 */
 /** Self-contained adapter that ships inside the extension revision. */
 export type ExtensionSessionBackendArtifact = {
   format: 'node-esm';
@@ -65,6 +79,7 @@ export type ExtensionSessionBackendArtifact = {
   byteSize: number;
 };
 
+/** 经严格校验后的 `sessionBackend` 声明结构，供 Host 启动外部会话后端并确定其媒体输出目录。 */
 export type ExtensionSessionBackendDeclaration = {
   schemaVersion: typeof EXTENSION_SESSION_BACKEND_SCHEMA_VERSION;
   /** Backend identity; persisted verbatim in `SessionBackendBinding.agentId`. */
@@ -88,6 +103,7 @@ export type ExtensionSessionBackendDeclaration = {
   outputDirectories: readonly AgentPluginOutputDirectory[];
 };
 
+/** `parseExtensionSessionBackend` 校验失败时返回的机器可读错误码（如 `unknown-key`、`reserved-backend-id`、`artifact-too-large`）。 */
 /**
  * Field-to-code mapping:
  *
@@ -114,6 +130,7 @@ export type ExtensionSessionBackendFailureCode =
   | 'artifact-too-large'
   | 'invalid-output-directory';
 
+/** `parseExtensionSessionBackend` 的解析结果：成功返回规范化声明，失败返回错误码与原因说明。 */
 export type ExtensionSessionBackendParseResult =
   | { ok: true; declaration: ExtensionSessionBackendDeclaration }
   | { ok: false; code: ExtensionSessionBackendFailureCode; detail: string };
@@ -224,6 +241,10 @@ function parseIcon(value: unknown): ExtensionSessionBackendIcon | 'invalid-icon'
 }
 
 /**
+ * 找出多个已启用扩展中重复声明的会话后端 ID（去重并按字典序返回）。
+ * 每个 `agentId` 只能对应一个扩展实现；若存在冲突，Host 会整组拒绝而非静默覆盖。
+ */
+/**
  * Backend ids claimed by more than one enabled extension.
  *
  * `SessionBackendBinding.agentId` must resolve to exactly one implementation,
@@ -243,6 +264,11 @@ export function findDuplicateExtensionBackendIds(
   return [...duplicates].sort();
 }
 
+/**
+ * 严格解析并校验扩展 `piwin.json` 中的 `sessionBackend` 字段。
+ * - 字段缺失（`undefined`）时返回 `undefined`（普通工具、钩子或 OAuth 扩展的正常情况）。
+ * - 拒绝未知字段、保留 ID（如 `pi`）、非法图标/版本号/平台、越界相对 `.mjs` 路径、超大产物或非法输出目录。
+ */
 /**
  * Parse the `sessionBackend` value from an extension's `piwin.json`.
  *
@@ -362,6 +388,7 @@ export function parseExtensionSessionBackend(
   };
 }
 
+/** 单个已启用扩展提供的会话后端摘要（用于新建会话的后端选择列表）。 */
 /** An enabled extension that contributes one session backend. */
 export type EnabledExtensionSessionBackend = {
   extensionId: string;
@@ -371,6 +398,7 @@ export type EnabledExtensionSessionBackend = {
   icon?: ExtensionSessionBackendIcon;
 };
 
+/** 任意已安装扩展（含已禁用）提供的会话后端摘要，用于历史会话列表显示名称与图标。 */
 /** Any installed extension that contributes a session backend (enabled or disabled). */
 export type InstalledExtensionSessionBackend = EnabledExtensionSessionBackend & {
   enabled: boolean;
@@ -405,6 +433,10 @@ function projectBackendEntry(extension: ExtensionSessionBackendInput): Installed
 }
 
 /**
+ * 从所有已安装扩展中提取会话后端列表（已启用的优先于已禁用的，按 `agentId` 去重）。
+ * 确保对应后端扩展被禁用后，历史会话仍能正确显示其名称与图标。
+ */
+/**
  * Installed session backends across all extensions (enabled first, then disabled),
  * so historical session rows still resolve a disabled backend's name and icon.
  */
@@ -425,6 +457,9 @@ export function installedExtensionSessionBackends(
   return entries;
 }
 
+/**
+ * 仅从已启用扩展中提取可新建会话的后端列表（忽略禁用扩展、非后端扩展及重复声明的 `agentId`）。
+ */
 /**
  * Session-start entries come only from enabled extension declarations.
  * A disabled extension, a tool extension, and a second declaration of the

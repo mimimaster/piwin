@@ -1,4 +1,8 @@
 /**
+ * 原生后端向用户发起结构化提问（如选项确认、参数填写）的 Host 推送、客户端回传类型与入口校验。
+ * 全程以 Host 分配的 `requestId` 关联请求与回答，屏蔽底层插件帧 ID，同时限制字段白名单和 JSON 大小。
+ */
+/**
  * Host wire for bounded native backend user-input (request push + respond).
  *
  * Correlation authority stays on the Host request id. Plugin frame request ids
@@ -13,25 +17,35 @@ import {
   type BackendUserInputResult,
 } from './backend-user-input.js';
 
+/** Host 推给客户端的后端提问事件，前端收到后弹出问答表单。 */
 export type BackendUserInputRequestPush = {
   type: 'session/backend-input-request';
+  /** 所属会话 ID。 */
   sessionId: string;
+  /** Host 分配的请求 ID，客户端提交回答时必须原样回传。 */
   requestId: string;
+  /** 对应的后端运行时实例编号，用来过滤旧实例残留的过期请求。 */
   generationId: string;
+  /** 已通过校验的问题表单内容（标题与问题列表）。 */
   request: BackendUserInputRequest;
+  /** 可选的关联 Run ID。 */
   runId?: string;
 };
 
+/** Host 广播给所有客户端的提问结束事件（如任一端提交或取消后，通知其他端关闭弹窗）。 */
 export type BackendUserInputSettledPush = {
   type: 'session/backend-input-settled';
   sessionId: string;
   requestId: string;
   generationId: string;
+  /** Host 最终采纳的结果（用户取消，或各题答案列表）。 */
   result: BackendUserInputResult;
   runId?: string;
 };
 
+/** 客户端发给 Host 的用户作答命令。 */
 export type BackendUserInputRespondCommand = {
+  /** 可选的命令追踪 ID。 */
   id?: string;
   type: 'session/backend-input-respond';
   sessionId: string;
@@ -70,6 +84,11 @@ function jsonByteLength(value: unknown): number {
 }
 
 /**
+ * `session/backend-input-respond` 命令的入口校验。
+ * 检查字段白名单、各 ID 长度与非法字符，以及 `result` 的 JSON 大小和基本结构（`cancelled: true` 或 `answers` 数组）；
+ * 答案内容与原问题是否匹配会在 Host 结算阶段再做完整校验。
+ */
+/**
  * Remote/command admission for `session/backend-input-respond`.
  * Result is re-validated against the Host-held original request at settle time.
  */
@@ -96,6 +115,9 @@ export function isBackendUserInputRespondCommand(value: unknown): value is Backe
   return Array.isArray(value.result.answers);
 }
 
+/**
+ * 严格解析 `session/backend-input-request` 推送消息并重建干净对象，不透传白名单以外的字段；校验失败返回 `undefined`。
+ */
 /** Parse a push body for tests and remote guards without trusting unknown keys. */
 export function parseBackendUserInputRequestPush(value: unknown): BackendUserInputRequestPush | undefined {
   if (!isRecord(value) || value.type !== 'session/backend-input-request') {
@@ -121,6 +143,10 @@ export function parseBackendUserInputRequestPush(value: unknown): BackendUserInp
   };
 }
 
+/**
+ * 结合 Host 保存的原始 `request` 严格解析 `session/backend-input-settled` 推送消息。
+ * 校验各 ID 边界，并调用 `parseBackendUserInputResult` 核对答案与原问题是否匹配；不合法时返回 `undefined`。
+ */
 export function parseBackendUserInputSettledPush(
   value: unknown,
   request: BackendUserInputRequest,

@@ -1,10 +1,18 @@
 /**
+ * 分步可视化图示套件（Viz Kit，ADR 0093）的图示类型、图标清单与模型参考说明。
+ * 适用于算法、内存、系统调度和网络协议演示（如数组排序、TCP 头部、网络拓扑）：模型只输出每一步的 JSON 状态，由 `@piwin/artifact` 负责绘制，避免手写易错的动画脚本。
+ */
+/**
  * Viz kit (ADR 0093): step-through figures for algorithms, memory, OS and
  * networking. The model writes each step's state as JSON; the host kit only
  * draws it. `@piwin/artifact` must implement every kind and icon listed here
  * (checked by test).
  */
 
+/**
+ * Viz Kit 支持的全部图示类型（对应 `<figure data-piwin-viz="KIND">`，如 `array` 数组、`gantt` 甘特图、`topo` 拓扑图、`seq` 时序图）。
+ * `@piwin/artifact` 必须为每一项提供渲染器（由测试校验）。
+ */
 export const ARTIFACT_VIZ_KINDS = [
   'array',
   'stack',
@@ -23,15 +31,28 @@ export const ARTIFACT_VIZ_KINDS = [
   'seq',
 ] as const;
 
+/** Viz Kit 支持的图示类型（如 `'array'`、`'tree'`、`'topo'`）。 */
 export type ArtifactVizKind = (typeof ARTIFACT_VIZ_KINDS)[number];
 
+/**
+ * 网络拓扑（`topo`）和时序图（`seq`）节点可用的内置图标名称（如 `server`、`db`、`router`、`cloud`）。
+ * `@piwin/artifact` 的图标注册表必须包含这里的全部名称。
+ */
 export const ARTIFACT_VIZ_ICONS = ['host', 'laptop', 'phone', 'server', 'db', 'hub', 'switch', 'router', 'firewall', 'ap', 'cloud'] as const;
 
+/**
+ * 生成常驻对话提示词中的 Viz Kit 简要说明（单行）。
+ * 为控制常驻提示词 token 预算（CHT-803），只列出标签格式与支持的图示类型，详细 JSON 字段通过 `artifact_instructions` 按需获取。
+ */
 /** Resident pointer (fixed token budget, CHT-803): names the markup and kinds only. */
 export function formatArtifactVizKit(): string {
   return `- Step-through figures: \`<figure data-piwin-viz="KIND">\` + JSON, kinds ${ARTIFACT_VIZ_KINDS.join(' ')}; prefer them over hand-written animation for algorithms, memory, scheduling and networking. \`artifact_instructions\` has the fields.`;
 }
 
+/**
+ * 生成按需下发给模型的 Viz Kit 完整 JSON 字段参考（通过 `artifact_instructions` 返回，不占常驻提示词）。
+ * 说明通用的 `steps` 步进控制、配色标记、辅助表格以及 15 种图示各自的字段和可用图标。
+ */
 /** Field reference returned by `artifact_instructions` (not resident). */
 export function formatArtifactVizKitReference(): string[] {
   return [

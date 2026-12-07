@@ -1,4 +1,9 @@
 /**
+ * @module configured-chat-models
+ * 提供给远程客户端（Desktop/CLI/Mobile）的无密钥对话模型列表生成与解析工具。
+ * 输出结果绝不包含 `apiKey*`、`baseUrl`、`headers` 或宿主机本地路径。
+ */
+/**
  * Secret-free chat model list for remote shells.
  * Never include apiKey*, baseUrl, headers, or Host paths.
  */
@@ -12,34 +17,57 @@ import { isModelEnabled, isProviderEnabled, modelSupportsCapability } from './co
 import { isThinkingLevel, type ThinkingLevel } from './host.js';
 import type { ConfiguredChatModelGroup, ModelSource } from './subscription-oauth.js';
 
+/** 脱敏后的单个可用对话模型项，供模型选择器与远程客户端展示名称、能力及上下文窗口限制。 */
 export type ConfiguredChatModel = {
+  /** 所属提供商 ID。 */
   providerId: string;
+  /** 提供商展示名称（如 `"Claude"`），让无权调用 `config/get` 的远程客户端直接渲染“提供商 / 模型”标签。 */
   /**
    * Provider display name (config `providers[].name`). Lets a shell label a
    * model row with "Claude / Sonnet" instead of the raw providerId without
    * needing `config/get` (remote shells cannot read it).
    */
   providerName?: string;
+  /** 渠道协议（订阅来源模型不透出协议细节）。 */
   protocol?: ModelProviderConfig['protocol'];
+  /** 模型唯一 ID。 */
   modelId: string;
+  /** 模型展示标签。 */
   label?: string;
+  /** 默认思考强度档位。 */
   thinkingLevel?: ThinkingLevel;
+  /** 模型支持的思考强度档位列表。 */
   thinkingLevels?: readonly ThinkingLevel[];
+  /** 是否支持推理/思考模式。 */
   reasoning?: boolean;
+  /** 支持的输入模态列表（文本/图像）。 */
   input?: readonly ModelInputModality[];
+  /** 模型能力标签列表。 */
   capabilities?: readonly ModelCapability[];
+  /** 上下文窗口上限（正整数 token 数）。 */
   contextWindow?: number;
+  /** 最大输出 token 上限（正整数）。 */
   maxOutputTokens?: number;
+  /** 模型来源分类（`channel` / `subscription` / `extension`）。 */
   source?: ModelSource;
+  /** 模型分组标识（与 `source` 一致，如 `subscription`、`channel`，供界面分组显示）。 */
   group?: ConfiguredChatModelGroup;
 };
 
+/** `models/configured` 接口返回的无密钥对话模型列表及全局默认模型设置。 */
 export type ConfiguredChatModelsData = {
+  /** 全局默认提供商 ID。 */
   defaultProviderId?: string;
+  /** 全局默认模型 ID。 */
   defaultModelId?: string;
+  /** 过滤并脱敏后的可用对话模型列表。 */
   models: ConfiguredChatModel[];
 };
 
+/**
+ * 从宿主配置中提取无密钥的可用对话模型列表 {@link ConfiguredChatModelsData}。
+ * 自动跳过已禁用的提供商/模型及不支持 `chat` 的模型；若模型配置了 `thinkingLevels` 但未指定默认 `thinkingLevel`，优先取 `'medium'` 或首项。
+ */
 export function projectConfiguredChatModels(
   config: Pick<PiwinConfig, 'providers' | 'defaultProviderId' | 'defaultModelId'>,
 ): ConfiguredChatModelsData {
@@ -108,6 +136,10 @@ export function projectConfiguredChatModels(
 }
 
 /**
+ * 校验并解析 `models/configured` 返回的未知数据为 {@link ConfiguredChatModelsData}。
+ * 跳过格式不合法的模型项，只保留模型标识与非敏感参数（如上下文窗口、最大输出 token）。
+ */
+/**
  * Parse the secret-free `models/configured` payload.
  * Copies chat identity plus non-secret model limits (context window / max output).
  */
@@ -133,6 +165,10 @@ export function readConfiguredChatModelsData(data: unknown): ConfiguredChatModel
   return next;
 }
 
+/**
+ * 校验并解析单条未知对象为 {@link ConfiguredChatModel}。
+ * 要求 `providerId`/`modelId` 为字符串，且来源属于受支持的渠道协议、`subscription` 或 `extension` 之一；不合法时返回 `undefined`。
+ */
 export function readConfiguredChatModel(item: unknown): ConfiguredChatModel | undefined {
   if (!isRecord(item) || typeof item.providerId !== 'string' || typeof item.modelId !== 'string') {
     return undefined;

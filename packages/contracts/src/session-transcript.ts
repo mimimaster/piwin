@@ -1,4 +1,11 @@
-/** Product-side chat transcript (not Pi JSONL internals). */
+/**
+ * 产品层会话聊天记录（Transcript）数据结构（独立于 Pi 内部 JSONL 格式）。
+ *
+ * 定义消息行、工具调用卡片、子代理活动卡片、`session/resume` 恢复数据、
+ * 线性大纲分页与按需工具输出快照等结构，供 Desktop、CLI 与 Host 共用。
+ *
+ * Product-side chat transcript (not Pi JSONL internals).
+ */
 
 import type {
   AgentMessageRole,
@@ -19,6 +26,9 @@ import type { ExecutionRunRecord } from './run.js';
 import type { RunIdleLoopNotice } from './run-idle-loop.js';
 
 /**
+ * 导入旧版 `transcript.json` 消息行使用的保留实例命名空间（ADR 0040 §9），
+ * 让历史消息保留原有 ID 可定位，且不会与后续实时运行实例产生的事件冲突。
+ *
  * Reserved generation namespace for legacy transcript rows (ADR 0040 §9).
  * Legacy `transcript.json` imports keep their existing ids addressable
  * without colliding with events from a later live runtime generation.
@@ -26,27 +36,43 @@ import type { RunIdleLoopNotice } from './run-idle-loop.js';
 export const LEGACY_IMPORT_GENERATION = 'legacy-import-v1';
 
 /**
+ * 用户发起消息行专用的保留实例命名空间（对应 `clientMessageId` 来源）。
+ *
  * Reserved generation namespace for user-authored transcript rows
  * (clientMessageId provenance).
  */
 export const USER_AUTHORED_GENERATION = 'user-authored';
 
+/** 挂载在助手消息下的单个工具调用卡片（如执行命令、搜索网页），包含状态、输出文本与展示信息。 */
 export type SessionToolCardView = {
   toolCallId: string;
   toolName: string;
   status: 'running' | 'done' | 'error';
   output: string;
   runId?: string;
-  /** Assistant response that emitted this tool when available. */
+  /**
+   * 发出该工具调用的助手响应消息 ID（可用时填充）。
+   *
+   * Assistant response that emitted this tool when available.
+   */
   responseMessageId?: string;
-  /** Includes bounded native-search diagnostics when supplied by the AgentEvent. */
+  /**
+   * 工具结果的结构化展示元数据（如原生搜索诊断、知识库引用等）。
+   *
+   * Includes bounded native-search diagnostics when supplied by the AgentEvent.
+   */
   presentation?: ToolPresentation;
 };
 
-/** Parent-transcript subagent lifecycle card (PSR D5). */
+/**
+ * 父会话 transcript 中子代理活动卡片的生命周期状态（PSR D5）。
+ *
+ * Parent-transcript subagent lifecycle card (PSR D5).
+ */
 export type SubagentActivityState =
   'started' | 'running' | 'completed' | 'failed' | 'cancelled' | 'merged';
 
+/** 嵌入父会话记录中的子代理活动视图，用于渲染子代理执行进度与工作树路径。 */
 export type SubagentActivityView = {
   childSessionId: string;
   displayName: string;
@@ -56,6 +82,10 @@ export type SubagentActivityView = {
   updatedAt: string;
 };
 
+/**
+ * 产品层单条会话消息行，涵盖用户提问、助手回复、工具卡片、思考过程、
+ * 工作区文件改动记录、改写来源及运行实例溯源。
+ */
 export type SessionTranscriptMessage = {
   id: string;
   role: AgentMessageRole;
@@ -147,22 +177,39 @@ export type SessionTranscriptMessage = {
   discardedAttemptWrites?: import('./workspace-writes.js').WorkspaceWrites;
 };
 
+/**
+ * 持久化 v1 会话 transcript 文档结构（导出/迁移/文件级快照格式）。
+ */
 export type SessionTranscriptDocument = {
   version: 1;
   sessionId: string;
   /**
+   * 遗留项目路径字段；v1 记录默认 scope 恒为 project，新记录会同时携带 `scope` 与 `workingDirectory`。
+   *
    * Legacy project path. For v1 transcripts, scope is always project.
    * New transcripts carry `scope` and `workingDirectory` alongside this field.
    */
   projectPath: string;
-  /** Session scope. Present for v2 transcripts; absent for v1 (defaults to project). */
+  /**
+   * 会话范围（v2 记录存在；v1 缺省时默认为 `project`）。
+   *
+   * Session scope. Present for v2 transcripts; absent for v1 (defaults to project).
+   */
   scope?: import('./host.js').SessionScope;
-  /** Resolved working directory at session creation time. */
+  /**
+   * 会话创建时解析得到的工作目录。
+   *
+   * Resolved working directory at session creation time.
+   */
   workingDirectory?: string;
   messages: SessionTranscriptMessage[];
   updatedAt: string;
 };
 
+/**
+ * `session/resume` 命令的返回数据，提供恢复会话界面所需的初始信息：
+ * 最新一页消息、正在进行的运行态、输入框模型与策略、上下文用量、暂停检查点及后端能力。
+ */
 export type SessionResumeData = {
   sessionId: string;
   /** True when a live host handle is bound and can accept prompts. */
@@ -209,7 +256,11 @@ export type SessionResumeData = {
   nativeHistory?: 'unsynced';
 };
 
-/** Lightweight linear outline derived from product transcript. */
+/**
+ * 从产品 transcript 提取的轻量线性大纲节点（如展示每条消息的简短预览，供会话内快速跳转）。
+ *
+ * Lightweight linear outline derived from product transcript.
+ */
 export type SessionOutlineNode = {
   id: string;
   role: AgentMessageRole;
@@ -217,7 +268,11 @@ export type SessionOutlineNode = {
   createdAt: string;
 };
 
-/** Bounded on-demand tool output snapshot (Doc Preview historical recovery). */
+/**
+ * 按需拉取的工具输出快照（如在文档预览中恢复历史工具输出），区分可读取（`ready`）与不可用原因（`unavailable`）。
+ *
+ * Bounded on-demand tool output snapshot (Doc Preview historical recovery).
+ */
 export type SessionToolOutputData =
   | {
       status: 'ready';
@@ -232,6 +287,9 @@ export type SessionToolOutputData =
     };
 
 /**
+ * 大纲分页查询参数（ADR 0040 §9）。
+ * `session/resume` 不再一次性返回全部大纲，更早的大纲节点需通过本命令分页拉取。
+ *
  * Bounded outline page query (ADR 0040 §9).
  *
  * `session/resume` stops returning a complete outline; older outline data is
@@ -240,13 +298,25 @@ export type SessionToolOutputData =
  */
 export type SessionOutlinePageQuery = {
   sessionId: string;
-  /** Opaque cursor returned by the previous page; omit for the newest page. */
+  /**
+   * 上一页返回的不透明游标；省略表示获取最新一页大纲。
+   *
+   * Opaque cursor returned by the previous page; omit for the newest page.
+   */
   beforeCursor?: string;
-  /** Maximum outline nodes to return. Host clamps to a policy ceiling. */
+  /**
+   * 请求返回的最大大纲节点数，Host 会按策略上限进行钳制。
+   *
+   * Maximum outline nodes to return. Host clamps to a policy ceiling.
+   */
   limit: number;
 };
 
-/** Bounded outline page response (ADR 0040 §9). */
+/**
+ * 有界大纲分页响应结构（ADR 0040 §9）。
+ *
+ * Bounded outline page response (ADR 0040 §9).
+ */
 export type SessionOutlinePageData = {
   sessionId: string;
   nodes: SessionOutlineNode[];

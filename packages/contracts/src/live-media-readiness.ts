@@ -1,3 +1,7 @@
+/**
+ * 平台无关的实时音视频通道就绪等待函数。
+ * 由各端 Shell 传入状态读取和订阅回调，在状态变为 `ready` 前阻塞等待，支持超时（默认 15s）与 `AbortSignal` 取消。
+ */
 /** Portable readiness gate. Shells provide media state; no browser/vendor types cross this port. */
 export function waitForLiveMediaReady(input: {
   read: () => 'pending' | 'ready' | 'failed';

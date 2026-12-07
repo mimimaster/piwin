@@ -1,4 +1,9 @@
 /**
+ * 纯文本尾部重复循环检测工具。
+ *
+ * 供 Host 空闲循环提醒（idle-loop notice）与 `@piwin/agent-host` 推理死循环守卫（ADR 0092）共用；
+ * 放在 `contracts` 中以便在 Pi 流式输出或独立 RPC Worker 进程里直接调用，捕获模型连续复读同一句话的死循环。
+ *
  * Pure text-loop finder shared by the Host idle-loop notice
  * (docs/plans/2026-09-28-run-idle-loop-notice.md) and the agent-host
  * reasoning-loop guard (ADR 0092). It lives in contracts because the guard
@@ -18,6 +23,7 @@ import { RUN_TEXT_LOOP_MIN_REPEATS, RUN_TEXT_LOOP_MIN_UNIT_CHARS } from './run-i
  */
 const DEFAULT_TAIL_WINDOW_CHARS = 8_192;
 
+/** 尾部重复检测的可选参数（如最小重复单元长度、最少连续重复次数、扫描窗口大小）。 */
 export type TrailingRepetitionOptions = {
   /** Shortest unit that counts; defaults to RUN_TEXT_LOOP_MIN_UNIT_CHARS. */
   minUnitChars?: number;
@@ -27,6 +33,7 @@ export type TrailingRepetitionOptions = {
   tailWindowChars?: number;
 };
 
+/** 检测到的尾部重复结果，包含单次重复文本 `unit`、连续重复次数 `repeats` 及重复片段总字数 `chars`。 */
 export type TrailingRepetition = {
   /** One full repetition, taken from where the periodic tail begins. */
   unit: string;
@@ -36,6 +43,10 @@ export type TrailingRepetition = {
 };
 
 /**
+ * 检测文本末尾是否由长度不少于 `minUnitChars` 的最小重复单元连续出现至少 `minRepeats` 次构成。
+ * 通过反转尾部 + KMP 前缀函数定位最长重复后缀并向前线性回溯，且仅取最小周期，
+ * 因此不会误报分隔线（如 `====`）、短交替字符（如 `ababab`）或早已结束的历史重复段。
+ *
  * Finds a tail made of one unit of at least `minUnitChars` repeated at least
  * `minRepeats` times back to back (defaults: the idle-loop notice thresholds).
  *

@@ -1,5 +1,9 @@
+/**
+ * 单轮代码变更集（Turn Change）的查询、撤销/重做与备份恢复 IPC 命令定义（如 `turn-changes/diff`、`turn-changes/undo`）。
+ */
 import type { TurnChangeDiffBase, TurnChangeDirection } from './turn-change.js';
 
+/** 单轮文件变更相关的 Host 命令集合，覆盖变更查询、diff 预览、冲突检查、撤销/重做与备份导出。 */
 export type HostTurnChangeCommand =
   | { id?: string; type: 'turn-changes/get'; changeSetId: string }
   | { id?: string; type: 'turn-changes/list-by-runs'; sessionId: string; runIds: string[] }

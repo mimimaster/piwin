@@ -1,4 +1,8 @@
 /**
+ * Walkthrough 交付报告生成配置的类型与纯函数校验/规整工具（规范 §6.1 / §6.2）。
+ * 不依赖其他 `@piwin/*` 包，供 `agent-host` 在默认配置、配置规整与校验流程中直接调用。
+ */
+/**
  * Walkthrough generation config (spec §6.1 / §6.2).
  *
  * Pure types and helpers only — no runtime deps on other `@piwin/*` packages.
@@ -8,15 +12,24 @@
 
 import type { ModelRef } from './host.js';
 
+/** Walkthrough 生成模式（兼容旧配置保留；当前统一规整为 `default`，复用会话模型）。 */
 export type WalkthroughMode = 'default' | 'custom';
 
+/** Walkthrough 自定义子配置：包含兼容保留的 `model` 字段和用户可编辑的报告模板 `prompt`。 */
 export type WalkthroughCustomConfig = {
+  /** 兼容旧配置的保留字段，当前始终忽略并置为 null（统一复用会话模型）。 */
   /** Null means the user has not selected a configured model yet. */
   model: ModelRef | null;
+  /** 用户可编辑的 Walkthrough 生成模板（如自定义报告章节和格式要求）。 */
   /** User-editable generation instructions. */
   prompt: string;
 };
 
+/**
+ * Walkthrough 生成配置主结构。
+ * 计划完成时始终会生成 Walkthrough 报告；`enabled` 仅控制是否注入自定义 `custom.prompt`，
+ * `autoGenerate`、`concisePrompt`、`mode` 均为兼容旧配置保留的字段。
+ */
 export type WalkthroughConfig = {
   /**
    * Whether to inject a custom generation prompt.
@@ -49,8 +62,10 @@ export type WalkthroughConfig = {
   custom: WalkthroughCustomConfig;
 };
 
+/** Walkthrough 自定义提示词的最大字节数（16 KiB，按 UTF-8 计算）。 */
 export const MAX_WALKTHROUGH_PROMPT_BYTES = 16 * 1024;
 
+/** 默认的 Walkthrough 结构化交付报告模板（v3），包含摘要、改动、验证与待办章节。 */
 export const DEFAULT_WALKTHROUGH_PROMPT = `<walkthrough_template version="3">
 Generate a clean, structured delivery document from the provided evidence.
 
@@ -65,6 +80,10 @@ Generate a clean, structured delivery document from the provided evidence.
 Rules: Omit empty sections. Match the user's primary language. Zero secrets, zero hallucination.
 </walkthrough_template>`;
 
+/**
+ * 默认英文简洁回复提示词（兼容旧配置保留，供默认值和设置编辑使用）。
+ * 启用时提醒模型主回复保持 2–3 句简短总结，把长 diff 和日志留给 Walkthrough。
+ */
 /**
  * Default concise response prompt injected into the model's context when
  * `autoGenerate` is enabled and a plan is active. Tells the model to keep
@@ -82,6 +101,7 @@ export const DEFAULT_CONCISE_PROMPT = [
   '</walkthrough-context>',
 ].join('\n');
 
+/** 默认中文简洁回复提示词（兼容旧配置保留）。 */
 export const DEFAULT_CONCISE_PROMPT_ZH = [
   '[piwin walkthrough context]',
   '本轮对话结束后将自动生成详细的 Walkthrough。',
@@ -99,6 +119,7 @@ const SUPPORTED_WALKTHROUGH_PROTOCOLS: readonly NonNullable<ModelRef['protocol']
   'amazon-bedrock',
 ];
 
+/** 创建符合当前设计（ADR 0026）的默认 `WalkthroughConfig` 对象。 */
 export function createDefaultWalkthroughConfig(): WalkthroughConfig {
   // Walkthrough is always generated on plan completion. `enabled` controls
   // whether a custom prompt is injected (true = inject, false = no prompt,
@@ -116,6 +137,10 @@ export function createDefaultWalkthroughConfig(): WalkthroughConfig {
 }
 
 /**
+ * 单条配置校验问题（结构与 `agent-host` 的 `ProviderValidationIssue` 一致，
+ * 在此单独声明以保持 `contracts` 无反向依赖）。
+ */
+/**
  * Validation issue shape, mirroring agent-host's `ProviderValidationIssue`.
  * Kept local so contracts stays a leaf with no cross-package deps.
  */
@@ -124,6 +149,11 @@ export type WalkthroughConfigIssue = {
   message: string;
 };
 
+/**
+ * 校验 `WalkthroughConfig` 是否合法（规范 §6.2），不抛异常。
+ * 检查布尔字段、模式值、提示词非空与 16 KiB 上限，以及手改配置文件残留的 `custom.model` 协议；
+ * 返回问题列表，空数组表示通过。
+ */
 /**
  * Pure validation for a `WalkthroughConfig` (spec §6.2).
  * Returns issues; empty array means valid. Never throws.
@@ -181,6 +211,10 @@ export function validateWalkthroughConfig(config: WalkthroughConfig): Walkthroug
   return issues;
 }
 
+/**
+ * 将任意反序列化配置规整为合法的 `WalkthroughConfig`（规范 §6.1），不抛异常。
+ * 缺失或非法字段回退为默认值，并固定 ADR 0026 规则：`autoGenerate` 为 `false`、`mode` 为 `'default'`、`custom.model` 为 `null`。
+ */
 /**
  * Pure normalizer for the `walkthrough` config block (spec §6.1).
  * Missing or malformed values fall back to defaults; never throws.
