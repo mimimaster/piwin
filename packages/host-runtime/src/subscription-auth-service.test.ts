@@ -294,12 +294,17 @@ describe('SubscriptionAuthService', () => {
   });
 
   it('surfaces live refresh failure on pullLiveCatalog', async () => {
+    const calls: Array<{ providers?: readonly string[]; force?: boolean }> = [];
     const port: SubscriptionAuthPort = {
       ...fakePort(),
       listCredentials: async () => [{ providerId: 'openai-codex', type: 'oauth' }],
       isUsingSubscription: (id) => id === 'openai-codex',
       getChatCatalog: () => [{ id: 'builtin', name: 'Builtin' }],
-      refreshLiveCatalog: async () => {
+      refreshLiveCatalog: async (options) => {
+        calls.push({
+          ...(options?.providers !== undefined ? { providers: options.providers } : {}),
+          ...(options?.force !== undefined ? { force: options.force } : {}),
+        });
         throw new Error('pi.dev unreachable');
       },
     };
@@ -311,6 +316,7 @@ describe('SubscriptionAuthService', () => {
       },
     );
     await expect(service.pullLiveCatalog()).rejects.toThrow(/pi.dev unreachable/);
+    expect(calls).toEqual([{ force: true }]);
   });
 
   it('does not resurrect catalog models from a disabled subscription provider', async () => {

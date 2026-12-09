@@ -1,11 +1,12 @@
 /** Resolve Pi's built-in lazy provider streams for native-search wrapping. */
 
-import type {
-  Api,
-  Context,
-  Model,
-  ProviderStreams,
-  SimpleStreamOptions,
+import {
+  normalizeContext,
+  type Api,
+  type Context,
+  type Model,
+  type ProviderStreams,
+  type SimpleStreamOptions,
 } from '@earendil-works/pi-ai';
 import { anthropicMessagesApi } from '@earendil-works/pi-ai/api/anthropic-messages.lazy';
 import { bedrockConverseStreamApi } from '@earendil-works/pi-ai/api/bedrock-converse-stream.lazy';
@@ -54,7 +55,7 @@ export function adaptPiApiStreamSimple(
   return (model, context, options) =>
     streamSimple(
       model as unknown as Model<Api>,
-      context as Context,
+      normalizeContext(context as Context),
       options as SimpleStreamOptions | undefined,
     );
 }

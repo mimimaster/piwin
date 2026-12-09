@@ -361,6 +361,27 @@ function mergeMissingDomainFields(
   ) {
     delete merged.systemPrompt;
   }
+  if (domain === 'compaction') {
+    if (!('delegation' in incomingRecord)) {
+      delete merged.delegation;
+    } else if (
+      merged.delegation &&
+      typeof merged.delegation === 'object' &&
+      !Array.isArray(merged.delegation) &&
+      incomingRecord.delegation &&
+      typeof incomingRecord.delegation === 'object' &&
+      !Array.isArray(incomingRecord.delegation)
+    ) {
+      const incomingDelegation = incomingRecord.delegation as Record<string, unknown>;
+      const mergedDelegation = { ...(merged.delegation as Record<string, unknown>) };
+      if (!('model' in incomingDelegation) || incomingDelegation.model === undefined) {
+        delete mergedDelegation.model;
+      } else {
+        mergedDelegation.model = incomingDelegation.model;
+      }
+      merged.delegation = mergedDelegation;
+    }
+  }
   return merged;
 }
 

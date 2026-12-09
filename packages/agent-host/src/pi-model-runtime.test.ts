@@ -255,7 +255,9 @@ describe('pi-model-runtime', () => {
         const stream = registration.streamSimple;
         if (!model || !stream) throw new Error('registration incomplete');
         const events = stream(
-          { ...model, provider: 'qwen' },
+          // Pi 1.8+ defaults supportsDeveloperRole to true only on OpenAI hosts;
+          // use provider: 'openai' so the wire sends developer until opted into system.
+          { ...model, provider: 'openai' },
           {
             systemPrompt: 'be helpful',
             messages: [{ role: 'user', content: 'hi', timestamp: 1 }],

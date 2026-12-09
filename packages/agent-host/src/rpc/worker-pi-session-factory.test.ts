@@ -647,7 +647,7 @@ describe('createWorkerPiSessionFactory', () => {
     };
     const opts = createAgentSession.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(opts.tools).toBeUndefined();
-    expect(opts.excludeTools).toEqual(['bash', 'edit', 'write', 'find']);
+    expect(opts.excludeTools).toEqual(['bash', 'powershell', 'edit', 'write', 'find']);
   });
 
   it('does not exclude native names reused by hostTools so proxy customTools survive', async () => {
@@ -695,7 +695,7 @@ describe('createWorkerPiSessionFactory', () => {
     };
     const opts = createAgentSession.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(opts.tools).toBeUndefined();
-    expect(opts.excludeTools).toEqual(['edit', 'write', 'find']);
+    expect(opts.excludeTools).toEqual(['powershell', 'edit', 'write', 'find']);
     expect(opts.customTools).toHaveLength(1);
   });
 

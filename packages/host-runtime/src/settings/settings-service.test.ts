@@ -457,6 +457,63 @@ describe('applySettingsMutations', () => {
     ]);
     expect(next.process?.enabled).toBe(false);
   });
+
+  it('clears compaction.delegation and compaction.delegation.model when omitted in a compaction domain replace', () => {
+    const base = createSettingsSnapshot(undefined as unknown as PiwinConfig).config;
+    const enabled = applySettingsMutations(base, [
+      {
+        kind: 'replace-domain',
+        domain: 'compaction',
+        value: {
+          autoEnabledDefault: true,
+          delegation: {
+            enabled: true,
+            model: {
+              protocol: 'openai-compatible',
+              providerId: 'third-party',
+              modelId: 'mini',
+              source: 'channel',
+            },
+          },
+        },
+      },
+    ]);
+    expect(enabled.compaction?.delegation?.enabled).toBe(true);
+
+    const switchedModel = applySettingsMutations(enabled, [
+      {
+        kind: 'replace-domain',
+        domain: 'compaction',
+        value: {
+          autoEnabledDefault: true,
+          delegation: {
+            enabled: true,
+            model: {
+              protocol: 'anthropic-compatible',
+              providerId: 'other-provider',
+              modelId: 'haiku',
+            },
+          },
+        },
+      },
+    ]);
+    expect(switchedModel.compaction?.delegation?.model).toEqual({
+      protocol: 'anthropic-compatible',
+      providerId: 'other-provider',
+      modelId: 'haiku',
+    });
+
+    const clearedAll = applySettingsMutations(switchedModel, [
+      {
+        kind: 'replace-domain',
+        domain: 'compaction',
+        value: {
+          autoEnabledDefault: true,
+        },
+      },
+    ]);
+    expect(clearedAll.compaction?.delegation).toBeUndefined();
+  });
 });
 
 describe('SettingsService', () => {

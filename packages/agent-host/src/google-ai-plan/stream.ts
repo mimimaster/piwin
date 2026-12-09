@@ -5,6 +5,7 @@
 
 import {
   createAssistantMessageEventStream,
+  normalizeContext,
   type Api,
   type AssistantMessage,
   type AssistantMessageEventStream,
@@ -12,6 +13,7 @@ import {
   type Model,
   type ProviderHeaders,
   type SimpleStreamOptions,
+  type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { buildBaseOptions } from '@earendil-works/pi-ai/api/simple-options';
 import { classifyGoogleInteractionsError } from './errors.js';
@@ -167,7 +169,7 @@ async function fetchWithRetry(
 
 export function streamGoogleInteractions(
   model: Model<Api>,
-  context: Context,
+  context: Context | TranscriptContext,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
   const eventStream = createAssistantMessageEventStream();
@@ -192,14 +194,15 @@ export function streamGoogleInteractions(
     };
 
     try {
-      const baseOptions = buildBaseOptions(model, context, options);
+      const transcript = normalizeContext(context);
+      const baseOptions = buildBaseOptions(model, transcript, options);
       const headers = buildRequestHeaders(baseOptions.apiKey, baseOptions.headers);
       if (!hasAuthorizationHeader(headers)) {
         throw new Error(`No credentials for provider: ${model.provider}`);
       }
 
       const url = `${model.baseUrl.replace(/\/+$/u, '')}/interactions:createPerUserQuota`;
-      let payload: unknown = buildInteractionsRequest(model, context, {
+      let payload: unknown = buildInteractionsRequest(model, transcript, {
         ...options,
         ...(baseOptions.maxTokens !== undefined ? { maxTokens: baseOptions.maxTokens } : {}),
       });

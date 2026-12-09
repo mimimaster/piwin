@@ -80,6 +80,7 @@ export type SubscriptionAuthPort = {
   refreshProvider: (providerId: string) => Promise<void>;
   refreshLiveCatalog: (options?: {
     providers?: readonly string[];
+    force?: boolean;
     signal?: AbortSignal;
   }) => Promise<void>;
   fetchQuota: (providerId: string) => Promise<SubscriptionAccountQuota>;
@@ -152,6 +153,7 @@ type PiModelRuntimeLike = {
   refresh: (options: {
     providers?: string[];
     allowNetwork: boolean;
+    force?: boolean;
     signal?: AbortSignal;
   }) => Promise<unknown>;
   registerProvider?(id: string, config: object): void;
@@ -288,15 +290,28 @@ export async function createSubscriptionAuthPort(
     },
     async refreshLiveCatalog(options) {
       const listed = await runtime.listCredentials();
-      const providers = options?.providers
+      const rawProviders = options?.providers
         ? [...options.providers]
-        : listed.filter((entry) => entry.type === 'oauth').map((entry) => entry.providerId);
+        : listed
+            .filter(
+              (entry) =>
+                entry.type === 'oauth' || isClaudeCodeOauthProviderId(entry.providerId),
+            )
+            .map((entry) => entry.providerId);
+      const providers = [
+        ...new Set(
+          rawProviders.map((providerId) =>
+            isClaudeCodeOauthProviderId(providerId) ? 'anthropic' : providerId,
+          ),
+        ),
+      ];
       if (providers.length === 0) {
         return;
       }
       const result = await runtime.refresh({
         providers,
         allowNetwork: true,
+        ...(options?.force === true ? { force: true } : {}),
         ...(options?.signal !== undefined ? { signal: options.signal } : {}),
       });
       const errors = readRefreshErrors(result);

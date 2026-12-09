@@ -1,13 +1,18 @@
-import type {
-  Api,
-  AssistantMessage,
-  Context,
-  ImageContent,
-  Message,
-  Model,
-  SimpleStreamOptions,
-  TextContent,
-  ThinkingContent,
+import {
+  getCurrentSystemPrompt,
+  getCurrentTools,
+  normalizeContext,
+  withoutInitialSystemMessage,
+  type Api,
+  type AssistantMessage,
+  type Context,
+  type ImageContent,
+  type Message,
+  type Model,
+  type SimpleStreamOptions,
+  type TextContent,
+  type ThinkingContent,
+  type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { toDevinSessionToken } from '@piwin/contracts';
 import {
@@ -132,7 +137,7 @@ function geminiThoughtFor(modelId: string, callIds: readonly string[], text: str
 
 export function buildChatRequest(
   model: Model<Api>,
-  context: Context,
+  context: Context | TranscriptContext,
   options: SimpleStreamOptions,
   apiKey: string,
   buildOptions?: BuildDevinChatRequestOptions,
@@ -140,19 +145,23 @@ export function buildChatRequest(
   const isClaude = /claude/i.test(model.id);
   const isGemini = /gemini/i.test(model.id);
   const unsigned = buildOptions?.unsigned === true;
+  const transcript = normalizeContext(context);
   const wireMessages = convertConversationMessages(
-    mergeSplitAssistantTurns(context.messages),
+    mergeSplitAssistantTurns(withoutInitialSystemMessage(transcript.messages)),
     model.id,
     isClaude,
     isGemini,
     unsigned,
   );
-  const offeredTools = (context.tools ?? []).map((tool) => ({
+  const offeredTools = getCurrentTools(transcript.messages).map((tool) => ({
     name: tool.name,
     description: typeof tool.description === 'string' ? tool.description : '',
     schema: normalizeDevinToolSchema(tool.parameters, model.id),
   }));
-  const instructions = [context.systemPrompt?.trim() ?? '', formatDevinToolDescriptions(offeredTools)]
+  const instructions = [
+    getCurrentSystemPrompt(transcript.messages).trim(),
+    formatDevinToolDescriptions(offeredTools),
+  ]
     .filter(Boolean)
     .join('\n\n');
   if (instructions) {

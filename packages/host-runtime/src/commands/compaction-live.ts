@@ -57,6 +57,7 @@ import {
   estimatePendingPromptTokens,
   classifyCompactionNoOp,
   readContextOccupiedTokens,
+  resolveActiveCompactionDelegation,
   resolveModelContextBudget,
   type ResolvedOrchestrationScheme,
   RUN_INTERVENTION_MAX_PENDING_BYTES_PER_RUN,
@@ -449,10 +450,12 @@ export async function compactTranscriptSnapshot(
       timestamp: Date.now(),
     });
 
+    const config = await context.loadConfig();
     const model =
       context.sessionModels.get(record.id) ??
       record.model ??
-      resolveDefaultModelRef(await context.loadConfig());
+      resolveDefaultModelRef(config);
+    const summaryErrorModel = resolveActiveCompactionDelegation(config.compaction)?.model ?? model;
     const createInput: CreateSessionInput = {
       projectPath: record.projectPath,
       ...(record.scope ? { scope: record.scope } : {}),
@@ -489,7 +492,7 @@ export async function compactTranscriptSnapshot(
       if (operation.abortRequested) return { ok: false, message: SNAPSHOT_COMPACTION_CANCELLED_MESSAGE };
       // The temporary session only runs the summarizer call, so a failure here
       // is the provider refusing or failing on this model.
-      throw new SummaryModelError(model, formatError(error));
+      throw new SummaryModelError(summaryErrorModel, formatError(error));
     }
     // A provider may resolve successfully while its abort request is in flight.
     // Once cancellation is accepted, callers must not publish that summary.

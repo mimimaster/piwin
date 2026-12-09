@@ -461,11 +461,15 @@ async function assembleCompiledBlueprint(
     ? { providerId: input.model.providerId, modelId: input.model.modelId }
     : undefined;
 
+  const compactionDelegation = resolveActiveCompactionDelegation(config.compaction);
   const blueprint = projectBlueprintForWorker(plan.snapshot, {
     ...(input.model
       ? { model: { providerId: input.model.providerId, modelId: input.model.modelId } }
       : {}),
     ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+    ...(compactionDelegation
+      ? { compactionDelegation: { model: { ...compactionDelegation.model } } }
+      : {}),
     ...(plan.systemPromptOverride ? { systemPromptOverride: plan.systemPromptOverride } : {}),
     ...(plan.appendSystemPrompt ? { appendSystemPrompt: plan.appendSystemPrompt } : {}),
   });
@@ -497,7 +501,6 @@ async function assembleCompiledBlueprint(
       );
     }
   }
-  const compactionDelegation = resolveActiveCompactionDelegation(config.compaction);
   const baseRequiredProviderIds =
     options.requiredProviderIds ??
     (input.model ? [input.model.providerId] : defaultModel ? [defaultModel.providerId] : undefined);
@@ -529,10 +532,17 @@ async function assembleCompiledBlueprint(
     !baseRequiredProviderIds.includes(delegateProviderId)
       ? [...baseRequiredProviderIds, delegateProviderId]
       : baseRequiredProviderIds;
+  const primaryProviderIds =
+    baseRequiredProviderIds ?? (defaultModel ? [defaultModel.providerId] : []);
+  const optionalProviderIds =
+    delegateProviderId && !primaryProviderIds.includes(delegateProviderId)
+      ? [delegateProviderId]
+      : undefined;
   const providerEnvelope = await buildProviderEnvelope(config, {
     allowInlineProviderSecrets: options.allowInlineProviderSecrets === true,
     allowWorkerProviderSecretBootstrap: options.allowWorkerProviderSecretBootstrap === true,
     ...(requiredProviderIds ? { requiredProviderIds } : {}),
+    ...(optionalProviderIds ? { optionalProviderIds } : {}),
     ...(options.usableSubscriptionProviderIds
       ? { usableSubscriptionProviderIds: options.usableSubscriptionProviderIds }
       : {}),

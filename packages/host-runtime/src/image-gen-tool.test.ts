@@ -546,6 +546,130 @@ describe('callImageEndpoint', () => {
     ).rejects.toThrow(/provider returned no image data/i);
   });
 
+  it('extracts markdown data URL images from Gemini text parts', async () => {
+    const provider: OpenAiCompatibleProviderConfig = {
+      ...openAiProvider,
+      models: [
+        {
+          id: 'gemini-3-pro-image',
+          capabilities: ['image-generation'],
+          routes: {
+            'image-generation': {
+              apiStyle: 'gemini',
+              path: '/models/gemini-3-pro-image:generateContent',
+            },
+          },
+        },
+      ],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ text: `![media](data:image/jpeg;base64,${base64(JPEG_BYTES)})` }],
+            },
+          },
+        ],
+      }),
+    );
+    const images = await callImageEndpoint(
+      provider,
+      imageModel(provider),
+      { prompt: 'a red circle' },
+      'proxy-key',
+      undefined,
+      fetchMock as unknown as typeof fetch,
+    );
+    expect(images).toHaveLength(1);
+    expect(images[0]?.mimeType).toBe('image/jpeg');
+    expect(Array.from(images[0]?.bytes ?? [])).toEqual(Array.from(JPEG_BYTES));
+  });
+
+  it('downloads markdown HTTPS image URLs and supports bare data URLs in Gemini text parts', async () => {
+    const provider: GoogleGeminiProviderConfig = {
+      ...geminiProvider,
+      models: [
+        {
+          id: 'gemini-3-pro-image',
+          capabilities: ['image-generation'],
+          routes: { 'image-generation': { apiStyle: 'gemini' } },
+        },
+      ],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { text: 'Here is the result:\n![out](https://cdn.example.com/gen.png "ok")' },
+                  { text: `data:image/gif;base64,${base64(GIF_BYTES)}` },
+                ],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => PNG_BYTES.buffer.slice(0),
+      } as Response);
+    const images = await callImageEndpoint(
+      provider,
+      imageModel(provider),
+      { prompt: 'two images' },
+      'gem-key',
+      undefined,
+      fetchMock as unknown as typeof fetch,
+    );
+    expect(images.map((item) => item.mimeType)).toEqual(['image/png', 'image/gif']);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe('https://cdn.example.com/gen.png');
+  });
+
+  it('supports snake_case inline_data, skips thought parts, and ignores text fallback when inlineData exists', async () => {
+    const provider: GoogleGeminiProviderConfig = {
+      ...geminiProvider,
+      models: [
+        {
+          id: 'gemini-3-pro-image',
+          capabilities: ['image-generation'],
+          routes: { 'image-generation': { apiStyle: 'gemini' } },
+        },
+      ],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { thought: true, inlineData: { data: base64(GIF_BYTES) } },
+                { text: '![ignored](https://example.com/should-not-download.png)' },
+                { inline_data: { data: base64(WEBP_BYTES) } },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const images = await callImageEndpoint(
+      provider,
+      imageModel(provider),
+      { prompt: 'thinking model' },
+      'gem-key',
+      undefined,
+      fetchMock as unknown as typeof fetch,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(images).toHaveLength(1);
+    expect(images[0]?.mimeType).toBe('image/webp');
+  });
+
   it('posts Codex OAuth images to the Codex backend instead of oauth://', async () => {
     const provider: OpenAiCompatibleProviderConfig = {
       id: 'openai-codex',

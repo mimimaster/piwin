@@ -249,6 +249,8 @@ export async function prepareSubagentTask(
           ...(model.maxOutputTokens !== undefined
             ? { maxOutputTokens: model.maxOutputTokens }
             : {}),
+          ...(model.protocol ? { protocol: model.protocol } : {}),
+          ...(model.baseUrl ? { baseUrl: model.baseUrl } : {}),
           ...(model.supportsDeveloperRole !== undefined
             ? { supportsDeveloperRole: model.supportsDeveloperRole }
             : {}),

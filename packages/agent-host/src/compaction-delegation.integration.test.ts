@@ -21,6 +21,9 @@ type RecordedRequest = {
   isSummary: boolean;
   systemText: string;
   userText: string;
+  reasoningEffort: unknown;
+  thinking: unknown;
+  authorization: string | undefined;
 };
 
 type StubServer = {
@@ -132,6 +135,12 @@ async function startStubProviderServer(options: {
         isSummary,
         systemText,
         userText,
+        reasoningEffort: payload.reasoning_effort,
+        thinking: payload.thinking,
+        authorization:
+          typeof request.headers.authorization === 'string'
+            ? request.headers.authorization
+            : undefined,
       });
 
       if (shouldFail) {
@@ -207,7 +216,17 @@ function createSnapshot(workingDirectory: string): SessionCapabilitySnapshot {
 
 async function createSessionFixture(
   mode: 'sdk' | 'rpc-worker',
-  options: { mainPromptTokens?: number; delegateFails?: boolean } = {},
+  options: {
+    mainPromptTokens?: number;
+    delegateFails?: boolean;
+    mainThinkingLevel?: 'off' | 'minimal' | 'low' | 'medium' | 'high';
+    mainReasoning?: boolean;
+    delegateModelId?: string;
+    delegateReasoning?: boolean;
+    delegateAuthNone?: boolean;
+    delegateContextWindow?: number;
+    delegateMaxOutputTokens?: number;
+  } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), `piwin-compaction-delegation-${mode}-`));
   const workDir = join(root, 'work');
@@ -233,6 +252,7 @@ async function createSessionFixture(
   process.env.PIWIN_TEST_COMPACT_MAIN_KEY = 'test-main-key';
   process.env.PIWIN_TEST_COMPACT_DELEGATE_KEY = 'test-delegate-key';
 
+  const delegateModelId = options.delegateModelId ?? 'delegate-mini';
   const providers: SerializableProviderRuntime[] = [
     {
       providerId: 'main-provider',
@@ -243,9 +263,9 @@ async function createSessionFixture(
         {
           id: 'main-chat',
           label: 'Main Chat',
-          reasoning: false,
+          reasoning: options.mainReasoning ?? false,
           input: ['text'],
-          contextWindow: 32_000,
+          contextWindow: 64_000,
           maxOutputTokens: 2_048,
         },
       ],
@@ -254,15 +274,19 @@ async function createSessionFixture(
       providerId: 'delegate-provider',
       protocol: 'openai-compatible',
       baseUrl: delegateServer.baseUrl,
-      auth: { kind: 'env', envName: 'PIWIN_TEST_COMPACT_DELEGATE_KEY' },
+      auth: options.delegateAuthNone
+        ? { kind: 'none' }
+        : { kind: 'env', envName: 'PIWIN_TEST_COMPACT_DELEGATE_KEY' },
       models: [
         {
-          id: 'delegate-mini',
+          id: delegateModelId,
           label: 'Delegate Mini',
-          reasoning: false,
+          ...(options.delegateReasoning !== undefined
+            ? { reasoning: options.delegateReasoning }
+            : {}),
           input: ['text'],
-          contextWindow: 64_000,
-          maxOutputTokens: 2_048,
+          contextWindow: options.delegateContextWindow ?? 64_000,
+          maxOutputTokens: options.delegateMaxOutputTokens ?? 2_048,
         },
       ],
     },
@@ -278,11 +302,12 @@ async function createSessionFixture(
       providerId: 'main-provider',
       modelId: 'main-chat',
     },
+    ...(options.mainThinkingLevel ? { thinkingLevel: options.mainThinkingLevel } : {}),
     compactionDelegation: {
       model: {
         protocol: 'openai-compatible',
         providerId: 'delegate-provider',
-        modelId: 'delegate-mini',
+        modelId: delegateModelId,
       },
     },
   };
@@ -347,7 +372,7 @@ describe.each(['sdk', 'rpc-worker'] as const)(
     }, 30_000);
 
     it('routes automatic compaction summarization to the delegated model', async () => {
-      const fixture = await createSessionFixture(mode, { mainPromptTokens: 20_000 });
+      const fixture = await createSessionFixture(mode, { mainPromptTokens: 50_000 });
       await fixture.handle.prompt({ text: `Auto 1 ${'oldest '.repeat(5_000)}`, runId: 'run-auto-1' });
       await fixture.handle.prompt({ text: `Auto 2 ${'recent '.repeat(12_000)}`, runId: 'run-auto-2' });
 
@@ -360,6 +385,57 @@ describe.each(['sdk', 'rpc-worker'] as const)(
 
       expect(fixture.mainServer.requests.filter((req) => req.isSummary)).toHaveLength(0);
       expect(fixture.delegateServer.requests.filter((req) => req.isSummary).length).toBeGreaterThanOrEqual(1);
+    }, 30_000);
+
+    it('does not leak main session thinkingLevel to third-party delegated models', async () => {
+      const fixture = await createSessionFixture(mode, {
+        mainReasoning: true,
+        mainThinkingLevel: 'high',
+        delegateModelId: 'grok-fast',
+      });
+      await fixture.handle.setAutoCompactionEnabled?.(false);
+
+      await fixture.handle.prompt({ text: `Turn 1 ${'oldest '.repeat(5_000)}`, runId: 'run-think-1' });
+      await fixture.handle.prompt({ text: `Turn 2 ${'recent '.repeat(12_000)}`, runId: 'run-think-2' });
+
+      const result = await fixture.handle.compact?.();
+      expect(result?.ok).toBe(true);
+      const summaryReq = fixture.delegateServer.requests.find((req) => req.isSummary);
+      expect(summaryReq).toBeDefined();
+      expect(summaryReq?.reasoningEffort).toBeUndefined();
+      expect(summaryReq?.thinking).toBeUndefined();
+    }, 30_000);
+
+    it('succeeds against a keyless local third-party delegated provider (auth=none)', async () => {
+      const fixture = await createSessionFixture(mode, { delegateAuthNone: true });
+      await fixture.handle.setAutoCompactionEnabled?.(false);
+
+      await fixture.handle.prompt({ text: `Turn 1 ${'oldest '.repeat(5_000)}`, runId: 'run-none-1' });
+      await fixture.handle.prompt({ text: `Turn 2 ${'recent '.repeat(12_000)}`, runId: 'run-none-2' });
+
+      const result = await fixture.handle.compact?.();
+      expect(result?.ok).toBe(true);
+      expect(result?.summary).toContain('DELEGATED-SUMMARY-OK');
+      expect(fixture.mainServer.requests.filter((req) => req.isSummary)).toHaveLength(0);
+      expect(fixture.delegateServer.requests.filter((req) => req.isSummary)).toHaveLength(1);
+    }, 30_000);
+
+    it('chunks history across multiple calls when delegated model contextWindow is smaller than history', async () => {
+      const fixture = await createSessionFixture(mode, {
+        delegateContextWindow: 6_000,
+        delegateMaxOutputTokens: 1_024,
+      });
+      await fixture.handle.setAutoCompactionEnabled?.(false);
+
+      await fixture.handle.prompt({ text: `Turn 1 ${'alpha '.repeat(2_500)}`, runId: 'run-chunk-1' });
+      await fixture.handle.prompt({ text: `Turn 2 ${'beta '.repeat(2_500)}`, runId: 'run-chunk-2' });
+      await fixture.handle.prompt({ text: `Turn 3 ${'recent '.repeat(12_000)}`, runId: 'run-chunk-3' });
+
+      const result = await fixture.handle.compact?.();
+      expect(result?.ok).toBe(true);
+      expect(result?.summary).toContain('DELEGATED-SUMMARY-OK');
+      expect(fixture.mainServer.requests.filter((req) => req.isSummary)).toHaveLength(0);
+      expect(fixture.delegateServer.requests.filter((req) => req.isSummary).length).toBeGreaterThanOrEqual(2);
     }, 30_000);
 
     it('fails explicitly without falling back to the main model when the delegated backend errors', async () => {

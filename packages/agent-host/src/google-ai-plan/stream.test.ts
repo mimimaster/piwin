@@ -1,4 +1,5 @@
-import { Type, type Api, type AssistantMessage, type Context, type Model } from '@earendil-works/pi-ai';
+import type { Api, AssistantMessage, Context, Model } from '@earendil-works/pi-ai';
+import { Type } from 'typebox';
 import { describe, expect, it, vi } from 'vitest';
 import { GOOGLE_AI_PLAN_MODELS } from './protocol.js';
 import { streamGoogleInteractions } from './stream.js';

@@ -7,13 +7,18 @@
 import {
   calculateCost,
   clampThinkingLevel,
+  getCurrentSystemPrompt,
+  getCurrentTools,
+  normalizeContext,
   parseJsonWithRepair,
   parseStreamingJson,
+  withoutInitialSystemMessage,
   type Api,
   type AssistantMessage,
   type AssistantMessageEvent,
   type Context,
   type ImageContent,
+  type JsonObject,
   type Message,
   type Model,
   type SimpleStreamOptions,
@@ -21,6 +26,7 @@ import {
   type TextContent,
   type Tool,
   type ToolCall,
+  type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { getJsonSchemaToolParameters } from '@earendil-works/pi-ai/api/constrained-sampling';
 import { transformMessages } from '@earendil-works/pi-ai/api/transform-messages';
@@ -132,11 +138,12 @@ export function resolveInteractionsThinkingLevel(
 
 export function buildInteractionsRequest(
   model: Model<Api>,
-  context: Context,
+  context: Context | TranscriptContext,
   options: (SimpleStreamOptions & { toolChoice?: 'auto' | 'none' | 'any' }) | undefined,
 ): InteractionsRequest {
-  const systemInstruction = context.systemPrompt?.trim() ?? '';
-  const tools = context.tools ?? [];
+  const transcript = normalizeContext(context);
+  const systemInstruction = getCurrentSystemPrompt(transcript.messages).trim();
+  const tools = getCurrentTools(transcript.messages);
   const thinkingLevel = resolveInteractionsThinkingLevel(model, options);
 
   const generationConfig: NonNullable<InteractionsRequest['generation_config']> = {};
@@ -167,7 +174,7 @@ export function buildInteractionsRequest(
         }
       : {}),
     ...(Object.keys(generationConfig).length > 0 ? { generation_config: generationConfig } : {}),
-    input: convertMessages(model, context.messages),
+    input: convertMessages(model, withoutInitialSystemMessage(transcript.messages)),
   };
 }
 
@@ -308,8 +315,8 @@ export class StepConverter {
       this.blocks.set(index, content.length - 1);
       this.emit({ type: 'text_start', contentIndex: content.length - 1, partial: this.output });
     } else if (step.type === 'function_call') {
-      const initialArgs: Record<string, unknown> =
-        step.arguments && typeof step.arguments === 'object' ? { ...step.arguments } : {};
+      const initialArgs: JsonObject =
+        step.arguments && typeof step.arguments === 'object' ? ({ ...step.arguments } as JsonObject) : {};
       content.push({ type: 'toolCall', id: step.id, name: step.name, arguments: initialArgs });
       this.blocks.set(index, content.length - 1);
       this.toolArgsText.set(index, '');
@@ -377,7 +384,7 @@ export class StepConverter {
         try {
           const parsed = parseJsonWithRepair<unknown>(rawArgs);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            block.arguments = parsed as Record<string, unknown>;
+            block.arguments = parsed as JsonObject;
           }
         } catch {
           // Keep last partial parse if final repair still fails.

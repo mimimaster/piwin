@@ -25,7 +25,7 @@ export class ComposerBadgeFrame implements Component {
     this.editor.invalidate();
   }
 
-  public render(width: number): string[] {
+  public render(width: number): readonly string[] {
     const name = this.badgeName();
     if (name === undefined) return this.editor.render(width);
     const text = composerBadgeText(name);

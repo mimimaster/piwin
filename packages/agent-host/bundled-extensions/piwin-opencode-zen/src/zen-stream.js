@@ -1,3 +1,4 @@
+import { getCurrentTools, normalizeContext } from '@earendil-works/pi-ai';
 import { createAssistantMessageEventStream, openAICompletionsApi } from '@earendil-works/pi-ai/compat';
 import { buildZenHeaders, resolveZenSessionId, shapeZenPayload, ZEN_BASE_URL } from './zen-request.js';
 const sessionId = resolveZenSessionId(process.env.OPENCODE_ZEN_SESSION);
@@ -26,10 +27,10 @@ function addUsage(previous, current) {
   };
 }
 /** Reject the entire batch without executing any tool, including mixed batches.
- * @param {import('@earendil-works/pi-ai').Context} context
+ * @param {import('@earendil-works/pi-ai').TranscriptContext} context
  * @param {import('@earendil-works/pi-ai').AssistantMessage} message
  * @param {ReadonlySet<string>} allowed
- * @returns {import('@earendil-works/pi-ai').Context}
+ * @returns {import('@earendil-works/pi-ai').TranscriptContext}
  */
 function correctionContext(context, message, allowed) {
   const guidance = allowed.size ? `Available tools: ${[...allowed].join(', ')}. Use only these tools.` : 'No tools are available. Respond directly.';
@@ -38,16 +39,17 @@ function correctionContext(context, message, allowed) {
     content: [{ type: /** @type {const} */ ('text'), text: `This tool batch was not executed because it included an unavailable tool. ${guidance} bash/read declarations may be protocol placeholders, not executable tools. Continue the user request; return requested code directly in your reply when file/shell tools are unavailable.` }],
     isError: true, timestamp: Date.now(),
   }));
-  return { ...context, messages: [...context.messages, message, ...results] };
+  return normalizeContext({ messages: [...context.messages, message, ...results] });
 }
 /** Native Pi parser/transport with one correction for protocol-only tool calls.
  * @param {import('@earendil-works/pi-ai').Model<import('@earendil-works/pi-ai').Api>} model
- * @param {import('@earendil-works/pi-ai').Context} context
+ * @param {import('@earendil-works/pi-ai').Context | import('@earendil-works/pi-ai').TranscriptContext} context
  * @param {import('@earendil-works/pi-ai').SimpleStreamOptions} [options]
  * @returns {import('@earendil-works/pi-ai').AssistantMessageEventStream}
  */
 export function streamZen(model, context, options) {
-  const allowed = new Set((context.tools ?? []).map((tool) => tool.name));
+  const initialContext = normalizeContext(context);
+  const allowed = new Set(getCurrentTools(initialContext.messages).map((tool) => tool.name));
   const { onPayload, ...rest } = options ?? {};
   const upstreamModel = /** @type {import('@earendil-works/pi-ai').Model<'openai-completions'>} */ ({ ...model, api: 'openai-completions', baseUrl: ZEN_BASE_URL, headers: {} });
   const output = createAssistantMessageEventStream();
@@ -56,7 +58,7 @@ export function streamZen(model, context, options) {
     let previousUsage = latest.usage;
     /** @type {import('@earendil-works/pi-ai').AssistantMessage['content']} */
     let prefix = [];
-    let requestContext = context;
+    let requestContext = initialContext;
     /** @param {import('@earendil-works/pi-ai').AssistantMessage} message */
     const project = (message) => ({ ...message, content: [...prefix, ...message.content], usage: addUsage(previousUsage, message.usage) });
     /** @param {import('@earendil-works/pi-ai').AssistantMessageEvent} event */
@@ -84,7 +86,7 @@ export function streamZen(model, context, options) {
             const unexpected = event.message.content.filter((block) => block.type === 'toolCall').filter((call) => !allowed.has(call.name));
             if (unexpected.length) {
               if (attempt === 0 && unexpected.every((call) => call.name === 'bash' || call.name === 'read')) {
-                requestContext = correctionContext(context, event.message, allowed);
+                requestContext = correctionContext(initialContext, event.message, allowed);
                 prefix = latest.content;
                 previousUsage = addUsage(previousUsage, event.message.usage);
                 latest = { ...latest, usage: previousUsage };

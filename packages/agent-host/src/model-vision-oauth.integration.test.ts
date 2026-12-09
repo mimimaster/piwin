@@ -43,11 +43,20 @@ describe('real Pi OAuth vision transport', () => {
           }
           return new Response(
             [
-              'data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1,"model":"grok-4.6","choices":[{"index":0,"delta":{"role":"assistant","content":"A screenshot"},"finish_reason":null}]}',
+              'event: response.output_item.added',
+              'data: {"type":"response.output_item.added","item":{"type":"message","id":"msg-1","role":"assistant","status":"in_progress","content":[]}}',
               '',
-              'data: {"id":"chatcmpl-test","object":"chat.completion.chunk","created":1,"model":"grok-4.6","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}',
+              'event: response.content_part.added',
+              'data: {"type":"response.content_part.added","item_id":"msg-1","content_index":0,"part":{"type":"output_text","text":""}}',
               '',
-              'data: [DONE]',
+              'event: response.output_text.delta',
+              'data: {"type":"response.output_text.delta","item_id":"msg-1","content_index":0,"delta":"A screenshot"}',
+              '',
+              'event: response.output_item.done',
+              'data: {"type":"response.output_item.done","item":{"type":"message","id":"msg-1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"A screenshot"}]}}',
+              '',
+              'event: response.completed',
+              'data: {"type":"response.completed","response":{"id":"resp-1","status":"completed","output":[{"type":"message","id":"msg-1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"A screenshot"}]}]}}',
               '',
             ].join('\n'),
             { status: 200, headers: { 'content-type': 'text/event-stream' } },
@@ -67,21 +76,21 @@ describe('real Pi OAuth vision transport', () => {
         expect(result).toBe('A screenshot');
         expect(fetchMock).toHaveBeenCalledTimes(expired ? 2 : 1);
         const [url, init] = fetchMock.mock.calls[expired ? 1 : 0] ?? [];
-        expect(String(url)).toBe('https://api.x.ai/v1/chat/completions');
+        expect(String(url)).toBe('https://api.x.ai/v1/responses');
         const headers = new Headers(init?.headers);
         expect(headers.get('authorization')).toBe(
           expired ? 'Bearer refreshed-oauth-token' : 'Bearer test-oauth-token',
         );
         expect(headers.get('x-xai-token-auth')).toBe('xai-grok-cli');
         const body = JSON.parse(String(init?.body));
-        expect(body.messages).toEqual(
+        expect(body.input).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
               role: 'user',
               content: expect.arrayContaining([
                 expect.objectContaining({
-                  type: 'image_url',
-                  image_url: { url: 'data:image/png;base64,aW1hZ2U=' },
+                  type: 'input_image',
+                  image_url: 'data:image/png;base64,aW1hZ2U=',
                 }),
               ]),
             }),

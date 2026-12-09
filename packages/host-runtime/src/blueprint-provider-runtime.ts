@@ -40,6 +40,12 @@ export type ProviderEnvelopeCompileOptions = {
   allowInlineProviderSecrets: boolean;
   allowWorkerProviderSecretBootstrap: boolean;
   requiredProviderIds?: readonly string[];
+  /**
+   * Secondary provider ids (e.g. compaction delegation) that should be
+   * compiled when enabled and authenticated, but omitted instead of failing
+   * session compilation when disabled, deleted, or missing credentials.
+   */
+  optionalProviderIds?: readonly string[];
   usableSubscriptionProviderIds?: readonly string[];
   publicExtensionProviderIds?: readonly string[];
   secretResolver?: Pick<SecretResolver, 'resolveProviderSecret'>;
@@ -62,6 +68,9 @@ export async function buildProviderEnvelope(
       ? (options.secretResolver?.resolveProviderSecret ??
         createSecretResolver().resolveProviderSecret)
       : undefined;
+  const optionalSet = new Set(
+    (options.optionalProviderIds ?? []).map((providerId) => providerId.trim()).filter(Boolean),
+  );
   const envelope: SerializableProviderRuntime[] = [];
   const providerSecrets: EphemeralProviderSecret[] = [];
 
@@ -70,13 +79,22 @@ export async function buildProviderEnvelope(
     options.requiredProviderIds,
     options.usableSubscriptionProviderIds,
     options.publicExtensionProviderIds,
+    optionalSet,
   )) {
-    const built = await buildSingleProviderRuntime(
-      provider,
-      options.allowInlineProviderSecrets,
-      options.allowWorkerProviderSecretBootstrap,
-      resolveProviderSecret,
-    );
+    let built: BuiltProviderRuntime;
+    try {
+      built = await buildSingleProviderRuntime(
+        provider,
+        options.allowInlineProviderSecrets,
+        options.allowWorkerProviderSecretBootstrap,
+        resolveProviderSecret,
+      );
+    } catch (error) {
+      if (optionalSet.has(provider.id)) {
+        continue;
+      }
+      throw error;
+    }
     envelope.push(built.runtime);
     if (built.secret) {
       providerSecrets.push(built.secret);
@@ -125,6 +143,7 @@ function selectProvidersForCompilation(
   requiredProviderIds: readonly string[] | undefined,
   usableSubscriptionProviderIds: readonly string[] | undefined,
   publicExtensionProviderIds: readonly string[] = [],
+  optionalProviderIds: ReadonlySet<string> = new Set(),
 ): ModelProviderConfig[] {
   const enabledProviders = getEnabledProviders(config).filter(isChannelProvider);
   if (requiredProviderIds === undefined) {
@@ -137,6 +156,7 @@ function selectProvidersForCompilation(
   const providersById = new Map(enabledProviders.map((provider) => [provider.id, provider]));
   const missingProviderId = uniqueIds.find(
     (providerId) =>
+      !optionalProviderIds.has(providerId) &&
       !providersById.has(providerId) &&
       !isCompilableSubscriptionProviderId(providerId, usableSubscriptionProviderIds) &&
       !publicExtensionProviderIds.includes(providerId),

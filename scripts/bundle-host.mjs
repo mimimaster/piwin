@@ -9,7 +9,6 @@
  */
 import { build } from 'esbuild';
 import { bundleCliEntry } from './lib/bundle-cli-entry.mjs';
-import { applyPiCompactionPatch } from './lib/apply-pi-compaction-patch.mjs';
 import { cp, lstat, mkdir, readFile, readdir, rm, writeFile, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,8 +24,8 @@ const workerOutfile = join(distHost, 'agent-worker.mjs');
 
 /** Keep on disk for assets / WASM / native / dynamic loads (ADR 0017). */
 const EXTERNAL_DEPS = {
-  '@earendil-works/pi-coding-agent': '0.84.2',
-  '@earendil-works/pi-codemode': '1.1.0',
+  '@earendil-works/pi-coding-agent': '1.8.0',
+  '@earendil-works/pi-codemode': '1.8.0',
   '@silvia-odwyer/photon-node': '0.3.4',
   '@medv/finder': '4.0.2',
   esbuild: '0.25.12',
@@ -164,8 +163,6 @@ async function main() {
     env: { ...process.env, npm_config_ignore_scripts: 'false' },
   });
 
-  await applyPiCompactionPatch(join(distHost, 'node_modules/@earendil-works/pi-coding-agent'));
-
   console.log('[bundle-host] copying bundled assets (S0 layout)…');
   const assetsRoot = join(distHost, 'bundled-assets');
   await mkdir(assetsRoot, { recursive: true });
@@ -244,9 +241,9 @@ async function main() {
 
 async function verifyPinnedExternalVersions(distHost) {
   const expected = {
-    '@earendil-works/pi-coding-agent': '0.84.2',
-    '@earendil-works/pi-ai': '0.84.2',
-    '@earendil-works/pi-codemode': '1.1.0',
+    '@earendil-works/pi-coding-agent': '1.8.0',
+    '@earendil-works/pi-ai': '1.8.0',
+    '@earendil-works/pi-codemode': '1.8.0',
   };
   for (const [name, version] of Object.entries(expected)) {
     const packagePath = join(distHost, 'node_modules', name, 'package.json');

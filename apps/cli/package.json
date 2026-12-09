@@ -13,7 +13,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "0.84.2",
+    "@earendil-works/pi-tui": "1.8.0",
     "@piwin/artifact": "workspace:*",
     "@piwin/browser": "workspace:*",
     "@piwin/contracts": "workspace:*",

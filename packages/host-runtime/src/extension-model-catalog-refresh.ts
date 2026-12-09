@@ -22,7 +22,9 @@ export async function refreshExtensionModelCatalog(providerId: string, options: 
   }
   try {
     await options.port.refreshLiveCatalog({
-      providers: [providerId], signal: AbortSignal.timeout(LIVE_CATALOG_REFRESH_TIMEOUT_MS),
+      providers: [providerId],
+      force: true,
+      signal: AbortSignal.timeout(LIVE_CATALOG_REFRESH_TIMEOUT_MS),
     });
   } finally {
     // Extensions may explicitly publish [] on failure. Persist removals before replying.

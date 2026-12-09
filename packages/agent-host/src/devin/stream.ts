@@ -5,11 +5,13 @@ import {
   type AssistantMessage,
   type AssistantMessageEventStream,
   type Context,
+  type JsonObject,
   type Model,
   type SimpleStreamOptions,
   type TextContent,
   type ThinkingContent,
   type ToolCall,
+  type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import {
   DEVIN_CHAT_PATH,
@@ -54,7 +56,7 @@ function createInitialAssistantMessage(model: Model<Api>): AssistantMessage {
 
 export function streamDevin(
   model: Model<Api>,
-  context: Context,
+  context: Context | TranscriptContext,
   options?: SimpleStreamOptions,
 ): AssistantMessageEventStream {
   const stream = createAssistantMessageEventStream();
@@ -367,11 +369,11 @@ function findLastThinkingBlock(content: AssistantMessage['content']): ThinkingCo
   return undefined;
 }
 
-function tryParseArguments(raw: string): Record<string, unknown> | undefined {
+function tryParseArguments(raw: string): JsonObject | undefined {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+      return parsed as JsonObject;
     }
   } catch {
     // Partial JSON arrives across frames.

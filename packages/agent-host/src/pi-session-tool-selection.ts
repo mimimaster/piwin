@@ -16,12 +16,13 @@
 
 /**
  * Tool names Pi's `createAllToolDefinitions` registers (pi-coding-agent
- * 0.84.x). Not exported from the package root, so mirrored here; the
+ * 1.8.x). Not exported from the package root, so mirrored here; the
  * characterization test fails if Pi adds one.
  */
 export const PI_NATIVE_TOOL_NAMES: readonly string[] = [
   'read',
   'bash',
+  'powershell',
   'edit',
   'write',
   'grep',

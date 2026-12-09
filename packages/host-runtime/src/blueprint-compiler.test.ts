@@ -2219,4 +2219,127 @@ describe('compaction delegation compilation', () => {
     });
     expect(result.providers.map((provider) => provider.providerId)).toEqual(['main-provider']);
   });
+
+  it('skips disabled or deleted delegated providers without failing session compilation', async () => {
+    const config = createConfig({
+      providers: [
+        {
+          id: 'main-provider',
+          protocol: 'openai-compatible',
+          name: 'Main',
+          baseUrl: 'https://main.example.test/v1',
+          models: [{ id: 'main-chat' }],
+        },
+        {
+          id: 'disabled-delegate',
+          enabled: false,
+          protocol: 'openai-compatible',
+          name: 'Disabled Delegate',
+          baseUrl: 'https://delegate.example.test/v1',
+          models: [{ id: 'compact-fast' }],
+        },
+      ],
+      compaction: {
+        autoEnabledDefault: true,
+        delegation: {
+          enabled: true,
+          model: {
+            protocol: 'openai-compatible',
+            providerId: 'disabled-delegate',
+            modelId: 'compact-fast',
+          },
+        },
+      },
+    });
+
+    const result = await compileBlueprintForWorker(
+      { scope: generalScope },
+      {
+        config,
+        mcpConfig: { mcpServers: {} },
+        discoverResources: async () => ({ skillPaths: [], extensionPaths: [], promptPaths: [] }),
+        hostToolDescriptors: [],
+        hostToolFamilyIndex: createFamilyIndex([], new Map()),
+        requiredProviderIds: ['main-provider'],
+      },
+    );
+
+    expect(result.backendBlueprint.compactionDelegation).toEqual({
+      model: {
+        protocol: 'openai-compatible',
+        providerId: 'disabled-delegate',
+        modelId: 'compact-fast',
+      },
+    });
+    expect(result.blueprint.compactionDelegation).toEqual({
+      model: {
+        protocol: 'openai-compatible',
+        providerId: 'disabled-delegate',
+        modelId: 'compact-fast',
+      },
+    });
+    expect(result.providers.map((provider) => provider.providerId)).toEqual(['main-provider']);
+  });
+
+  it('omits a delegated provider whose apiKeyRef secret cannot be resolved without blocking the main session', async () => {
+    const config = createConfig({
+      providers: [
+        {
+          id: 'main-provider',
+          protocol: 'openai-compatible',
+          name: 'Main',
+          baseUrl: 'https://main.example.test/v1',
+          apiKeyRef: 'keychain:main',
+          models: [{ id: 'main-chat' }],
+        },
+        {
+          id: 'broken-delegate',
+          protocol: 'openai-compatible',
+          name: 'Broken Delegate',
+          baseUrl: 'https://delegate.example.test/v1',
+          apiKeyRef: 'keychain:missing',
+          models: [{ id: 'compact-fast' }],
+        },
+      ],
+      compaction: {
+        autoEnabledDefault: true,
+        delegation: {
+          enabled: true,
+          model: {
+            protocol: 'openai-compatible',
+            providerId: 'broken-delegate',
+            modelId: 'compact-fast',
+          },
+        },
+      },
+    });
+
+    const result = await compileBlueprintForWorker(
+      { scope: generalScope },
+      {
+        config,
+        mcpConfig: { mcpServers: {} },
+        discoverResources: async () => ({ skillPaths: [], extensionPaths: [], promptPaths: [] }),
+        hostToolDescriptors: [],
+        hostToolFamilyIndex: createFamilyIndex([], new Map()),
+        requiredProviderIds: ['main-provider'],
+        allowInlineProviderSecrets: true,
+        secretResolver: {
+          resolveProviderSecret: async (provider) => {
+            if (provider.id === 'main-provider') return 'main-secret';
+            throw new Error('keychain item missing');
+          },
+        },
+      },
+    );
+
+    expect(result.backendBlueprint.compactionDelegation).toEqual({
+      model: {
+        protocol: 'openai-compatible',
+        providerId: 'broken-delegate',
+        modelId: 'compact-fast',
+      },
+    });
+    expect(result.providers.map((provider) => provider.providerId)).toEqual(['main-provider']);
+  });
 });

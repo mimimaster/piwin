@@ -23,7 +23,7 @@ describe('buildPiSessionExcludedToolNames', () => {
         piBuiltinToolNames: ['read', 'grep', 'ls'],
         hostTools: [{ name: 'write_file' }, { name: 'web_search' }],
       }),
-    ).toEqual(['bash', 'edit', 'write', 'find']);
+    ).toEqual(['bash', 'powershell', 'edit', 'write', 'find']);
   });
 
   it('keeps a native name that a Host tool reuses so the Host tool is not filtered', () => {
@@ -32,7 +32,7 @@ describe('buildPiSessionExcludedToolNames', () => {
         piBuiltinToolNames: ['read'],
         hostTools: [{ name: 'bash' }],
       }),
-    ).toEqual(['edit', 'write', 'grep', 'find', 'ls']);
+    ).toEqual(['powershell', 'edit', 'write', 'grep', 'find', 'ls']);
   });
 
   it('excludes every native tool when nothing is granted', () => {

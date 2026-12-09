@@ -92,8 +92,10 @@ describe('Pi grep from a foreign process cwd', () => {
     glob: 'packages/host-runtime/src/**/*.ts',
   };
 
-  it('reproduces the silent empty result without the override', async () => {
-    expect(await runGrep(false, params)).toContain('No matches found');
+  it('finds the match without the override on Pi 1.8+ as well', async () => {
+    const text = await runGrep(false, params);
+    expect(text).toContain('build-session-host-tools.ts');
+    expect(text).toContain('secretResolver');
   });
 
   it('finds the match with the override', async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CompactionDelegationTarget } from '@piwin/contracts';
 import {
   COMPACTION_DELEGATION_EXTENSION_PATH,
+  KEYLESS_DELEGATE_PLACEHOLDER_API_KEY,
   createCompactionDelegationState,
   installCompactionDelegationHook,
   type CompactionModelRuntime,
@@ -161,7 +162,7 @@ describe('installCompactionDelegationHook', () => {
     const signal = new AbortController().signal;
     const outcome = await handler(
       { preparation, customInstructions: 'Focus on edits', signal },
-      { thinkingLevel: 'low', modelRegistry: { getApiKeyAndHeaders } },
+      { thinkingLevel: 'high', modelRegistry: { getApiKeyAndHeaders } },
     );
 
     expect(outcome).toEqual({ compaction: { summary: 'delegated summary', tokensBefore: 1200 } });
@@ -176,7 +177,8 @@ describe('installCompactionDelegationHook', () => {
     expect(call[3]).toEqual({ 'X-Custom': 'yes' });
     expect(call[4]).toBe('Focus on edits');
     expect(call[5]).toBe(signal);
-    expect(call[6]).toBe('low');
+    // Delegated compaction must not inherit the main session's thinkingLevel.
+    expect(call[6]).toBe('off');
     expect(typeof call[7]).toBe('function');
     const streamResult = (call[7] as (m: unknown, c: unknown, o: unknown) => unknown)({}, {}, {});
     expect(streamResult).toEqual({ boundThis: runtime });
@@ -213,8 +215,180 @@ describe('installCompactionDelegationHook', () => {
       { modelRegistry: { find: () => delegateModelSpec } },
     );
     expect(outcome).toEqual({ compaction: { summary: 'local ok', tokensBefore: 500 } });
-    expect(compactSpy.mock.calls[0]?.[2]).toBeUndefined();
+    expect(compactSpy.mock.calls[0]?.[2]).toBe(KEYLESS_DELEGATE_PLACEHOLDER_API_KEY);
     expect(compactSpy.mock.calls[0]?.[3]).toBeUndefined();
+  });
+
+  it('rejects missing credentials when runtime.getAuth returns undefined and authHeader is required', async () => {
+    const { loaded, resourceLoader } = makeFakeLoader([]);
+    const state = createCompactionDelegationState();
+    const compactSpy = vi.fn();
+    const runtime: CompactionModelRuntime = {
+      registerProvider: vi.fn(),
+      getModel: vi.fn(() => delegateModelSpec),
+      refresh: vi.fn(async () => undefined),
+      getAuth: vi.fn(async () => undefined),
+      getCompatibilityRequestConfig: vi.fn(() => ({ authHeader: true })),
+    };
+
+    installCompactionDelegationHook({
+      resourceLoader,
+      delegation,
+      getModelRuntime: () => runtime,
+      piModule: { compact: compactSpy },
+      state,
+    });
+
+    const handler = loaded.extensions[0]?.handlers.get('session_before_compact')?.[0];
+    if (!handler) throw new Error('expected handler');
+    const result = await handler({ preparation: {} }, {});
+    expect(result).toEqual({ cancel: true });
+    expect(compactSpy).not.toHaveBeenCalled();
+    expect(state.consume()).toContain('No API key found for "delegate-provider"');
+  });
+
+  it('dispatches cross-protocol models through registered provider streamSimple instead of runtime.streamSimple', async () => {
+    const { loaded, resourceLoader } = makeFakeLoader([]);
+    const state = createCompactionDelegationState();
+    const anthropicOverrideModel: PiModelRegistration = {
+      ...delegateModelSpec,
+      api: 'anthropic-messages',
+    };
+    const runtimeStreamSimple = vi.fn();
+    const registeredStreamSimple = vi.fn(() => ({ routed: 'registered' }));
+    const compactSpy = vi.fn(async (...args: unknown[]) => {
+      const streamFn = args[7] as (m: unknown, c: unknown, o: unknown) => unknown;
+      expect(streamFn(anthropicOverrideModel, {}, { headers: { 'X-Req': '1' } })).toEqual({
+        routed: 'registered',
+      });
+      return { summary: 'cross-protocol ok', tokensBefore: 100 };
+    });
+    const runtime: CompactionModelRuntime = {
+      registerProvider: vi.fn(),
+      getModel: vi.fn(() => anthropicOverrideModel),
+      refresh: vi.fn(async () => undefined),
+      streamSimple: runtimeStreamSimple,
+      getRegisteredProviderConfig: vi.fn(() => ({
+        api: 'openai-completions',
+        streamSimple: registeredStreamSimple,
+      })),
+    };
+
+    installCompactionDelegationHook({
+      resourceLoader,
+      delegation,
+      getModelRuntime: () => runtime,
+      piModule: { compact: compactSpy },
+      state,
+    });
+
+    const handler = loaded.extensions[0]?.handlers.get('session_before_compact')?.[0];
+    if (!handler) throw new Error('expected handler');
+    const outcome = await handler(
+      { preparation: {} },
+      {
+        modelRegistry: {
+          getApiKeyAndHeaders: async () => ({
+            ok: true as const,
+            apiKey: 'secret',
+            headers: { 'X-Model': 'yes' },
+          }),
+        },
+      },
+    );
+    expect(outcome).toEqual({ compaction: { summary: 'cross-protocol ok', tokensBefore: 100 } });
+    expect(runtimeStreamSimple).not.toHaveBeenCalled();
+    expect(registeredStreamSimple).toHaveBeenCalledWith(
+      anthropicOverrideModel,
+      {},
+      expect.objectContaining({ headers: { 'X-Model': 'yes', 'X-Req': '1' } }),
+    );
+  });
+
+  it('chunks oversized messagesToSummarize chronologically to fit a smaller delegated contextWindow', async () => {
+    const { loaded, resourceLoader } = makeFakeLoader([]);
+    const state = createCompactionDelegationState();
+    const smallDelegateModel: PiModelRegistration = {
+      ...delegateModelSpec,
+      contextWindow: 6_000,
+      maxTokens: 1_024,
+    };
+    const seenPreparations: Array<{ count: number; previousSummary: unknown; fileReadSize: number }> =
+      [];
+    const compactSpy = vi.fn(async (...args: unknown[]) => {
+      const prep = args[0] as {
+        messagesToSummarize: unknown[];
+        previousSummary?: string;
+        fileOps?: { read?: Set<string> };
+      };
+      seenPreparations.push({
+        count: prep.messagesToSummarize.length,
+        previousSummary: prep.previousSummary,
+        fileReadSize: prep.fileOps?.read?.size ?? 0,
+      });
+      const step = seenPreparations.length;
+      return {
+        summary: `summary-step-${step}`,
+        firstKeptEntryId: 'entry-keep',
+        tokensBefore: 25_000,
+        usage: {
+          input: 1000,
+          output: 100,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 1100,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      };
+    });
+    const runtime: CompactionModelRuntime = {
+      registerProvider: vi.fn(),
+      getModel: vi.fn(() => smallDelegateModel),
+      refresh: vi.fn(async () => undefined),
+    };
+
+    installCompactionDelegationHook({
+      resourceLoader,
+      delegation,
+      getModelRuntime: () => runtime,
+      piModule: { compact: compactSpy },
+      state,
+    });
+
+    const handler = loaded.extensions[0]?.handlers.get('session_before_compact')?.[0];
+    if (!handler) throw new Error('expected handler');
+    const bigMessages = Array.from({ length: 6 }, (_, index) => ({
+      role: 'user',
+      content: `chunk-msg-${index} ${'x'.repeat(3_500)}`,
+    }));
+    const outcome = (await handler(
+      {
+        preparation: {
+          firstKeptEntryId: 'entry-keep',
+          messagesToSummarize: bigMessages,
+          turnPrefixMessages: [],
+          isSplitTurn: false,
+          tokensBefore: 25_000,
+          fileOps: {
+            read: new Set(['src/a.ts']),
+            written: new Set<string>(),
+            edited: new Set<string>(),
+          },
+          settings: { enabled: true, reserveTokens: 1_024, keepRecentTokens: 1_000 },
+        },
+      },
+      {},
+    )) as { compaction?: { summary: string; usage?: { totalTokens: number } } };
+
+    expect(compactSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(seenPreparations[0]?.previousSummary).toBeUndefined();
+    expect(seenPreparations[0]?.fileReadSize).toBe(0);
+    expect(seenPreparations.at(-1)?.previousSummary).toBe(
+      `summary-step-${seenPreparations.length - 1}`,
+    );
+    expect(seenPreparations.at(-1)?.fileReadSize).toBe(1);
+    expect(outcome.compaction?.summary).toBe(`summary-step-${seenPreparations.length}`);
+    expect(outcome.compaction?.usage?.totalTokens).toBe(1100 * seenPreparations.length);
   });
 
   it('records explicit failure and cancels default compact when delegated model is unavailable or errors', async () => {

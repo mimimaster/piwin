@@ -1,8 +1,10 @@
 import type { CompactionDelegationTarget } from '@piwin/contracts';
 import { formatError } from '@piwin/contracts';
+import { runBudgetedDelegatedCompaction } from './compaction-delegation-budget.js';
 import type { PiModelRegistration, PiModelRuntime } from './pi-model-runtime.js';
 
 export const COMPACTION_DELEGATION_EXTENSION_PATH = 'piwin://compaction-delegation';
+export const KEYLESS_DELEGATE_PLACEHOLDER_API_KEY = 'unused';
 
 type CompactionHookHandler = (
   event: Record<string, unknown>,
@@ -40,6 +42,18 @@ export type CompactionModelRuntime = PiModelRuntime & {
   >;
   isUsingOAuth?: (providerId: string) => boolean;
   streamSimple?: (model: unknown, context: unknown, options?: unknown) => unknown;
+  getCompatibilityRequestConfig?: (model: PiModelRegistration) => {
+    headers?: Record<string, string | null>;
+    authHeader?: boolean;
+  };
+  getRegisteredProviderConfig?: (
+    providerId: string,
+  ) =>
+    | {
+        api?: string;
+        streamSimple?: (model: unknown, context: unknown, options?: unknown) => unknown;
+      }
+    | undefined;
 };
 
 export type PiCompactFunction = (
@@ -193,29 +207,54 @@ function createCompactionDelegationHandler(
 
       const auth = await resolveDelegateAuth(runtime, ctxRegistry, delegateModel, providerId);
       const compactFn = await resolvePiCompactFunction(options.piModule);
+      const registeredProvider = runtime?.getRegisteredProviderConfig?.(providerId);
+      const useCrossProtocolRegisteredStream =
+        typeof registeredProvider?.streamSimple === 'function' &&
+        typeof registeredProvider.api === 'string' &&
+        auth.requestModel.api !== registeredProvider.api;
       const runtimeStreamSimple =
         runtime && typeof runtime.streamSimple === 'function'
           ? runtime.streamSimple.bind(runtime)
           : undefined;
-      const streamFn = runtimeStreamSimple
-        ? (model: unknown, context: unknown, requestOptions?: unknown) =>
-            runtimeStreamSimple(model, context, requestOptions)
-        : undefined;
+      const streamFn = useCrossProtocolRegisteredStream
+        ? (model: unknown, context: unknown, requestOptions?: unknown) => {
+            const opts =
+              requestOptions && typeof requestOptions === 'object'
+                ? (requestOptions as Record<string, unknown>)
+                : {};
+            const mergedHeaders =
+              auth.headers || (opts.headers && typeof opts.headers === 'object')
+                ? {
+                    ...auth.headers,
+                    ...(opts.headers && typeof opts.headers === 'object'
+                      ? (opts.headers as Record<string, string>)
+                      : {}),
+                  }
+                : undefined;
+            return registeredProvider.streamSimple!(model, context, {
+              ...opts,
+              ...(mergedHeaders ? { headers: mergedHeaders } : {}),
+            });
+          }
+        : runtimeStreamSimple
+          ? (model: unknown, context: unknown, requestOptions?: unknown) =>
+              runtimeStreamSimple(model, context, requestOptions)
+          : undefined;
       const customInstructions =
         typeof event.customInstructions === 'string' ? event.customInstructions : undefined;
       const retrySettings = options.getRetrySettings?.();
-      const result = await compactFn(
-        event.preparation,
-        auth.requestModel,
-        auth.apiKey,
-        auth.headers,
+      const result = await runBudgetedDelegatedCompaction({
+        preparation: event.preparation,
+        compactFn,
+        requestModel: auth.requestModel,
+        apiKey: auth.apiKey,
+        headers: auth.headers,
         customInstructions,
         signal,
-        ctx.thinkingLevel,
         streamFn,
-        auth.env,
+        env: auth.env,
         retrySettings,
-      );
+      });
       if (signal?.aborted) {
         options.state.clear();
         return { cancel: true };
@@ -274,7 +313,7 @@ async function resolveDelegateAuth(
     const requestModel = resolved.baseUrl ? { ...model, baseUrl: resolved.baseUrl } : model;
     return {
       requestModel,
-      apiKey: resolved.apiKey,
+      apiKey: resolved.apiKey || KEYLESS_DELEGATE_PLACEHOLDER_API_KEY,
       headers: stripDeletedHeaders(resolved.headers),
       env: resolved.env,
     };
@@ -287,10 +326,14 @@ async function resolveDelegateAuth(
           `Authentication failed for "${providerId}". Credentials may have expired.`,
         );
       }
+      const compat = runtime.getCompatibilityRequestConfig?.(model);
+      if (compat?.authHeader) {
+        throw new Error(`No API key found for "${providerId}"`);
+      }
       return {
         requestModel: model,
-        apiKey: undefined,
-        headers: undefined,
+        apiKey: KEYLESS_DELEGATE_PLACEHOLDER_API_KEY,
+        headers: stripDeletedHeaders(compat?.headers),
         env: undefined,
       };
     }
@@ -299,14 +342,14 @@ async function resolveDelegateAuth(
       : model;
     return {
       requestModel,
-      apiKey: resolved.auth.apiKey,
+      apiKey: resolved.auth.apiKey || KEYLESS_DELEGATE_PLACEHOLDER_API_KEY,
       headers: stripDeletedHeaders(resolved.auth.headers),
       env: resolved.env,
     };
   }
   return {
     requestModel: model,
-    apiKey: undefined,
+    apiKey: KEYLESS_DELEGATE_PLACEHOLDER_API_KEY,
     headers: undefined,
     env: undefined,
   };

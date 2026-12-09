@@ -3,7 +3,11 @@
  * Host may replace it with a models.dev snapshot via installModelCatalogSnapshot.
  * Apps never import Pi packages; they query via IPC.
  */
-import { builtinImagesProviders, getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all';
+import {
+  getBuiltinImageModels,
+  getBuiltinModels,
+  getBuiltinProviders,
+} from '@earendil-works/pi-ai/providers/all';
 import type {
   ImageModelCatalogEntry,
   ImageModelCatalogSearchResult,
@@ -64,9 +68,8 @@ function flattenCatalog(): ModelCatalogEntry[] {
 
 function flattenImagesCatalog(): ImageModelCatalogEntry[] {
   const entries: ImageModelCatalogEntry[] = [];
-  for (const provider of builtinImagesProviders()) {
-    const providerId = provider.id;
-    const models = provider.getModels();
+  for (const providerId of getBuiltinProviders()) {
+    const models = getBuiltinImageModels(providerId);
     for (const model of models) {
       const rawInput = Array.isArray(model.input) ? model.input : ['text'];
       const input: ModelInputModality[] = rawInput.filter(

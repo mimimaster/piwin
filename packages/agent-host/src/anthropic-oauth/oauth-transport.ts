@@ -1,10 +1,12 @@
-import type {
-  Api,
-  AssistantMessageEventStream,
-  Context,
-  Model,
-  SimpleStreamOptions,
-  StreamFunction,
+import {
+  normalizeContext,
+  type Api,
+  type AssistantMessageEventStream,
+  type Context,
+  type Model,
+  type SimpleStreamOptions,
+  type StreamFunction,
+  type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { shapeAnthropicOAuthPayload } from './request-shaping.js';
 
@@ -18,7 +20,7 @@ export type AnthropicStreamSimpleDelegate = StreamFunction<
 
 export type AnthropicStreamSimple = (
   model: Model<Api>,
-  context: Context,
+  context: Context | TranscriptContext,
   options?: SimpleStreamOptions,
 ) => AssistantMessageEventStream;
 
@@ -48,7 +50,7 @@ export function createAnthropicOAuthStreamSimple(
       return shapeAnthropicOAuthPayload(upstream);
     };
 
-    return delegate(model as Model<'anthropic-messages'>, context, {
+    return delegate(model as Model<'anthropic-messages'>, normalizeContext(context), {
       ...options,
       onPayload,
     });

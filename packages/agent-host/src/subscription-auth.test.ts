@@ -392,4 +392,32 @@ describe('subscription auth port', () => {
       { id: 'claude-sonnet-4', name: 'Claude Sonnet 4' },
     ]);
   });
+
+  it('forwards force: true and maps anthropic-claude-code to anthropic during live catalog refresh', async () => {
+    const refreshes: Array<{ providers?: string[]; allowNetwork: boolean; force?: boolean }> = [];
+    const port = await createSubscriptionAuthPort({
+      authPath: '/tmp/auth.json',
+      createRuntime: async () =>
+        ({
+          listCredentials: async () => [
+            { providerId: 'openai-codex', type: 'oauth' },
+            { providerId: 'anthropic-claude-code', type: 'api_key' },
+          ],
+          isUsingSubscription: () => true,
+          getModels: () => [],
+          getAvailableModels: () => [],
+          login: async () => undefined,
+          logout: async () => undefined,
+          refresh: async (options: { providers?: string[]; allowNetwork: boolean; force?: boolean }) => {
+            refreshes.push(options);
+          },
+        }) as never,
+    });
+    await port.refreshLiveCatalog({ force: true });
+    await port.refreshLiveCatalog({ providers: ['anthropic-claude-code'], force: true });
+    expect(refreshes).toEqual([
+      { providers: ['openai-codex', 'anthropic'], allowNetwork: true, force: true },
+      { providers: ['anthropic'], allowNetwork: true, force: true },
+    ]);
+  });
 });

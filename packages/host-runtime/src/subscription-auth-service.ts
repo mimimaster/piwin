@@ -775,6 +775,7 @@ export class SubscriptionAuthService {
     const port = await this.ensurePort();
     await port.refreshLiveCatalog({
       ...(providers !== undefined ? { providers } : {}),
+      force: true,
       signal: AbortSignal.timeout(LIVE_CATALOG_REFRESH_TIMEOUT_MS),
     });
     await this.projectLoggedInProviders();

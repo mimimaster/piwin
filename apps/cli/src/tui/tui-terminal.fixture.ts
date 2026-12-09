@@ -42,6 +42,7 @@ export class TuiTestTerminal implements Terminal {
     this.title = title;
   }
   public setProgress(): void {}
+  public setProgramStatus(): void {}
   public type(data: string): void {
     this.input?.(data);
   }
