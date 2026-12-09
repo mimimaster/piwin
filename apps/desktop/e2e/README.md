@@ -1,5 +1,7 @@
 # Desktop UI e2e (Playwright)
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Local-first browser e2e for the Agent Window shell.
 
 ## What this covers

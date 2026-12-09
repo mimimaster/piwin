@@ -1,5 +1,7 @@
 # piwin-devin-compact
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Devin-style context compaction for Pi, reverse-engineered from the Devin CLI
 (`devin` 3000.2.17, `agent-ext/src/compactor/*`).
 

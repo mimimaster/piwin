@@ -1,5 +1,7 @@
 # OpenCode Zen
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Built-in public model provider for piwin. Vendored from
 `mimimaster/piwin-opencode-zen` commit `16a9c2654d53e03d3135c5bbf10082fd9e5fb293`
 (version 0.2.0), derived from `ZhiAo1120/pi-opencode-zen` under MIT.

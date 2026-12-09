@@ -1,5 +1,7 @@
 # Dirty-code cleanup plans
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Advisor audit of the live worktree at `76bcd6dd` (2026-09-24).
 Only these files may be created/updated by the advisor session: `plans/**`.
 

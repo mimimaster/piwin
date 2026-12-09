@@ -1,5 +1,7 @@
 # piwin Live — R1 native Spike (Codex subscription path)
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Isolated prototypes for ADR 0065. **Not** product code.
 
 ## Auth

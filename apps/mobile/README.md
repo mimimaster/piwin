@@ -1,5 +1,7 @@
 # @piwin/mobile
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Tauri 2 Mobile shell for the remote Piwin Host.
 
 This package intentionally contains no Node/Pi sidecar, terminal, MCP runner,

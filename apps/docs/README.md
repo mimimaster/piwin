@@ -1,5 +1,7 @@
 # Piwin Docs · 砚
 
+**English** | [简体中文](./README.zh-CN.md)
+
 VitePress documentation for Piwin, designed with the Inkstone (砚) aesthetic.
 
 ## 🌐 Live Documentation

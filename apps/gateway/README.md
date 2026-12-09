@@ -1,5 +1,7 @@
 # piwin gateway (relay)
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Self-hosted, content-blind relay for ADR 0101 remote access. Hosts and remote
 shells both dial out to it; it authenticates Hosts, assigns peer ids and
 forwards end-to-end encrypted frames. It never imports Pi, never parses Host

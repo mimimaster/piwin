@@ -1,5 +1,7 @@
 # @piwin/desktop
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Tauri 2 + Vite + React Agent Window.
 
 ## Prerequisites

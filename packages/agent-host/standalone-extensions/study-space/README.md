@@ -1,5 +1,7 @@
 # Study Space (optional standalone extension)
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Canonical source: [mimimaster/piwin-study-space](https://github.com/mimimaster/piwin-study-space). Marketplace id: `mimimaster/piwin-study-space`. This tree is only the Host integration-test fixture; it is not bundled, auto-enabled, or the install path.
 
 Original, dependency-free-at-runtime teaching extension for **Pi 0.84.2** in piwin. The Host supplies Pi's Extension API and `typebox` 1.1.38. There is no server, custom scheduler/FSRS, native-store access, application import, install script, or automatic enablement.

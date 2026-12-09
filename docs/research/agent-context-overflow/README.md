@@ -1,5 +1,7 @@
 # Context overflow research probes
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Date: 2026-11-06. This directory contains diagnostic research artifacts, not a production fix.
 
 - `probe.mjs`: real Pi SDK sessions using an in-memory synthetic credential store, an empty resource loader, and a replaced local model stream. It never requests an actual model completion or reads a real conversation.

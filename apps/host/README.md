@@ -1,5 +1,7 @@
 # Piwin Host Server
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Standalone Host entry point for the initial multi-client slice.
 
 Packaged layout (no source checkout):
