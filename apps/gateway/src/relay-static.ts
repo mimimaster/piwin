@@ -1,3 +1,22 @@
+/**
+ * @file relay-static.ts
+ * @description
+ * 中继自带的极简静态文件服务器：把浏览器版 piwin 壳（Web Shell）
+ * 提供给访问中继地址的浏览器（ADR 0101 §8）。
+ *
+ * 安全细节：
+ * - 只允许 GET / HEAD；
+ * - 路径做了解码 + 归一化，任何试图跳出去根目录的请求（比如 /../etc/passwd）
+ *   一律 403 拒绝（路径穿越防护）；
+ * - 未知路径回退到 index.html（配对链接形如 /#pair=…，井号后面的部分
+ *   不会发到服务器，由浏览器自己处理）；
+ * - 响应带 nosniff / no-referrer 等安全头，HTML 不缓存、其余缓存 1 小时。
+ *
+ * 为什么不复用 Host 的静态服务？因为架构红线（AGENTS.md §1.13）规定
+ * gateway 只能依赖 contracts + host-transport，不许引 host-server，
+ * 所以这里保留了一个 30 行的小实现。
+ */
+
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -24,7 +43,14 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
  *
  * The Host serves the same bundle with its own `web-shell.ts`; the relay may
  * not depend on `@piwin/host-server` (AGENTS.md §1.13), so it keeps this
- * small server of its own.
+ * 所以这里保留了一个 30 行的小实现。
+ */
+
+/**
+ * 向浏览器提供 Web Shell 静态资源。
+ * @param root     --web-root 指定的静态文件根目录
+ * @param request  HTTP 请求（只接受 GET / HEAD）
+ * @param response HTTP 响应（直接把文件流写回去）
  */
 export async function serveRelayStatic(
   root: string,

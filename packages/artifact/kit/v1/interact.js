@@ -4,70 +4,22 @@
 if (window.__piwinInteract) return;
 window.__piwinInteract = '1.0.0';
 
-var INTERACT = {};
-var ITONE = { warn: 1, accent: 1, ok: 1, risk: 1, info: 1, muted: 1 };
-function own(map, key) { return !!map && Object.prototype.hasOwnProperty.call(map, key); }
-function iObj(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
-function iArr(value, max) { return Array.isArray(value) ? value.slice(0, max || 200) : []; }
-function iNum(value, fallback) { var n = Number(value); return isFinite(n) ? n : (fallback || 0); }
-function iEsc(value) {
-  return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
-    return c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;';
-  });
-}
-function it(tone) { return typeof tone === 'string' && ITONE[tone] ? ' data-t="' + tone + '"' : ''; }
-function iq(value) { return Math.round(value * 10) / 10; }
-function iFmt(value, digits) {
-  var n = iNum(value, 0);
-  if (typeof digits === 'number' && isFinite(digits)) {
-    var d = Math.max(0, Math.min(6, Math.round(digits)));
-    return n.toFixed(d);
-  }
-  if (Math.abs(n - Math.round(n)) < 1e-9) return String(Math.round(n));
-  return String(Math.round(n * 100) / 100);
-}
-function iTemplate(tpl, ctx) {
-  return String(tpl == null ? '' : tpl).replace(/\{([a-zA-Z0-9_]+)\}/g, function (_, k) {
-    if (!own(ctx, k)) return '';
-    var v = ctx[k];
-    return typeof v === 'number' ? iFmt(v) : String(v == null ? '' : v);
-  });
-}
-function iCanAsk() {
-  return !!(window.piwinArtifact && typeof window.piwinArtifact.postAction === 'function');
-}
-function iAsk(text) {
-  if (!iCanAsk() || !text) return;
-  window.piwinArtifact.postAction('composer/propose-text', { text: String(text).slice(0, 4000) });
-}
-function iAskBar(askSpec, getCtx) {
-  var ask = iObj(askSpec);
-  if (!ask.prompt || !iCanAsk()) return null;
-  var bar = document.createElement('div');
-  bar.className = 'pi-foot';
-  var btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'pi-ask';
-  btn.textContent = ask.label ? String(ask.label) : '带着当前状态继续问';
-  btn.addEventListener('click', function () {
-    iAsk(iTemplate(ask.prompt, getCtx ? getCtx() : {}));
-  });
-  bar.appendChild(btn);
-  return bar;
-}
-function iReadSpec(figure) {
-  var script = figure.querySelector('script[type="application/json"]');
-  if (!script) return null;
-  try { return JSON.parse(script.textContent || 'null'); } catch (error) { return null; }
-}
-function iStageOf(figure) {
-  var stage = document.createElement('div');
-  stage.className = 'pi-stage';
-  var caption = figure.querySelector('figcaption');
-  if (caption && caption.parentNode === figure) figure.insertBefore(stage, caption);
-  else figure.appendChild(stage);
-  return stage;
-}
+var INTERACT={};
+var ITONE={warn:'warn',warning:'warn',accent:'accent',ok:'ok',success:'ok',risk:'risk',danger:'risk',error:'risk',info:'info',muted:'muted',neutral:'muted'};
+function own(m,k){return !!m&&Object.prototype.hasOwnProperty.call(m,k);}
+function iObj(v){return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}
+function iArr(v,n){return Array.isArray(v)?v.slice(0,n||200):[];}
+function iNum(v,f){var n=Number(v);return isFinite(n)?n:(f||0);}
+function iEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return c==='&'?'&amp;':c==='<'?'&lt;':c==='>'?'&gt;':c==='"'?'&quot;':'&#39;';});}
+function it(t){t=typeof t==='string'&&ITONE[t.toLowerCase()];return t?' data-t="'+t+'"':'';}
+function iq(v){return Math.round(v*10)/10;}
+function iFmt(v,d){var n=iNum(v,0);if(Math.abs(n)<1e-9)n=0;if(typeof d==='number'&&isFinite(d))return n.toFixed(Math.max(0,Math.min(6,Math.round(d))));return Math.abs(n-Math.round(n))<1e-9?String(Math.round(n)):String(Math.round(n*100)/100);}
+function iTemplate(tpl,ctx){return String(tpl==null?'':tpl).replace(/\{([a-zA-Z0-9_]+)\}/g,function(_,k){if(!own(ctx,k))return '';var v=ctx[k];return typeof v==='number'?iFmt(v):String(v==null?'':v);});}
+function iCanAsk(){return !!(window.piwinArtifact&&typeof window.piwinArtifact.postAction==='function');}
+function iAsk(t){if(iCanAsk()&&t)window.piwinArtifact.postAction('composer/propose-text',{text:String(t).slice(0,4000)});}
+function iAskBar(spec,getCtx){var a=iObj(spec);if(!a.prompt||!iCanAsk())return null;var bar=document.createElement('div');bar.className='pi-foot';var b=document.createElement('button');b.type='button';b.className='pi-ask';b.textContent=a.label?String(a.label):'带着当前状态继续问';b.addEventListener('click',function(){iAsk(iTemplate(a.prompt,getCtx?getCtx():{}));});bar.appendChild(b);return bar;}
+function iReadSpec(fig){var s=fig.querySelector('script[type="application/json"]');if(!s)return null;try{return JSON.parse(s.textContent||'null');}catch(e){return null;}}
+function iStageOf(fig){var st=document.createElement('div');st.className='pi-stage';var cap=fig.querySelector('figcaption');if(cap&&cap.parentNode===fig)fig.insertBefore(st,cap);else fig.appendChild(st);return st;}
 
 var LAB_FUNCS = {
   min: function (a) { return a.length ? Math.min.apply(Math, a) : 0; },
@@ -326,6 +278,20 @@ INTERACT.lab = function (figure, spec) {
   });
   var presets = iArr(spec.presets, 8);
   var compute = iObj(spec.compute);
+  // Evaluate derived formulas in dependency order even if keys arrive sorted alphabetically.
+  var computeOrder = (function (map) {
+    var keys = Object.keys(map), has = {}, vis = {}, out = [], i;
+    for (i = 0; i < keys.length; i++) has[keys[i]] = 1;
+    function dfs(k) {
+      if (vis[k]) return;
+      vis[k] = 1;
+      var ids = String(map[k] == null ? '' : map[k]).match(/[a-zA-Z_]\w*/g) || [];
+      for (var j = 0; j < ids.length; j++) if (ids[j] !== k && has[ids[j]]) dfs(ids[j]);
+      out.push(k);
+    }
+    for (i = 0; i < keys.length; i++) dfs(keys[i]);
+    return out;
+  })(compute);
   var kpis = iArr(spec.kpis, 6);
   var view = iObj(spec.view);
   var values = {};
@@ -378,13 +344,21 @@ INTERACT.lab = function (figure, spec) {
     valSpans[s.id] = out;
   });
 
-  var activePreset = presets.length ? 0 : -1;
+  var activePreset = -1;
+  for (var pi = 0; pi < presets.length; pi++) {
+    var pv = iObj(iObj(presets[pi]).values), ok = 0, all = 1;
+    for (var pk in pv) if (own(pv, pk) && own(values, pk)) { ok = 1; if (Math.abs(values[pk] - iNum(pv[pk], 0)) > 1e-6) { all = 0; break; } }
+    if (ok && all) { activePreset = pi; break; }
+  }
   var lastEnv = {};
 
   function computeEnv() {
     var env = {};
     for (var k in values) if (own(values, k)) env[k] = values[k];
-    for (var ck in compute) if (own(compute, ck)) env[ck] = evalExpr(compute[ck], env);
+    for (var ci = 0; ci < computeOrder.length; ci++) {
+      var ck = computeOrder[ci];
+      env[ck] = evalExpr(compute[ck], env);
+    }
     lastEnv = env;
     return env;
   }
@@ -440,334 +414,188 @@ INTERACT.lab = function (figure, spec) {
   if (askBar) stage.appendChild(askBar);
 };
 
+function qFmtCode(s){
+  s=String(s||'').replace(/^\s*\n|\n\s*$/g,'');
+  if(s.indexOf('\n')<0&&s.length>48&&s.indexOf(';')>0){
+    var raw=s.replace(/\{\s*/g,'{\n').replace(/;\s*/g,';\n').replace(/\s*\}/g,'\n}').split('\n'),d=0,out=[],i,ln;
+    for(i=0;i<raw.length;i++){ln=raw[i].trim();if(!ln)continue;if(ln.charAt(0)==='}'&&d>0)d--;out.push(new Array(d+1).join('  ')+ln);if(ln.charAt(ln.length-1)==='{')d++;}
+    return out.join('\n');
+  }
+  return s;
+}
+function qHl(esc){
+  return esc.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|(&#39;(?:\\.|[^&\n]|&(?!#39;))*?&#39;|&quot;(?:\\.|[^&\n]|&(?!quot;))*?&quot;)|(&(?:#\d+|[a-z]+);)|\b(const|let|var|function|return|async|await|if|else|for|while|new|class|try|catch|throw|true|false|null|undefined|SELECT|FROM|WHERE|GROUP|BY|HAVING|ORDER|JOIN|ON|AS|AND|OR)\b|\b(\d+(?:\.\d+)?)\b/g,function(m,c,s,e,k){
+    return c?'<i class="pi-hl-c">'+m+'</i>':s?'<i class="pi-hl-s">'+m+'</i>':e?m:k?'<i class="pi-hl-k">'+m+'</i>':'<i class="pi-hl-n">'+m+'</i>';
+  });
+}
+function qMarkup(text,code){
+  var out='',re=/\x60\x60\x60([a-zA-Z0-9_-]*)[ \t]*\n?([\s\S]*?)\x60\x60\x60/g,last=0,m;
+  function inl(s){return iEsc(s).replace(/\x60([^\x60]+)\x60/g,'<code>$1</code>').replace(/\n/g,'<br>');}
+  while((m=re.exec(text))){
+    var pre=text.slice(last,m.index).trim();
+    if(pre)out+='<div class="pi-quiz-q">'+inl(pre)+'</div>';
+    out+='<pre class="pi-quiz-code">'+(m[1]?'<span class="pi-code-lang">'+iEsc(m[1])+'</span>':'')+'<code>'+qHl(iEsc(qFmtCode(m[2])))+'</code></pre>';
+    last=re.lastIndex;
+  }
+  var tail=text.slice(last).trim();
+  if(tail)out+='<div class="pi-quiz-q">'+inl(tail)+'</div>';
+  if(code)out+='<pre class="pi-quiz-code"><code>'+qHl(iEsc(qFmtCode(code)))+'</code></pre>';
+  return out;
+}
 INTERACT.quiz = function (figure, spec) {
-  var stage = iStageOf(figure);
-  var options = iArr(spec.options, 12).map(function (raw, idx) {
-    var o = iObj(raw);
-    return {
-      key: o.key == null ? String.fromCharCode(65 + idx) : String(o.key),
-      label: o.label == null ? '' : String(o.label),
-      correct: o.correct === true,
-      feedback: o.feedback == null ? '' : String(o.feedback)
-    };
-  });
-  var hints = iArr(spec.hints, 10).map(function (h) { return String(h == null ? '' : h); });
-  var chosen = null;
-  var revealed = 0;
-
-  if (spec.question) {
-    var q = document.createElement('div');
-    q.className = 'pi-quiz-q';
-    q.textContent = String(spec.question);
-    stage.appendChild(q);
-  }
-
-  var optsEl = null, fbEl = null;
-  if (options.length) {
-    optsEl = document.createElement('div');
-    optsEl.className = 'pi-quiz-opts';
-    optsEl.innerHTML = options.map(function (o, idx) {
-      return '<button type="button" class="pi-quiz-opt" data-pi-opt="' + idx + '">' +
-        '<span class="pi-opt-key">' + iEsc(o.key) + '</span>' +
-        '<span class="pi-opt-lbl">' + iEsc(o.label) + '</span></button>';
-    }).join('');
-    fbEl = document.createElement('div');
-    fbEl.className = 'pi-quiz-fb';
-    fbEl.hidden = true;
-    stage.appendChild(optsEl);
-    stage.appendChild(fbEl);
-
-    optsEl.addEventListener('click', function (event) {
-      var btn = event.target && event.target.closest ? event.target.closest('button[data-pi-opt]') : null;
-      if (!btn) return;
-      var idx = Number(btn.getAttribute('data-pi-opt'));
-      var pick = options[idx];
-      if (!pick) return;
-      chosen = pick;
-      var buttons = optsEl.querySelectorAll('button[data-pi-opt]');
-      for (var i = 0; i < buttons.length; i++) {
-        var o = options[i];
-        buttons[i].classList.remove('is-ok', 'is-risk');
-        if (o.correct) buttons[i].classList.add('is-ok');
-        else if (i === idx) buttons[i].classList.add('is-risk');
-      }
-      fbEl.hidden = false;
-      fbEl.setAttribute('data-t', pick.correct ? 'ok' : 'risk');
-      var prefix = pick.correct ? '答对了：' : ('错因定位（选了 ' + pick.key + '）：');
-      fbEl.innerHTML = '<strong>' + iEsc(prefix) + '</strong>' + iEsc(pick.feedback || (pick.correct ? '思路准确。' : '再对照正确选项核对一下关键条件。'));
+  var stage=iStageOf(figure),chosen=null;
+  var options=iArr(spec.options,12).map(function(raw,idx){var o=iObj(raw);return{key:o.key==null?String.fromCharCode(65+idx):String(o.key),label:o.label==null?'':String(o.label),correct:o.correct===true,feedback:o.feedback==null?'':String(o.feedback)};});
+  var hints=iArr(spec.hints,10).map(function(h){return String(h==null?'':h);});
+  if(spec.question||spec.code){var qW=document.createElement('div');qW.className='pi-quiz-head';qW.innerHTML=qMarkup(String(spec.question||''),spec.code);stage.appendChild(qW);}
+  if(options.length){
+    var optsEl=document.createElement('div'),fbEl=document.createElement('div');
+    optsEl.className='pi-quiz-opts';
+    optsEl.innerHTML=options.map(function(o,idx){return '<button type="button" class="pi-quiz-opt" data-pi-opt="'+idx+'"><span class="pi-opt-key">'+iEsc(o.key)+'</span><span class="pi-opt-lbl">'+iEsc(o.label)+'</span></button>';}).join('');
+    fbEl.className='pi-quiz-fb';fbEl.hidden=true;
+    stage.appendChild(optsEl);stage.appendChild(fbEl);
+    optsEl.addEventListener('click',function(ev){
+      var btn=ev.target&&ev.target.closest?ev.target.closest('button[data-pi-opt]'):null;if(!btn)return;
+      var idx=Number(btn.getAttribute('data-pi-opt')),pick=options[idx];if(!pick)return;
+      chosen=pick;
+      var btns=optsEl.querySelectorAll('button[data-pi-opt]');
+      for(var i=0;i<btns.length;i++){btns[i].classList.remove('is-ok','is-risk');if(options[i].correct)btns[i].classList.add('is-ok');else if(i===idx)btns[i].classList.add('is-risk');}
+      fbEl.hidden=false;fbEl.setAttribute('data-t',pick.correct?'ok':'risk');
+      var pfx=pick.correct?'答对了：':('错因定位（选了 '+pick.key+'）：');
+      fbEl.innerHTML='<strong>'+iEsc(pfx)+'</strong>'+iEsc(pick.feedback||(pick.correct?'思路准确。':'再对照正确选项核对一下关键条件。'));
     });
   }
-
-  if (hints.length) {
-    var ladder = document.createElement('div');
-    ladder.className = 'pi-hints';
-    var head = document.createElement('div');
-    head.className = 'pi-hints-hd';
-    var title = document.createElement('span');
-    title.textContent = '分层提示（按需揭晓）';
-    var revBtn = document.createElement('button');
-    revBtn.type = 'button';
-    revBtn.className = 'pi-mini';
-    function updateRevLabel() {
-      revBtn.textContent = revealed < hints.length
-        ? ('揭晓下一层提示 (' + revealed + '/' + hints.length + ')')
-        : ('已全部揭晓 (' + hints.length + '/' + hints.length + ')');
-      revBtn.disabled = revealed >= hints.length;
-    }
-    head.appendChild(title);
-    head.appendChild(revBtn);
-    ladder.appendChild(head);
-
-    var stepEls = hints.map(function (text, idx) {
-      var row = document.createElement('div');
-      row.className = 'pi-hint is-locked';
-      row.innerHTML = '<b>提示 ' + (idx + 1) + '：</b><span class="pi-hint-txt">' + iEsc(text) + '</span>';
-      ladder.appendChild(row);
-      return row;
+  if(hints.length){
+    var ladder=document.createElement('div'),head=document.createElement('div'),title=document.createElement('span'),revBtn=document.createElement('button'),open=[];
+    ladder.className='pi-hints';head.className='pi-hints-hd';title.textContent='分层提示（按需揭晓）';revBtn.type='button';revBtn.className='pi-mini';
+    head.appendChild(title);head.appendChild(revBtn);ladder.appendChild(head);
+    var stepEls=hints.map(function(txt,idx){
+      open[idx]=false;
+      var row=document.createElement('button');row.type='button';row.className='pi-hint is-locked';
+      row.innerHTML='<span class="pi-hint-hd"><b>提示 '+(idx+1)+'</b><span class="pi-hint-cue">点击揭晓</span></span><span class="pi-hint-txt">'+iEsc(txt)+'</span>';
+      row.addEventListener('click',function(){unlock(idx);});
+      ladder.appendChild(row);return row;
     });
-    revBtn.addEventListener('click', function () {
-      if (revealed >= stepEls.length) return;
-      stepEls[revealed].classList.remove('is-locked');
-      revealed += 1;
-      updateRevLabel();
-    });
-    updateRevLabel();
-    stage.appendChild(ladder);
+    function sync(){var n=0;for(var i=0;i<open.length;i++)if(open[i])n++;revBtn.textContent=n<hints.length?('揭晓下一层提示 ('+n+'/'+hints.length+')'):('已全部揭晓 ('+n+'/'+hints.length+')');revBtn.disabled=n>=hints.length;}
+    function unlock(idx){if(open[idx])return;open[idx]=true;stepEls[idx].classList.remove('is-locked');sync();}
+    revBtn.addEventListener('click',function(){for(var i=0;i<open.length;i++)if(!open[i]){unlock(i);return;}});
+    sync();stage.appendChild(ladder);
   }
-
-  var askBar = iAskBar(spec.ask, function () {
-    return {
-      choice: chosen ? chosen.key : '',
-      choiceLabel: chosen ? chosen.label : '',
-      feedback: chosen ? chosen.feedback : ''
-    };
-  });
-  if (askBar) stage.appendChild(askBar);
+  var askBar=iAskBar(spec.ask,function(){return{choice:chosen?chosen.key:'',choiceLabel:chosen?chosen.label:'',feedback:chosen?chosen.feedback:''};});
+  if(askBar)stage.appendChild(askBar);
 };
 
-function normXrayLinks(rawLinks, count) {
-  var list = iArr(rawLinks, 240), out = [];
-  for (var i = 0; i < list.length; i++) {
-    var item = list[i], from, to, weight, label = '', tone = 'accent';
-    if (Array.isArray(item)) {
-      from = Math.round(iNum(item[0], -1));
-      to = Math.round(iNum(item[1], -1));
-      weight = iNum(item[2], 0);
-      label = item[3] == null ? '' : String(item[3]);
-      if (typeof item[4] === 'string') tone = item[4];
-    } else {
-      var o = iObj(item);
-      from = Math.round(iNum(o.from, -1));
-      to = Math.round(iNum(o.to, -1));
-      weight = iNum(o.weight, 0);
-      label = o.label == null ? '' : String(o.label);
-      if (typeof o.tone === 'string') tone = o.tone;
-    }
-    if (from < 0 || from >= count || to < 0 || to >= count || weight <= 0) continue;
-    out.push({ from: from, to: to, weight: Math.max(0, Math.min(1, weight)), label: label, tone: tone });
+function normXrayLinks(rawLinks,count){
+  var list=iArr(rawLinks,240),out=[];
+  for(var i=0;i<list.length;i++){
+    var r=list[i],o=Array.isArray(r)?{from:r[0],to:r[1],weight:r[2],label:r[3],tone:r[4]}:iObj(r);
+    var from=Math.round(iNum(o.from,-1)),to=Math.round(iNum(o.to,-1)),w=iNum(o.weight,0);
+    if(from<0||from>=count||to<0||to>=count||w<=0)continue;
+    out.push({from:from,to:to,weight:Math.max(0,Math.min(1,w)),label:o.label==null?'':String(o.label),tone:typeof o.tone==='string'?o.tone:'accent'});
   }
   return out;
 }
-
-function defaultSelectedToken(links, requested, count) {
-  if (typeof requested === 'number' && isFinite(requested)) {
-    var r = Math.round(requested);
-    if (r >= 0 && r < count) return r;
-  }
-  return links.length ? links[0].from : 0;
+function defaultSelectedToken(links,req,count){
+  if(typeof req==='number'&&isFinite(req)){var r=Math.round(req);if(r>=0&&r<count)return r;}
+  return links.length?links[0].from:0;
 }
-
 INTERACT.xray = function (figure, spec) {
-  var stage = iStageOf(figure);
-  var rawViews = iArr(spec.views, 8);
-  var views = rawViews.length ? rawViews.map(function (raw, idx) {
-    var v = iObj(raw);
-    return {
-      label: v.label == null ? ('视角 ' + (idx + 1)) : String(v.label),
-      tokens: iArr(v.tokens != null ? v.tokens : spec.tokens, 32).map(function (t) { return String(t == null ? '' : t); }),
-      links: v.links != null ? v.links : spec.links,
-      selected: v.selected != null ? v.selected : spec.selected,
-      note: v.note != null ? String(v.note) : (spec.note == null ? '' : String(spec.note))
+  function mk(c){var d=document.createElement('div');d.className=c;return d;}
+  var stage=iStageOf(figure),rawViews=iArr(spec.views,8),multi=rawViews.length>1;
+  var views=(rawViews.length?rawViews:[spec]).map(function(raw,idx){
+    var v=iObj(raw);
+    return{
+      label:rawViews.length?(v.label==null?('视角 '+(idx+1)):String(v.label)):'',
+      tokens:iArr(v.tokens!=null?v.tokens:spec.tokens,32).map(function(t){return String(t==null?'':t);}),
+      links:v.links!=null?v.links:spec.links,
+      selected:v.selected!=null?v.selected:spec.selected,
+      note:v.note!=null?String(v.note):(spec.note==null?'':String(spec.note))
     };
-  }) : [{
-    label: '',
-    tokens: iArr(spec.tokens, 32).map(function (t) { return String(t == null ? '' : t); }),
-    links: spec.links,
-    selected: spec.selected,
-    note: spec.note == null ? '' : String(spec.note)
-  }];
+  });
+  var viewIdx=0,selected=0,curLinks=[],curDir='out',curCount=0;
+  function activeView(){return views[viewIdx]||views[0];}
+  function peerOf(l){return curDir==='out'?l.to:l.from;}
+  function resetSel(){var v=activeView();selected=defaultSelectedToken(normXrayLinks(v.links,v.tokens.length),v.selected,v.tokens.length);}
+  resetSel();
+  var pillsEl=multi?stage.appendChild(mk('pi-pills')):null;
+  var board=mk('pi-board pi-xray-board'),canvas=mk('pi-xray-canvas'),arcsHost=mk('pi-xray-arcs'),rowEl=mk('pi-xray-row');
+  canvas.appendChild(arcsHost);canvas.appendChild(rowEl);board.appendChild(canvas);stage.appendChild(board);
+  var descEl=stage.appendChild(mk('pi-xray-desc'));
 
-  var viewIdx = 0;
-  var selected = 0;
-
-  function activeView() { return views[viewIdx] || views[0]; }
-  function resetSelection() {
-    var v = activeView();
-    var links = normXrayLinks(v.links, v.tokens.length);
-    selected = defaultSelectedToken(links, v.selected, v.tokens.length);
-  }
-  resetSelection();
-
-  var pillsEl = null;
-  if (views.length > 1) {
-    pillsEl = document.createElement('div');
-    pillsEl.className = 'pi-pills';
-    stage.appendChild(pillsEl);
-  }
-
-  var board = document.createElement('div');
-  board.className = 'pi-board';
-  var arcsHost = document.createElement('div');
-  arcsHost.className = 'pi-xray-arcs';
-  var rowEl = document.createElement('div');
-  rowEl.className = 'pi-xray-row';
-  board.appendChild(arcsHost);
-  board.appendChild(rowEl);
-  stage.appendChild(board);
-
-  var descEl = document.createElement('div');
-  descEl.className = 'pi-xray-desc';
-  stage.appendChild(descEl);
-
-  function paint() {
-    var v = activeView();
-    var tokens = v.tokens;
-    var links = normXrayLinks(v.links, tokens.length);
-    if (selected >= tokens.length) selected = Math.max(0, tokens.length - 1);
-
-    if (pillsEl) {
-      pillsEl.innerHTML = views.map(function (item, idx) {
-        return '<button type="button" class="pi-pill' + (idx === viewIdx ? ' is-on' : '') + '" data-pi-view="' + idx + '">' + iEsc(item.label) + '</button>';
-      }).join('');
-    }
-
-    var focused = links.filter(function (l) { return l.from === selected; });
-    var dir = 'out';
-    if (!focused.length) {
-      focused = links.filter(function (l) { return l.to === selected; });
-      dir = 'in';
-    }
-    var byPeer = {};
-    for (var f = 0; f < focused.length; f++) {
-      var l = focused[f];
-      var peer = dir === 'out' ? l.to : l.from;
-      if (!own(byPeer, peer) || l.weight > byPeer[peer].weight) byPeer[peer] = l;
-    }
-
-    var n = Math.max(1, tokens.length);
-    var W = 800, H = 96;
-    function xOf(i) { return ((i + 0.5) / n) * W; }
-    var sx = xOf(selected);
-    var svg = '';
-    for (var k = 0; k < focused.length; k++) {
-      var link = focused[k];
-      var peerIdx = dir === 'out' ? link.to : link.from;
-      if (peerIdx === selected) continue;
-      var tx = xOf(peerIdx);
-      var mid = (sx + tx) / 2;
-      var dist = Math.abs(peerIdx - selected);
-      var arcH = Math.min(82, 22 + dist * 9.5);
-      var cy = 92 - arcH;
-      var strokeW = iq(1.4 + link.weight * 4.8);
-      var opacity = Math.round((0.28 + link.weight * 0.72) * 100) / 100;
-      svg += '<path class="pi-arc"' + it(link.tone) + ' d="M ' + iq(sx) + ' 92 Q ' + iq(mid) + ' ' + iq(cy) + ' ' + iq(tx) + ' 92" stroke-width="' + strokeW + '" stroke-opacity="' + opacity + '"/>';
-      var badge = link.label || (link.weight >= 0.12 ? (Math.round(link.weight * 100) + '%') : '');
-      if (badge) {
-        svg += '<text class="pi-arc-lbl"' + it(link.tone) + ' x="' + iq(mid) + '" y="' + iq(Math.max(13, cy + arcH * 0.44)) + '">' + iEsc(badge) + '</text>';
+  function drawArcs(){
+    var btns=rowEl.querySelectorAll?rowEl.querySelectorAll('button[data-pi-tok]'):[],n=Math.max(curCount,btns.length);
+    var W=Math.max(canvas.clientWidth||0,rowEl.scrollWidth||0,board.clientWidth?board.clientWidth-28:0,320),xs=[],i;
+    for(i=0;i<n;i++){var b=btns[i];xs[i]=(b&&b.offsetWidth)?(b.offsetLeft+b.offsetWidth/2):(((i+0.5)/Math.max(1,n))*W);}
+    var list=curLinks.filter(function(l){return peerOf(l)!==selected;}).sort(function(a,b){return Math.abs(peerOf(a)-selected)-Math.abs(peerOf(b)-selected);});
+    var placed=[],items=[],maxTop=26;
+    for(i=0;i<list.length;i++){
+      var ln=list[i],sx=xs[selected],tx=xs[peerOf(ln)];
+      if(sx==null||tx==null)continue;
+      var mid=(sx+tx)/2,lbl=ln.label||(ln.weight>=0.12?(Math.round(ln.weight*100)+'%'):'');
+      var estW=lbl?Math.max(44,lbl.length*11+16):0,hw=estW/2+4,lx=estW?Math.max(hw,Math.min(W-hw,mid)):mid,tier=0,apexH=26;
+      for(var tr=0;tr<6;tr++){
+        apexH=24+tier*24;
+        var clash=false;
+        if(estW)for(var p=0;p<placed.length;p++)if(Math.abs(placed[p].h-apexH)<20&&Math.abs(placed[p].x-lx)<(placed[p].w+estW)/2+8){clash=true;break;}
+        if(!clash)break;
+        tier++;
       }
+      if(estW)placed.push({x:lx,w:estW,h:apexH});
+      maxTop=Math.max(maxTop,apexH+(lbl?18:6));
+      items.push({ln:ln,sx:sx,tx:tx,mid:mid,lx:lx,apexH:apexH,lbl:lbl});
     }
-    arcsHost.innerHTML = '<svg class="pi-svg pi-xray-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + svg + '</svg>';
+    var H=Math.max(54,Math.ceil(maxTop+12)),baseY=H-6,svg='';
+    for(i=0;i<items.length;i++){
+      var m=items[i],cy=baseY-m.apexH*2,sw=iq(1.4+m.ln.weight*1.6),op=Math.round((0.42+m.ln.weight*0.58)*100)/100;
+      svg+='<path class="pi-arc"'+it(m.ln.tone)+' d="M '+iq(m.sx)+' '+baseY+' Q '+iq(m.mid)+' '+iq(cy)+' '+iq(m.tx)+' '+baseY+'" stroke-width="'+sw+'" stroke-opacity="'+op+'"/>';
+      svg+='<circle class="pi-arc-dot"'+it(m.ln.tone)+' cx="'+iq(m.tx)+'" cy="'+baseY+'" r="2.6"/>';
+    }
+    if(items.length&&xs[selected]!=null)svg+='<circle class="pi-arc-dot pi-arc-src" cx="'+iq(xs[selected])+'" cy="'+baseY+'" r="3"/>';
+    for(i=0;i<items.length;i++){
+      var lb=items[i];
+      if(lb.lbl)svg+='<text class="pi-arc-lbl"'+it(lb.ln.tone)+' x="'+iq(lb.lx)+'" y="'+iq(Math.max(12,baseY-lb.apexH-6))+'">'+iEsc(lb.lbl)+'</text>';
+    }
+    arcsHost.innerHTML='<svg class="pi-svg pi-xray-svg" width="'+Math.round(W)+'" height="'+H+'" viewBox="0 0 '+Math.round(W)+' '+H+'">'+svg+'</svg>';
+  }
 
-    rowEl.innerHTML = tokens.map(function (tok, idx) {
-      var isSel = idx === selected;
-      var rel = own(byPeer, idx) ? byPeer[idx] : null;
-      var w = rel ? rel.weight : 0;
-      var tint = (!isSel && w > 0) ? (' style="--pi-w:' + Math.round(w * 34) + '%"') : '';
-      var tAttr = rel ? it(rel.tone) : '';
-      return '<button type="button" class="pi-tok' + (isSel ? ' is-sel' : '') + (w > 0 && !isSel ? ' is-rel' : '') + '"' + tAttr + tint + ' data-pi-tok="' + idx + '">' +
-        '<span>' + iEsc(tok) + '</span>' +
-        '<i class="pi-tok-bar" style="opacity:' + (w > 0 && !isSel ? 1 : 0) + ';transform:scaleX(' + Math.max(0.15, w) + ')"></i></button>';
+  function paint(){
+    var v=activeView(),tokens=v.tokens,links=normXrayLinks(v.links,tokens.length);
+    if(selected>=tokens.length)selected=Math.max(0,tokens.length-1);
+    if(pillsEl)pillsEl.innerHTML=views.map(function(item,idx){return '<button type="button" class="pi-pill'+(idx===viewIdx?' is-on':'')+'" data-pi-view="'+idx+'">'+iEsc(item.label)+'</button>';}).join('');
+    var focused=links.filter(function(l){return l.from===selected;}),dir='out';
+    if(!focused.length){focused=links.filter(function(l){return l.to===selected;});dir='in';}
+    curLinks=focused;curDir=dir;curCount=tokens.length;
+    var byPeer={};
+    for(var f=0;f<focused.length;f++){var l=focused[f],peer=peerOf(l);if(!own(byPeer,peer)||l.weight>byPeer[peer].weight)byPeer[peer]=l;}
+    rowEl.innerHTML=tokens.map(function(tok,idx){
+      var isSel=idx===selected,rel=own(byPeer,idx)?byPeer[idx]:null,w=rel?rel.weight:0;
+      return '<button type="button" class="pi-tok'+(isSel?' is-sel':'')+(w>0&&!isSel?' is-rel':'')+'"'+(rel?it(rel.tone):'')+((!isSel&&w>0)?(' style="--pi-w:'+Math.round(w*24)+'%"'):'')+' data-pi-tok="'+idx+'"><span>'+iEsc(tok)+'</span><i class="pi-tok-bar" style="opacity:'+(w>0&&!isSel?1:0)+';transform:scaleX('+Math.max(0.18,w)+')"></i></button>';
     }).join('');
-
-    var peers = focused.filter(function (l) { return (dir === 'out' ? l.to : l.from) !== selected; })
-      .sort(function (a, b) { return b.weight - a.weight; });
-    if (peers.length) {
-      var best = peers[0];
-      var bestPeer = dir === 'out' ? best.to : best.from;
-      var bestText = best.label || (Math.round(best.weight * 100) + '%');
-      descEl.innerHTML = '<span>当前聚焦 <code>' + iEsc(tokens[selected]) + '</code> ' + (dir === 'out' ? '→' : '←') +
-        ' 最强关联 <strong>' + iEsc(tokens[bestPeer]) + '</strong>（' + iEsc(bestText) + '）' +
-        (v.note ? ' · ' + iEsc(v.note) : '') + '</span>';
-    } else {
-      descEl.innerHTML = '<span>当前聚焦 <code>' + iEsc(tokens[selected] || '') + '</code>' +
-        (v.note ? ' · ' + iEsc(v.note) : '（点击其他元素查看关联弧线）') + '</span>';
+    drawArcs();
+    if(typeof requestAnimationFrame==='function')requestAnimationFrame(drawArcs);
+    var peers=focused.filter(function(l){return peerOf(l)!==selected;}).sort(function(a,b){return b.weight-a.weight;});
+    if(peers.length){
+      var chips=peers.map(function(p){var pi=peerOf(p);return '<button type="button" class="pi-xray-chip"'+it(p.tone)+' data-pi-jump="'+pi+'"><code>'+iEsc(tokens[pi])+'</code><span>'+iEsc(p.label||(Math.round(p.weight*100)+'%'))+'</span></button>';}).join('');
+      descEl.innerHTML='<div class="pi-xray-rel-bar"><span class="pi-xray-focus"><code>'+iEsc(tokens[selected])+'</code> '+(dir==='out'?'→':'←')+'</span>'+chips+'</div>'+(v.note?'<div class="pi-xray-note">'+iEsc(v.note)+'</div>':'');
+    }else{
+      descEl.innerHTML='<div class="pi-xray-note">当前聚焦 <code>'+iEsc(tokens[selected]||'')+'</code>'+(v.note?' · '+iEsc(v.note):'（点击其他词元查看关联弧线）')+'</div>';
     }
   }
-
-  if (pillsEl) {
-    pillsEl.addEventListener('click', function (event) {
-      var btn = event.target && event.target.closest ? event.target.closest('button[data-pi-view]') : null;
-      if (!btn) return;
-      viewIdx = Number(btn.getAttribute('data-pi-view'));
-      resetSelection();
-      paint();
-    });
-  }
-  rowEl.addEventListener('click', function (event) {
-    var btn = event.target && event.target.closest ? event.target.closest('button[data-pi-tok]') : null;
-    if (!btn) return;
-    selected = Number(btn.getAttribute('data-pi-tok'));
-    paint();
-  });
-
+  function onPick(host,attr,fn){if(host)host.addEventListener('click',function(ev){var b=ev.target&&ev.target.closest?ev.target.closest('button['+attr+']'):null;if(b)fn(Number(b.getAttribute(attr)));});}
+  onPick(pillsEl,'data-pi-view',function(v){viewIdx=v;resetSel();paint();});
+  onPick(rowEl,'data-pi-tok',function(v){selected=v;paint();});
+  onPick(descEl,'data-pi-jump',function(v){selected=v;paint();});
+  if(typeof ResizeObserver==='function')new ResizeObserver(function(){if(curCount)drawArcs();}).observe(board);
   paint();
-  var askBar = iAskBar(spec.ask, function () {
-    var v = activeView();
-    return { token: v.tokens[selected] || '', view: v.label || '' };
-  });
-  if (askBar) stage.appendChild(askBar);
+  var askBar=iAskBar(spec.ask,function(){var v=activeView();return{token:v.tokens[selected]||'',view:v.label||''};});
+  if(askBar)stage.appendChild(askBar);
 };
 
-var INTERACT_SELECTOR = 'figure[data-piwin-lab]:not([data-piwin-interact-ready]),' +
-  'figure[data-piwin-quiz]:not([data-piwin-interact-ready]),' +
-  'figure[data-piwin-xray]:not([data-piwin-interact-ready])';
-
-function kindOfFigure(figure) {
-  if (figure.hasAttribute('data-piwin-lab')) return 'lab';
-  if (figure.hasAttribute('data-piwin-quiz')) return 'quiz';
-  if (figure.hasAttribute('data-piwin-xray')) return 'xray';
-  return '';
-}
-
-function hydrateInteract(root) {
-  var figures = (root || document).querySelectorAll(INTERACT_SELECTOR);
-  for (var i = 0; i < figures.length; i++) {
-    var fig = figures[i];
-    var kind = kindOfFigure(fig);
-    if (!own(INTERACT, kind)) continue;
-    var spec = iReadSpec(fig);
-    if (!spec) continue;
-    fig.setAttribute('data-piwin-interact-ready', '');
-    INTERACT[kind](fig, iObj(spec));
-  }
-}
-
-var interactScheduled = false;
-function scheduleInteract() {
-  if (interactScheduled) return;
-  interactScheduled = true;
-  (window.requestAnimationFrame || setTimeout)(function () {
-    interactScheduled = false;
-    hydrateInteract(document);
-  });
-}
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', function () { hydrateInteract(document); });
-} else {
-  hydrateInteract(document);
-}
-if (typeof MutationObserver === 'function') {
-  new MutationObserver(scheduleInteract).observe(document.documentElement, { childList: true, subtree: true });
-}
+var INTERACT_SELECTOR='figure[data-piwin-lab]:not([data-piwin-interact-ready]),figure[data-piwin-quiz]:not([data-piwin-interact-ready]),figure[data-piwin-xray]:not([data-piwin-interact-ready])';
+function kindOfFigure(f){return f.hasAttribute('data-piwin-lab')?'lab':f.hasAttribute('data-piwin-quiz')?'quiz':f.hasAttribute('data-piwin-xray')?'xray':'';}
+function hydrateInteract(root){var figs=(root||document).querySelectorAll(INTERACT_SELECTOR);for(var i=0;i<figs.length;i++){var f=figs[i],k=kindOfFigure(f),sp;if(!own(INTERACT,k))continue;sp=iReadSpec(f);if(!sp)continue;f.setAttribute('data-piwin-interact-ready','');INTERACT[k](f,iObj(sp));}}
+var interactScheduled=false;
+function scheduleInteract(){if(interactScheduled)return;interactScheduled=true;(window.requestAnimationFrame||setTimeout)(function(){interactScheduled=false;hydrateInteract(document);});}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){hydrateInteract(document);});else hydrateInteract(document);
+if(typeof MutationObserver==='function')new MutationObserver(scheduleInteract).observe(document.documentElement,{childList:true,subtree:true});
 
 })();

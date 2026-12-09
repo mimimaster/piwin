@@ -1,3 +1,19 @@
+/**
+ * @file relay-admin-cli.ts
+ * @description
+ * 中继的运维管理命令行（`piwin-gateway user …` / `piwin-gateway host …`）。
+ *
+ * 它的原理非常简单：直接读写 users.json 文件。正在运行的中继进程
+ * 会通过 relay-registry-watch.ts 感知到文件变化并在几秒内热加载，
+ * 所以不需要任何“管理 API”或重启操作。
+ *
+ * 常用命令：
+ *   piwin-gateway user add 'piwin-user:v1:…'   添加用户（粘贴 Host 生成的注册串）
+ *   piwin-gateway user list                    列出所有用户
+ *   piwin-gateway user disable|enable|remove   停用/启用/删除用户
+ *   piwin-gateway host deny|allow              封禁/解封某台 Host
+ */
+
 import { isRemoteId } from '@piwin/contracts';
 import { parseRelayEnrollmentLine } from '@piwin/host-transport';
 import { readIntegerFlag, type ParsedRelayArgs } from './relay-cli-args.js';
@@ -16,6 +32,13 @@ A running relay picks changes up within a few seconds.`;
 /**
  * `user …` / `host …` admin commands. They edit users.json; the running relay
  * reloads it (see relay-registry-watch.ts). Returns the process exit code.
+ */
+
+/**
+ * 解析命令行并发执行管理命令；返回值作为进程退出码。
+ * @param args           parseRelayArgs 的结果（位置参数：scope、action、target）
+ * @param input.usersPath 操作哪个 users.json（默认 ./users.json）
+ * @param input.out      输出回调（测试时可注入，运行时是 console.log）
  */
 export async function runRelayAdminCommand(
   args: ParsedRelayArgs,

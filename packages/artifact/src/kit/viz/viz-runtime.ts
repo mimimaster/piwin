@@ -13,52 +13,25 @@
 export const ARTIFACT_VIZ_HELPERS = String.raw`
 var VIZ_VERSION = '1.0.0';
 var VIZ = {};
-var TONE = { warn: 1, accent: 1, ok: 1, risk: 1, info: 1, muted: 1 };
-function own(map, key) { return !!map && Object.prototype.hasOwnProperty.call(map, key); }
-function vObj(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
-function vArr(value, max) { return Array.isArray(value) ? value.slice(0, max || 200) : []; }
-function vNum(value, fallback) { var n = Number(value); return isFinite(n) ? n : (fallback || 0); }
-function vGet(map, key) { map = vObj(map); return own(map, key) ? map[key] : undefined; }
-function vEsc(value) {
-  return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
-    return c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;';
-  });
-}
-// Tone attribute for a state name; anything outside the allowlist draws neutral.
-function vt(tone) { return typeof tone === 'string' && TONE[tone] ? ' data-t="' + tone + '"' : ''; }
-function vq(value) { return Math.round(value * 10) / 10; }
-// Width, not max-width: the inline-flow host forces max-width:100% !important on svg.
-function vSvg(width, height, body, label) {
-  return '<svg class="pv-svg" viewBox="0 0 ' + vq(width) + ' ' + vq(height) + '" style="width:min(100%,' + vq(width) + 'px)" role="img" aria-label="' +
-    vEsc(label) + '">' + body + '</svg>';
-}
-// Filled arrowhead with its tip at (x, y), pointing along angle (radians).
-function vHead(x, y, angle, tone) {
-  var len = 8, half = 4, cx = Math.cos(angle), sy = Math.sin(angle);
-  var bx = x - len * cx, by = y - len * sy;
-  return '<path class="pv-head"' + vt(tone) + ' d="M' + vq(x) + ' ' + vq(y) + 'L' + vq(bx - half * sy) + ' ' + vq(by + half * cx) +
-    'L' + vq(bx + half * sy) + ' ' + vq(by - half * cx) + 'Z"/>';
-}
-// Straight arrow from (x1, y1) to (x2, y2), stopping gap short of the target.
-function vArrow(x1, y1, x2, y2, tone, gap) {
-  var angle = Math.atan2(y2 - y1, x2 - x1), ex = x2 - (gap || 0) * Math.cos(angle), ey = y2 - (gap || 0) * Math.sin(angle);
-  return '<line class="pv-edge"' + vt(tone) + ' x1="' + vq(x1) + '" y1="' + vq(y1) + '" x2="' + vq(ex - 6 * Math.cos(angle)) + '" y2="' +
-    vq(ey - 6 * Math.sin(angle)) + '"/>' + vHead(ex, ey, angle, tone);
-}
-function vText(x, y, cls, value) {
-  return '<text class="' + cls + '" x="' + vq(x) + '" y="' + vq(y) + '">' + vEsc(value) + '</text>';
-}
-// Optional table under any figure: {head:[..], rows:[[label, ..cells]], marks:{"r.c": tone}}.
-function vTable(spec) {
-  if (!spec || typeof spec !== 'object') return '';
-  var head = vArr(spec.head, 40), rows = vArr(spec.rows, 40), marks = vObj(spec.marks), html = '<table class="pv-table">';
-  if (head.length) html += '<tr>' + head.map(function (cell) { return '<th>' + vEsc(cell) + '</th>'; }).join('') + '</tr>';
-  rows.forEach(function (row, r) {
-    html += '<tr>' + vArr(row, 40).map(function (cell, c) {
-      return c === 0 ? '<th class="pv-rh">' + vEsc(cell) + '</th>' : '<td' + vt(marks[r + '.' + c]) + '>' + vEsc(cell) + '</td>';
-    }).join('') + '</tr>';
-  });
-  return html + '</table>';
+var TONE={warn:'warn',warning:'warn',accent:'accent',active:'accent',ok:'ok',success:'ok',risk:'risk',danger:'risk',error:'risk',red:'risk',info:'info',muted:'muted',neutral:'muted'};
+function own(m,k){return !!m&&Object.prototype.hasOwnProperty.call(m,k);}
+function vObj(v){return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}
+function vArr(v,n){return Array.isArray(v)?v.slice(0,n||200):[];}
+function vNum(v,f){var n=Number(v);return isFinite(n)?n:(f||0);}
+function vGet(m,k){m=vObj(m);return own(m,k)?m[k]:own(m,'"'+k+'"')?m['"'+k+'"']:undefined;}
+function vEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return c==='&'?'&amp;':c==='<'?'&lt;':c==='>'?'&gt;':c==='"'?'&quot;':'&#39;';});}
+function vt(t){t=typeof t==='string'&&TONE[t.toLowerCase()];return t?' data-t="'+t+'"':'';}
+function vq(v){return Math.round(v*10)/10;}
+function vSvg(w,h,b,l){return '<svg class="pv-svg" viewBox="0 0 '+vq(w)+' '+vq(h)+'" style="width:min(100%,'+vq(w)+'px)" role="img" aria-label="'+vEsc(l)+'">'+b+'</svg>';}
+function vHead(x,y,a,t){var l=8,h=4,c=Math.cos(a),s=Math.sin(a),bx=x-l*c,by=y-l*s;return '<path class="pv-head"'+vt(t)+' d="M'+vq(x)+' '+vq(y)+'L'+vq(bx-h*s)+' '+vq(by+h*c)+'L'+vq(bx+h*s)+' '+vq(by-h*c)+'Z"/>';}
+function vArrow(x1,y1,x2,y2,t,g){var a=Math.atan2(y2-y1,x2-x1),ex=x2-(g||0)*Math.cos(a),ey=y2-(g||0)*Math.sin(a);return '<line class="pv-edge"'+vt(t)+' x1="'+vq(x1)+'" y1="'+vq(y1)+'" x2="'+vq(ex-6*Math.cos(a))+'" y2="'+vq(ey-6*Math.sin(a))+'"/>'+vHead(ex,ey,a,t);}
+function vText(x,y,c,v){return '<text class="'+c+'" x="'+vq(x)+'" y="'+vq(y)+'">'+vEsc(v)+'</text>';}
+function vTable(spec){
+  if(!spec||typeof spec!=='object')return '';
+  var head=vArr(spec.head,40),rows=vArr(spec.rows,40),marks=vObj(spec.marks),html='<table class="pv-table">';
+  if(head.length)html+='<tr>'+head.map(function(c){return '<th>'+vEsc(c)+'</th>';}).join('')+'</tr>';
+  rows.forEach(function(row,r){html+='<tr>'+vArr(row,40).map(function(cell,c){return c===0?'<th class="pv-rh">'+vEsc(cell)+'</th>':'<td'+vt(vGet(marks,r+'.'+c))+'>'+vEsc(cell)+'</td>';}).join('')+'</tr>';});
+  return html+'</table>';
 }
 `;
 
@@ -76,9 +49,12 @@ function playerButton(action, icon) {
 }
 
 function mergeStep(base, step) {
-  var out = {}, key;
-  for (key in base) if (own(base, key) && key !== 'steps') out[key] = base[key];
-  for (key in step) if (own(step, key)) out[key] = step[key];
+  var out = {}, k, s = step.state;
+  for (k in base) if (own(base, k) && k !== 'steps') out[k] = base[k];
+  for (k in step) if (own(step, k) && k !== 'state') out[k] = step[k];
+  if (s && typeof s === 'object' && !Array.isArray(s)) for (k in s) if (own(s, k)) out[k] = s[k];
+  if (out.note == null) out.note = step.caption != null ? step.caption : step.description;
+  if (out.upto == null && step.upTo != null) out.upto = step.upTo;
   return out;
 }
 
@@ -137,6 +113,10 @@ function mountViz(figure, spec) {
   if (!own(VIZ, kind)) return;
   spec = vObj(spec);
   var steps = vArr(spec.steps, 120);
+  if (kind === 'seq' && !Array.isArray(spec.msgs) && steps.length && steps[0] && steps[0].from != null && steps[0].to != null) {
+    spec = mergeStep(spec, { msgs: steps });
+    steps = steps.map(function (st, idx) { return mergeStep(st, { upto: idx + 1 }); });
+  }
   var frames = steps.length ? steps.map(function (step) { return mergeStep(spec, vObj(step)); }) : [spec];
   var ctx = { frames: frames }, draw = VIZ[kind], stage = stageOf(figure);
   figure.setAttribute('data-piwin-viz-ready', '');

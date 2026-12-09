@@ -48,6 +48,8 @@ export type BrowserMirror = {
   hasScreencast(): boolean;
   startMirrorFrames(activePage: Page): Promise<void>;
   stopScreencast(): Promise<void>;
+  replayLastFrame(activePage: Page): Promise<boolean>;
+  clearLastFrame(): void;
 };
 
 function sameScreencastSize(left: BrowserScreencastSize, right: BrowserScreencastSize): boolean {
@@ -59,6 +61,9 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
   let livePage: Page | undefined;
   let liveSize: BrowserScreencastSize | undefined;
   let liveDpr: number | undefined;
+  let lastScreencastFrame:
+    | { page: Page; size: BrowserScreencastSize; dpr: number; frame: BrowserFrameResult }
+    | undefined;
 
   function wantsFallbackFrames(): boolean {
     return screencastHandle === undefined && deps.hasActiveMirrorLease();
@@ -151,6 +156,14 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
       frameLoop.stop();
       return;
     }
+    if (
+      lastScreencastFrame !== undefined &&
+      (lastScreencastFrame.page !== activePage ||
+        !sameScreencastSize(lastScreencastFrame.size, size) ||
+        lastScreencastFrame.dpr !== deviceScaleFactor)
+    ) {
+      lastScreencastFrame = undefined;
+    }
     if (screencastHandle !== undefined) {
       await clearScreencastHandle();
     }
@@ -164,7 +177,7 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
         maxFps,
         emit: (frame) => {
           if (!deps.hasActiveMirrorLease()) return;
-          deps.onFrame({
+          const result: BrowserFrameResult = {
             bytes: frame.bytes,
             width: frame.width,
             height: frame.height,
@@ -173,7 +186,9 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
             sourceDpr: deviceScaleFactor,
             quality: screencastQuality,
             producer: 'screencast',
-          });
+          };
+          lastScreencastFrame = { page: activePage, size, dpr: deviceScaleFactor, frame: result };
+          deps.onFrame(result);
         },
       });
       livePage = activePage;
@@ -192,10 +207,40 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
     }
   }
 
+  async function replayLastFrame(activePage: Page): Promise<boolean> {
+    if (!deps.hasActiveMirrorLease() || lastScreencastFrame === undefined) return false;
+    if (lastScreencastFrame.page !== activePage) return false;
+    const viewport = activePage.viewportSize() ?? {
+      width: deps.maxDimension,
+      height: deps.maxDimension,
+    };
+    const deviceScaleFactor = await deps.resolveDeviceScaleFactor(activePage);
+    const size = resolveBrowserScreencastSize({
+      width: viewport.width,
+      height: viewport.height,
+      deviceScaleFactor,
+    });
+    if (
+      size === null ||
+      !sameScreencastSize(lastScreencastFrame.size, size) ||
+      lastScreencastFrame.dpr !== deviceScaleFactor
+    ) {
+      return false;
+    }
+    deps.onFrame(lastScreencastFrame.frame);
+    return true;
+  }
+
+  function clearLastFrame(): void {
+    lastScreencastFrame = undefined;
+  }
+
   return {
     frameLoop,
     hasScreencast: () => screencastHandle !== undefined,
     startMirrorFrames,
     stopScreencast,
+    replayLastFrame,
+    clearLastFrame,
   };
 }

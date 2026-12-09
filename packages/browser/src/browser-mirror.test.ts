@@ -172,4 +172,32 @@ describe('createBrowserMirror', () => {
     expect(raw.screenshot).not.toHaveBeenCalled();
     mirror.frameLoop.stop();
   });
+
+  it('replays the last screencast frame for the same static page until cleared', async () => {
+    const { page, emit } = createPage();
+    const { mirror, events, setLease } = createMirror(page);
+    await mirror.startMirrorFrames(page);
+    emit({
+      data: Buffer.from('static-frame'),
+      timestamp: 1,
+      viewportWidth: 1280,
+      viewportHeight: 800,
+    });
+    expect(events).toHaveLength(1);
+
+    setLease(false);
+    await mirror.stopScreencast();
+    expect(await mirror.replayLastFrame(page)).toBe(false);
+
+    setLease(true);
+    await mirror.startMirrorFrames(page);
+    expect(await mirror.replayLastFrame(page)).toBe(true);
+    expect(events).toHaveLength(2);
+    expect(events[1]?.bytes).toEqual(new Uint8Array(Buffer.from('static-frame')));
+
+    mirror.clearLastFrame();
+    expect(await mirror.replayLastFrame(page)).toBe(false);
+    await mirror.stopScreencast();
+    mirror.frameLoop.stop();
+  });
 });

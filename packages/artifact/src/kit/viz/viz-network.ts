@@ -64,22 +64,29 @@ VIZ.topo = function (s) {
 
 var SEQ_TOP = 70, SEQ_GAP = 55, SEQ_DROP = 40;
 VIZ.seq = function (s) {
-  var actors = vArr(s.actors, 6).map(function (a) { return vObj(a); }), msgs = vArr(s.msgs, 30).map(function (m) { return vObj(m); });
-  var upto = s.upto == null ? msgs.length : vNum(s.upto, msgs.length), xs = {}, body = '';
+  var actors = vArr(s.actors, 6).map(function (a, i) { return typeof a === 'string' ? { id: String(i), label: a, icon: 'server' } : vObj(a); });
+  var msgs = vArr(s.msgs, 30).map(vObj), upto = s.upto == null ? msgs.length : vNum(s.upto, msgs.length), xs = {}, byIdx = [], body = '';
   var height = SEQ_TOP + Math.max(1, msgs.length) * SEQ_GAP + 20, width = 220 + Math.max(1, actors.length - 1) * 200;
   actors.forEach(function (a, i) {
-    var x = 110 + i * 200, id = String(a.id == null ? i : a.id), left = i === 0;
-    xs[id] = { x: x, left: left };
-    body += (a.icon ? deviceTile(x, 26, a.icon, '') : '') + vText(left ? x - 28 : x + 28, 31, left ? 'pv-end' : '', a.label == null ? id : a.label) +
+    var x = 110 + i * 200, id = String(a.id == null ? i : a.id), lbl = a.label == null ? id : a.label, left = i === 0;
+    xs[id] = xs[lbl] = byIdx[i] = { x: x, left: left };
+    body += (a.icon ? deviceTile(x, 26, a.icon, '') : '') + vText(left ? x - 28 : x + 28, 31, left ? 'pv-end' : '', lbl) +
       '<line class="pv-life" x1="' + x + '" y1="50" x2="' + x + '" y2="' + (height - 6) + '"/>';
   });
   msgs.forEach(function (m, k) {
-    var a = xs[String(m.from)], b = xs[String(m.to)];
+    var a = xs[String(m.from)] || byIdx[+m.from], b = xs[String(m.to)] || byIdx[+m.to];
     if (!a || !b || k >= upto) return;
-    var y1 = SEQ_TOP + k * SEQ_GAP, y2 = y1 + SEQ_DROP, tone = m.tone || (k === upto - 1 ? 'accent' : ''), deg = Math.atan2(y2 - y1, b.x - a.x) * 180 / Math.PI;
-    if (deg > 90) deg -= 180; else if (deg < -90) deg += 180;
-    body += vArrow(a.x, y1, b.x, y2, tone, 1) + '<text class="pv-mono pv-msg' + (tone === 'accent' ? ' pv-accent' : '') + '" text-anchor="middle" transform="translate(' +
-      vq((a.x + b.x) / 2) + ',' + vq((y1 + y2) / 2) + ') rotate(' + vq(deg) + ') translate(0,-7)">' + vEsc(m.label) + '</text>';
+    var y1 = SEQ_TOP + k * SEQ_GAP, y2 = y1 + SEQ_DROP, tone = m.tone || (k === upto - 1 ? 'accent' : ''), cls = 'pv-mono pv-msg pv-halo' + (tone === 'accent' ? ' pv-accent' : '');
+    if (a.x === b.x) {
+      var d = a.x + 150 < width ? 1 : -1, lx = a.x + d * 32;
+      body += '<path class="pv-edge"' + vt(tone) + ' d="M' + a.x + ' ' + y1 + 'C' + lx + ' ' + y1 + ' ' + lx + ' ' + y2 + ' ' + (a.x + d * 7) + ' ' + y2 + '"/>' +
+        vHead(a.x + d, y2, d > 0 ? Math.PI : 0, tone) + vText(a.x + d * 30, (y1 + y2) / 2 + 4, cls + (d < 0 ? ' pv-end' : ''), m.label);
+    } else {
+      var deg = Math.atan2(y2 - y1, b.x - a.x) * 180 / Math.PI;
+      if (deg > 90) deg -= 180; else if (deg < -90) deg += 180;
+      body += vArrow(a.x, y1, b.x, y2, tone, 1) + '<text class="' + cls + '" text-anchor="middle" transform="translate(' +
+        vq((a.x + b.x) / 2) + ',' + vq((y1 + y2) / 2) + ') rotate(' + vq(deg) + ') translate(0,-7)">' + vEsc(m.label) + '</text>';
+    }
   });
   // State labels sit beside each lifeline from the message that entered them.
   var states = vObj(s.states);

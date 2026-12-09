@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { analyzeArtifactFence } from '../render-intent.js';
 import { createArtifactFenceRecord } from '../fence-index.js';
@@ -77,6 +78,57 @@ describe('artifact kit v1', () => {
     if (analysis.kind !== 'intent') return;
     const stream = materializeArtifact(analysis.intent, { mode: 'stream-preview', source: '<p>', presentation: 'inline' });
     expect(stream.kind === 'render' && stream.document.kind === 'sandbox' && stream.document.srcdoc).toContain('data-piwin-artifact-kit');
+  });
+
+  it('keeps donut outer stroke radius strictly inside the SVG viewBox so no edge clips', () => {
+    const attrsOf = (node: Record<string, unknown>) => node._attrs as Record<string, string>;
+    const makeNode = (tag: string): Record<string, unknown> => {
+      const attrs: Record<string, string> = {};
+      const children: Record<string, unknown>[] = [];
+      const node: Record<string, unknown> = {
+        nodeType: 1,
+        tagName: tag,
+        className: '',
+        textContent: '',
+        clientWidth: 480,
+        style: {},
+        _attrs: attrs,
+        children,
+        get firstChild() { return children[0] ?? null; },
+        removeChild(c: Record<string, unknown>) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); },
+        appendChild(c: Record<string, unknown>) { children.push(c); return c; },
+        insertBefore(c: Record<string, unknown>) { children.push(c); return c; },
+        setAttribute(k: string, v: string) { attrs[k] = String(v); },
+        getAttribute(k: string) { return attrs[k] ?? null; },
+        querySelector() { return null; },
+      };
+      return node;
+    };
+
+    const sandbox: Record<string, unknown> = {
+      window: {} as Record<string, unknown>,
+      document: {
+        readyState: 'complete',
+        documentElement: makeNode('html'),
+        createElement: makeNode,
+        createElementNS: (_ns: string, tag: string) => makeNode(tag),
+        createTextNode: (t: string) => ({ textContent: t }),
+        querySelectorAll: () => [],
+      },
+    };
+    runInNewContext(buildArtifactKitV1Script(), sandbox);
+    const piwinApi = (sandbox.window as { piwin: { chart: (el: unknown, spec: unknown) => void } }).piwin;
+    const fig = makeNode('figure');
+    (fig.setAttribute as (k: string, v: string) => void)('data-piwin-chart', 'donut');
+    piwinApi.chart(fig, { kind: 'donut', labels: ['A', 'B'], series: [{ name: 'S', values: [40, 60] }] });
+
+    const plot = (fig.children as Record<string, unknown>[])[0]!;
+    const svg = (plot.children as Record<string, unknown>[])[0]!;
+    const size = Number(attrsOf(svg).width);
+    const circle = (svg.children as Record<string, unknown>[]).find((n) => n.tagName === 'circle')!;
+    const r = Number(attrsOf(circle).r);
+    const sw = Number(attrsOf(circle)['stroke-width']);
+    expect(r + sw / 2).toBeLessThanOrEqual(size / 2 - 1);
   });
 
   it('does not preload the kit for a legacy stream', () => {

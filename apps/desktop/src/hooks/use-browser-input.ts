@@ -65,6 +65,17 @@ export function useBrowserInput(options: UseBrowserInputOptions): {
   const pressedRef = useRef<{ button: 'left' | 'middle' | 'right'; x: number; y: number } | null>(null);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   const pointerHandledClickRef = useRef(false);
+  const mountedRef = useRef(true);
+  const moveInFlightRef = useRef(false);
+  const queuedMoveRef = useRef<{
+    event: { type: 'mouse'; action: 'move'; x: number; y: number };
+    target?: BrowserTargetIdentity;
+  } | null>(null);
+  const wheelInFlightRef = useRef(false);
+  const queuedWheelRef = useRef<{
+    event: { type: 'mouse'; action: 'wheel'; x: number; y: number; deltaX: number; deltaY: number };
+    target?: BrowserTargetIdentity;
+  } | null>(null);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -94,6 +105,72 @@ export function useBrowserInput(options: UseBrowserInputOptions): {
     [],
   );
 
+  const flushQueuedMove = useCallback((): void => {
+    if (!mountedRef.current || moveInFlightRef.current) return;
+    const next = queuedMoveRef.current;
+    if (next === null) return;
+    queuedMoveRef.current = null;
+    const current = optionsRef.current;
+    if (!current.interactEnabled) return;
+    moveInFlightRef.current = true;
+    void Promise.resolve(current.hostClient.browserInput([next.event], next.target))
+      .catch(() => undefined)
+      .finally(() => {
+        moveInFlightRef.current = false;
+        flushQueuedMove();
+      });
+  }, []);
+
+  const enqueueMove = useCallback(
+    (x: number, y: number): void => {
+      const current = optionsRef.current;
+      if (!current.interactEnabled) return;
+      queuedMoveRef.current = {
+        event: { type: 'mouse', action: 'move', x, y },
+        ...(current.target === undefined ? {} : { target: current.target }),
+      };
+      flushQueuedMove();
+    },
+    [flushQueuedMove],
+  );
+
+  const flushQueuedWheel = useCallback((): void => {
+    if (!mountedRef.current || wheelInFlightRef.current) return;
+    const next = queuedWheelRef.current;
+    if (next === null) return;
+    queuedWheelRef.current = null;
+    const current = optionsRef.current;
+    if (!current.interactEnabled) return;
+    wheelInFlightRef.current = true;
+    void Promise.resolve(current.hostClient.browserInput([next.event], next.target))
+      .catch(() => undefined)
+      .finally(() => {
+        wheelInFlightRef.current = false;
+        flushQueuedWheel();
+      });
+  }, []);
+
+  const enqueueWheel = useCallback(
+    (x: number, y: number, deltaX: number, deltaY: number): void => {
+      const current = optionsRef.current;
+      if (!current.interactEnabled) return;
+      const existing = queuedWheelRef.current;
+      queuedWheelRef.current = {
+        event: {
+          type: 'mouse',
+          action: 'wheel',
+          x,
+          y,
+          deltaX: (existing?.event.deltaX ?? 0) + deltaX,
+          deltaY: (existing?.event.deltaY ?? 0) + deltaY,
+        },
+        ...(current.target === undefined ? {} : { target: current.target }),
+      };
+      flushQueuedWheel();
+    },
+    [flushQueuedWheel],
+  );
+
   const releaseHeldButtons = useCallback((): void => {
     const pressed = pressedRef.current;
     pressedRef.current = null;
@@ -110,9 +187,13 @@ export function useBrowserInput(options: UseBrowserInputOptions): {
   }, [send]);
 
   useEffect(() => {
+    mountedRef.current = true;
     const onBlur = (): void => releaseHeldButtons();
     window.addEventListener('blur', onBlur);
     return () => {
+      mountedRef.current = false;
+      queuedMoveRef.current = null;
+      queuedWheelRef.current = null;
       window.removeEventListener('blur', onBlur);
       releaseHeldButtons();
     };
@@ -121,6 +202,7 @@ export function useBrowserInput(options: UseBrowserInputOptions): {
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLElement>): void => {
       pointerHandledClickRef.current = true;
+      queuedMoveRef.current = null;
       if (options.pickMode) return;
       if (!options.interactEnabled) return;
       const point = toViewport(event);
@@ -153,13 +235,14 @@ export function useBrowserInput(options: UseBrowserInputOptions): {
       if (pressedRef.current !== null) {
         pressedRef.current = { ...pressedRef.current, x: point.x, y: point.y };
       }
-      send([{ type: 'mouse', action: 'move', x: point.x, y: point.y }]);
+      enqueueMove(point.x, point.y);
     },
-    [options.interactEnabled, options.pickMode, send, toViewport],
+    [enqueueMove, options.interactEnabled, options.pickMode, toViewport],
   );
 
   const onPointerUp = useCallback(
     (event: ReactPointerEvent<HTMLElement>): void => {
+      queuedMoveRef.current = null;
       const point = toViewport(event) ?? lastPointRef.current;
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -198,6 +281,7 @@ export function useBrowserInput(options: UseBrowserInputOptions): {
   const onPointerCancel = useCallback(
     (event: ReactPointerEvent<HTMLElement>): void => {
       pointerHandledClickRef.current = false;
+      queuedMoveRef.current = null;
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
@@ -218,18 +302,9 @@ export function useBrowserInput(options: UseBrowserInputOptions): {
       event.preventDefault();
       const point = toViewport(event);
       if (!point) return;
-      send([
-        {
-          type: 'mouse',
-          action: 'wheel',
-          x: point.x,
-          y: point.y,
-          deltaX: event.deltaX,
-          deltaY: event.deltaY,
-        },
-      ]);
+      enqueueWheel(point.x, point.y, event.deltaX, event.deltaY);
     },
-    [options.interactEnabled, options.pickMode, send, toViewport],
+    [enqueueWheel, options.interactEnabled, options.pickMode, toViewport],
   );
 
   const onClick = useCallback(

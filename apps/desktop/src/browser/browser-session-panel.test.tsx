@@ -13,6 +13,7 @@ import type { BrowserFramePush, HostPush, HostResponse, WebElementPickResult } f
 import { PiwinUiProvider } from '@piwin/ui-kit';
 import { HostClient } from '../host/host-client';
 import { BrowserSessionPanel } from './browser-session-panel';
+import { BrowserSessionProvider } from './browser-session-provider';
 import { loadBrowserViewportPreference, saveBrowserViewportPreference } from '../platform/ui-preferences';
 import { PIWIN_APPEARANCE_DARK } from '../theme/appearance-tokens';
 
@@ -955,5 +956,41 @@ describe('BrowserSessionPanel', () => {
     });
     expect(queryByTestId('browser-session-mirror-error')).toBeNull();
     expect(queryByTestId('browser-session-runtime-banner')).toBeNull();
+  });
+
+  it('keeps BrowserSessionBody mounted across mirror lease renewals in the same session', async () => {
+    const client = createMockHostClient();
+    const renderShared = (enabled: boolean) => (
+      <PiwinUiProvider manifest={PIWIN_APPEARANCE_DARK}>
+        <BrowserSessionProvider
+          hostClient={client}
+          sessionId="session-a"
+          locale="zh-CN"
+          onAddWebElement={vi.fn()}
+          enabled={enabled}
+        >
+          <BrowserSessionPanel hostClient={client} onAddWebElement={vi.fn()} />
+        </BrowserSessionProvider>
+      </PiwinUiProvider>
+    );
+
+    await act(async () => {
+      root.render(renderShared(true));
+    });
+    const drawerToggle = queryByTestId('browser-session-dev-drawer') as HTMLButtonElement;
+    await act(async () => {
+      drawerToggle.click();
+    });
+    expect(drawerToggle.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      root.render(renderShared(false));
+    });
+    await act(async () => {
+      root.render(renderShared(true));
+    });
+
+    const toggleAfterRenew = queryByTestId('browser-session-dev-drawer') as HTMLButtonElement;
+    expect(toggleAfterRenew.getAttribute('aria-pressed')).toBe('true');
   });
 });

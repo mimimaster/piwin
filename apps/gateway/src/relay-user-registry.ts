@@ -1,18 +1,36 @@
+/**
+ * @file relay-user-registry.ts
+ * @description
+ * 中继网关的用户授权注册表（users.json 的内存版 + 校验逻辑）。
+ *
+ * 核心思想：这个文件决定了“谁能连进这个中继”。
+ * - RelayUserRecord：一个用户的记录 —— 由 Ed25519 公钥派生出的 userId、
+ *   展示名、是否禁用，以及个性化限额（最多几台 Host、每台最多几个客户端）。
+ * - parseRelayRegistry：把磁盘上的 JSON 严格校验一遍才敢用。最关键的一条是
+ *   “每个 userId 必须能从它附带的公钥重新推导出来” —— 这样手工篡改文件
+ *   也无法把 A 的流量路由到 B 的名下。
+ * - RelayUserRegistry：运行时内存注册表，Host 每次认证、客户端每次连接都要查它。
+ */
+
 import { isRemoteId, type RelayUserPublic } from '@piwin/contracts';
 import { decodeBase64Url, deriveUserId, normalizeRemoteDisplayName } from '@piwin/host-transport';
 
 export type RelayUserLimits = { maxHosts: number; maxPeersPerHost: number };
 
 export type RelayUserRecord = {
+  /** 用户唯一标识：由公钥推导出来的不可变 id（不是用户名，改不了）。 */
   userId: string;
-  /** Base64url Ed25519 public key; `userId` must derive from it. */
+  /** Base64url 编码的 Ed25519 公钥；userId 必须能从它推导出来（防篡改锚点）。 */
   publicKey: string;
+  /** 展示名，仅用于管理命令 list 的输出，不参与鉴权。 */
   name: string;
+  /** true = 该用户被停用，其 Host 和客户端都拒绝接入。 */
   disabled: boolean;
+  /** 该用户的个性化限额（maxHosts / maxPeersPerHost），不配则用全局默认值。 */
   limits?: Partial<RelayUserLimits>;
 };
 
-/** On-disk `users.json` (ADR 0101 §3). */
+/** 磁盘上 users.json 的结构（ADR 0101 §3）：用户列表 + 被封禁的 Host 名单。 */
 export type RelayRegistryState = {
   version: 1;
   users: RelayUserRecord[];
@@ -34,6 +52,9 @@ export function emptyRelayRegistry(): RelayRegistryState {
 /**
  * Validates a registry document. Every `userId` is re-derived from its key, so
  * a hand-edited file cannot route one user's traffic under another's id.
+ */
+/**
+ * 校验并解析一份注册表文档（手工编辑的文件也会走这条路径，所以必须严格）。
  */
 export function parseRelayRegistry(value: unknown): RelayRegistryState {
   if (!isRecord(value) || value.version !== 1) {
@@ -66,6 +87,7 @@ export function parseRelayRegistry(value: unknown): RelayRegistryState {
 }
 
 /** In-memory registry the relay consults on every Host auth and client connect. */
+/** 运行时内存注册表：Host 每次认证、客户端每次连接都会查询它。 */
 export class RelayUserRegistry {
   private users = new Map<string, RelayUserRecord>();
   private deniedHosts = new Set<string>();
@@ -92,7 +114,7 @@ export class RelayUserRegistry {
     return this.deniedHosts.has(hostId);
   }
 
-  /** Adds a user; an existing user keeps its record (its key cannot change under one id). */
+  /** 添加用户；已存在的用户保持原记录（同一 id 下的公钥不允许更换）。 */
   public addUser(user: RelayUserPublic, limits?: Partial<RelayUserLimits>): 'added' | 'exists' {
     const record = parseUser({ ...user, disabled: false, ...(limits ? { limits } : {}) }, 0);
     if (this.users.has(record.userId)) {

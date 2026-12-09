@@ -24,6 +24,7 @@ import {
 import { createExclusiveQueue, type RunExclusive } from './mutex.js';
 import { createBrowserController } from './controller.js';
 import { isMouseMoveOnly } from './input.js';
+import { resolveBrowserViewport } from './viewport.js';
 import {
   createBrowserRuntime,
   type BrowserRuntimeHooks,
@@ -232,12 +233,21 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     }
   }
 
-  const publishFrame = createBrowserFramePublisher({
+  let publishedFrameCount = 0;
+  let moveInFlight: Promise<void> | undefined;
+  let queuedMove:
+    | { events: Parameters<BrowserSession['dispatchInput']>[0]; options?: Parameters<BrowserSession['dispatchInput']>[1] }
+    | undefined;
+  const rawPublishFrame = createBrowserFramePublisher({
     identity: () => ({ generation: runtime.generation(), pageId: runtime.pageId() ?? '', documentRevision }),
     transport: options.frameTransport ?? 'inline',
     emit: (event) => { for (const listener of subscribers) listener(event); },
     ...(options.onFrameBytes === undefined ? {} : { onBytes: options.onFrameBytes }),
   });
+  const publishFrame: typeof rawPublishFrame = (frame) => {
+    publishedFrameCount += 1;
+    rawPublishFrame(frame);
+  };
 
   function emitState(): Promise<void> {
     const fenceGeneration = runtime.generation();
@@ -311,6 +321,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
   hooks.emitState = emitState;
   hooks.noteDocumentChange = () => {
     documentRevision += 1;
+    mirror.clearLastFrame();
     residency.noteDocumentChange();
   };
 
@@ -398,6 +409,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
           leaseClients.set(leaseId, clientKey);
           if (superseded.length > 0) options?.onSuperseded?.(superseded);
         }
+        const frameCountBeforeStart = publishedFrameCount;
         await residency.getPage();
         const activePage = runtime.peekPage();
         const activeContext = runtime.peekContext();
@@ -408,6 +420,9 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
         if (subscribers.size > 0 && !mirror.hasScreencast()) mirror.frameLoop.start();
         await emitState();
         if (!mirror.hasScreencast()) await mirror.frameLoop.requestFrame();
+        else if (activePage !== undefined && publishedFrameCount === frameCountBeforeStart) {
+          await mirror.replayLastFrame(activePage);
+        }
         emitController('mirror-start');
         return { ...state };
       }),
@@ -440,6 +455,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
           await emitState();
           return;
         }
+        mirror.clearLastFrame();
         await runtime.releaseRuntime();
         delete state.url;
         delete state.title;
@@ -449,11 +465,13 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       runExclusive(async () => {
         if (runtime.isClosed()) return;
         mirrorRestart.cancel();
+        mirror.clearLastFrame();
         residency.discardCheckpoint();
         residency.noteDocumentChange();
         leaseClients.clear();
         viewportFollowLeaseId = undefined;
         runtime.clearLeases();
+        mirror.clearLastFrame();
         mirror.frameLoop.stop();
         await mirror.stopScreencast();
         const previous = controller.snapshot();
@@ -573,6 +591,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     restart: (options) =>
       withAbort(async () => {
         runtime.assertOpen();
+        mirror.clearLastFrame();
         residency.discardCheckpoint();
         assertActor(options?.actor ?? 'agent', 'agent-write', options?.runId);
         await runtime.releaseRuntime();
@@ -606,15 +625,51 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
         return Promise.reject(new BrowserSessionError('browser input batch is too large'));
       }
       if (events.length === 0) return Promise.resolve();
+      const passivePointer = events.every(
+        (event) => event.type === 'mouse' && (event.action === 'move' || event.action === 'wheel'),
+      );
+      if (passivePointer && residency.hasPendingCheckpoint()) {
+        return Promise.resolve();
+      }
       const moveOnly = isMouseMoveOnly(events);
-      const operate = async (): Promise<void> => {
-        assertTargetMatches(options?.target);
-        if (events.some((event) => event.type !== 'mouse' ||
+      const operate = async (
+        batch: typeof events,
+        batchOptions: typeof options,
+      ): Promise<void> => {
+        assertTargetMatches(batchOptions?.target);
+        if (batch.some((event) => event.type !== 'mouse' ||
             (event.action !== 'move' && event.action !== 'wheel'))) residency.noteInteraction();
-        await operations.dispatchEvents(events);
+        await operations.dispatchEvents(batch);
       };
-      if (moveOnly) return operate();
-      return withAbort(operate, options?.signal);
+      if (moveOnly) {
+        if (moveInFlight !== undefined) {
+          queuedMove = { events, ...(options === undefined ? {} : { options }) };
+          return moveInFlight;
+        }
+        const drainMove = async (
+          initialEvents: typeof events,
+          initialOptions: typeof options,
+        ): Promise<void> => {
+          let currentEvents = initialEvents;
+          let currentOptions = initialOptions;
+          for (;;) {
+            if (!residency.hasPendingCheckpoint()) {
+              await operate(currentEvents, currentOptions);
+            }
+            const next = queuedMove;
+            queuedMove = undefined;
+            if (next === undefined) return;
+            currentEvents = next.events;
+            currentOptions = next.options;
+          }
+        };
+        const pending = drainMove(events, options).finally(() => {
+          if (moveInFlight === pending) moveInFlight = undefined;
+        });
+        moveInFlight = pending;
+        return pending;
+      }
+      return withAbort(() => operate(events, options), options?.signal);
     },
 
     currentTarget: () => currentTarget(),
@@ -638,16 +693,36 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
           encodedHeight: encoded.height,
         };
       }, options?.signal),
-    setViewport: (size, options) =>
-      withAbort(async () => {
-        if (options?.mode !== undefined) viewportMode = options.mode;
-        viewportSetBy = options?.setBy ?? 'user';
-        if (viewportMode !== 'follow') viewportFollowLeaseId = undefined;
-        else if (options?.followLeaseId !== undefined) viewportFollowLeaseId = options.followLeaseId;
-        const next = await operations.setViewport(size, options?.mode);
-        await emitState();
-        return next;
-      }, options?.signal),
+    setViewport: (size, options) => {
+      const followWithPendingCheckpoint =
+        options?.mode === 'follow' && residency.hasPendingCheckpoint();
+      return withAbort(
+        async () => {
+          if (options?.mode !== undefined) viewportMode = options.mode;
+          viewportSetBy = options?.setBy ?? 'user';
+          if (viewportMode !== 'follow') viewportFollowLeaseId = undefined;
+          else if (options?.followLeaseId !== undefined) viewportFollowLeaseId = options.followLeaseId;
+          if (
+            options?.mode === 'follow' &&
+            (residency.hasPendingCheckpoint() || (followWithPendingCheckpoint && runtime.peekPage() === undefined))
+          ) {
+            const clamped =
+              resolveBrowserViewport({
+                mode: 'follow',
+                panelWidth: size.width,
+                panelHeight: size.height,
+              }) ?? { width: 0, height: 0 };
+            await emitState();
+            return clamped;
+          }
+          const next = await operations.setViewport(size, options?.mode);
+          await emitState();
+          return next;
+        },
+        options?.signal,
+        !followWithPendingCheckpoint,
+      );
+    },
     viewportFollowLeaseId: () => viewportFollowLeaseId,
     mirrorLeaseCount: () => runtime.mirrorLeaseCount(),
     hasMirrorLease: (leaseId) => runtime.hasMirrorLease(leaseId),
@@ -720,6 +795,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
         mirrorRestart.cancel();
         controller.releaseAgentControl();
         runtime.clearLeases();
+        mirror.clearLastFrame();
         mirror.frameLoop.stop();
         subscribers.clear();
         await runtime.releaseRuntime();

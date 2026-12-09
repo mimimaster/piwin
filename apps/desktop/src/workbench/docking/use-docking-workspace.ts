@@ -51,6 +51,8 @@ export type DockingWorkspaceController = {
 export type DockingRightHost = {
   open: boolean;
   bodyVisible: boolean;
+  /** Tool explicitly requested for the right panel while its body handoff settles. */
+  pendingTool?: MovableToolKind | null;
   slot: HTMLElement | null;
   panel: HTMLElement | null;
   titlebar: SurfaceTitlebar | null;
@@ -216,9 +218,71 @@ export function useDockingWorkspace(args: {
 
   const rightPanelOpen = args.rightPanelOpen === true;
   const rightToolSelected = args.inspectorTab == null || inspectorTabToToolKind(args.inspectorTab) !== null;
+  const requestedRightTool =
+    args.enabled && rightPanelOpen && args.inspectorTab != null
+      ? inspectorTabToToolKind(args.inspectorTab)
+      : null;
+  const revealKey =
+    requestedRightTool === null ? null : `${String(rightPanelOpen)}:${args.inspectorTab ?? ''}`;
+  const [pendingReveal, setPendingReveal] = useState<{
+    key: string;
+    kind: MovableToolKind;
+    handedOff: boolean;
+  } | null>(() =>
+    requestedRightTool !== null && revealKey !== null
+      ? { key: revealKey, kind: requestedRightTool, handedOff: false }
+      : null,
+  );
+  const nextPendingReveal =
+    requestedRightTool === null || revealKey === null
+      ? null
+      : pendingReveal !== null && pendingReveal.key === revealKey
+        ? !pendingReveal.handedOff && rightBodyVisible
+          ? { ...pendingReveal, handedOff: true }
+          : pendingReveal
+        : { key: revealKey, kind: requestedRightTool, handedOff: rightBodyVisible };
+  if (nextPendingReveal !== pendingReveal) {
+    setPendingReveal(nextPendingReveal);
+  }
+  const pendingTool: MovableToolKind | null =
+    nextPendingReveal !== null && !nextPendingReveal.handedOff ? nextPendingReveal.kind : null;
+
+  useEffect(() => {
+    if (pendingTool === null) return;
+    const viewOnStage = Object.values(state.views).some((view) => {
+      if (view.kind !== pendingTool) return false;
+      const groupId = findViewGroupId(state, view.viewId);
+      return groupId !== null && !isRightGroupId(state, groupId);
+    });
+    if (viewOnStage) {
+      setPendingReveal((current) =>
+        current !== null && !current.handedOff ? { ...current, handedOff: true } : current,
+      );
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setPendingReveal((current) =>
+        current !== null && !current.handedOff ? { ...current, handedOff: true } : current,
+      );
+    }, 100);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pendingTool, state]);
+
   const rightHost = useMemo<DockingRightHost>(
-    () => ({ open: rightPanelOpen, bodyVisible: rightBodyVisible && rightToolSelected, slot: rightSlot, panel: rightPanelElement, titlebar: rightTitlebar }),
-    [rightBodyVisible, rightPanelElement, rightPanelOpen, rightSlot, rightTitlebar, rightToolSelected],
+    () => ({
+      open: rightPanelOpen,
+      bodyVisible: rightBodyVisible && rightToolSelected,
+      pendingTool,
+      slot: rightSlot,
+      panel: rightPanelElement,
+      titlebar: rightTitlebar,
+    }),
+    [pendingTool, rightBodyVisible, rightPanelElement, rightPanelOpen, rightSlot, rightTitlebar, rightToolSelected],
   );
 
   useEffect(() => {

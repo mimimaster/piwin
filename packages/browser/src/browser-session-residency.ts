@@ -5,6 +5,17 @@ import type { BrowserRuntime } from './browser-runtime.js';
 import type { BrowserControllerHandle } from './controller.js';
 import type { RunExclusive } from './mutex.js';
 
+function isNavigationTimeoutError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === 'TimeoutError' || /Timeout \d+ms exceeded/i.test(error.message))
+  );
+}
+
+function isCommittedHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
 export function createBrowserSessionResidency(deps: {
   runtime: BrowserRuntime;
   controller: BrowserControllerHandle;
@@ -21,6 +32,7 @@ export function createBrowserSessionResidency(deps: {
   let unknownPageState = false;
   let checkpoint: string | undefined;
   let restoring: Promise<Page> | undefined;
+  let documentChangedDuringRestore = false;
 
   function protection(): BrowserResidencyProtection | undefined {
     const runtime = deps.runtime;
@@ -63,8 +75,20 @@ export function createBrowserSessionResidency(deps: {
     if (checkpoint === undefined) return deps.runtime.getPage();
     const url = checkpoint;
     const pending = (async () => {
+      documentChangedDuringRestore = false;
       const page = await deps.runtime.getPage();
-      await page.goto(url, { timeout: 15_000, waitUntil: 'domcontentloaded' });
+      try {
+        await page.goto(url, { timeout: 15_000, waitUntil: 'domcontentloaded' });
+      } catch (error) {
+        const currentUrl = await Promise.resolve(page.url()).catch(() => '');
+        const settledOnHttpPage =
+          isNavigationTimeoutError(error) &&
+          (documentChangedDuringRestore || currentUrl === url) &&
+          isCommittedHttpUrl(currentUrl);
+        if (!settledOnHttpPage) {
+          throw error;
+        }
+      }
       checkpoint = undefined;
       await deps.onStateChange();
       return page;
@@ -90,8 +114,15 @@ export function createBrowserSessionResidency(deps: {
     async restoreIfNeeded(): Promise<void> {
       if (checkpoint !== undefined || restoring !== undefined) await getPage();
     },
+    hasPendingCheckpoint(): boolean {
+      return checkpoint !== undefined || restoring !== undefined;
+    },
     noteInteraction(): void { interacted = true; },
-    noteDocumentChange(): void { interacted = false; unknownPageState = false; },
+    noteDocumentChange(): void {
+      if (restoring !== undefined) documentChangedDuringRestore = true;
+      interacted = false;
+      unknownPageState = false;
+    },
     // A new navigation may fail without replacing the current document. Only
     // an observed document change (or explicit restart) clears its protections.
     discardCheckpoint(): void { checkpoint = undefined; },

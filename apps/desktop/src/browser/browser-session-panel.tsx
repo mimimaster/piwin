@@ -36,7 +36,6 @@ export function BrowserSessionPanel(props: BrowserSessionPanelProps): ReactEleme
   if (shared !== null) {
     return (
       <BrowserSessionBody
-        key={shared.mirrorLeaseId}
         session={shared}
         {...(props.onAddImageFile === undefined
           ? {}
@@ -61,7 +60,6 @@ function OwnedBrowserSessionPanel(props: BrowserSessionPanelProps): ReactElement
   });
   return (
     <BrowserSessionBody
-      key={session.mirrorLeaseId}
       session={session}
       {...(props.onAddImageFile === undefined ? {} : { onAddImageFile: props.onAddImageFile })}
       {...(props.panelActions === undefined ? {} : { panelActions: props.panelActions })}

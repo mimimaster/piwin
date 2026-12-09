@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { HostCommand, HostResponse, HostServerMessage } from '@piwin/contracts';
 import type { HostClient } from '../host/host-client.js';
 import { StageBrowserDock } from '../right-panel/stage-browser-dock.js';
+import { useDockingWorkspace, type DockingWorkspaceController } from '../workbench/docking/use-docking-workspace.js';
 import { BrowserSessionProvider } from './browser-session-provider.js';
 import { useWorkbenchBrowserPresentation } from './use-workbench-browser-presentation.js';
 
@@ -262,4 +263,77 @@ it('closes the background browser on close button click and allows reopening on 
   await emit({ type: 'browser/state', sessionId: 'a', url: 'https://next.invalid/', title: 'Next', lifecycle: 'ready', ts: 4 });
   expect(container.querySelector('[data-testid="browser-mini"]')).not.toBeNull();
   expect(commands.filter((c) => c.type === 'browser/start' && c.sessionId === 'a')).toHaveLength(2);
+});
+
+it('keeps the shared mirror lease alive without stop/start churn when expanding Mini into a docked Browser panel', async () => {
+  const listeners = new Set<(message: HostServerMessage) => void>();
+  const commands: HostCommand[] = [];
+  const host = {
+    getHostInstanceId: () => 'host-fixture',
+    request: async (command: HostCommand): Promise<HostResponse> => {
+      commands.push(command);
+      return { type: 'response', command: command.type, success: true };
+    },
+    subscribe: (listener: (message: HostServerMessage) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  } as unknown as HostClient;
+
+  let dockingRef: DockingWorkspaceController | null = null;
+  function DockingHarness(props: { rightPanelOpen: boolean; rightPanelBrowser: boolean }) {
+    const docking = useDockingWorkspace({
+      enabled: true,
+      hostClient: host,
+      rightPanelOpen: props.rightPanelOpen,
+      inspectorTab: props.rightPanelOpen && props.rightPanelBrowser ? 'browser' : null,
+      followSessionId: 'a',
+    });
+    dockingRef = docking;
+    const presentation = useWorkbenchBrowserPresentation({
+      hostClient: host,
+      sessionId: 'a',
+      covered: false,
+      phone: false,
+      rightPanelOpen: props.rightPanelOpen,
+      rightPanelBrowser: props.rightPanelBrowser,
+      rightDockedBodyVisible: docking.rightHost.bodyVisible,
+      rightPendingBrowser: docking.rightHost.pendingTool === 'browser',
+      dockingState: docking.state,
+    });
+    return (
+      <BrowserSessionProvider
+        hostClient={host}
+        sessionId="a"
+        locale="zh-CN"
+        enabled={presentation.enabled}
+        onAddWebElement={() => {}}
+      >
+        <div data-testid="enabled-probe" data-enabled={presentation.enabled ? 'true' : 'false'} />
+      </BrowserSessionProvider>
+    );
+  }
+
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => { root?.render(<DockingHarness rightPanelOpen={false} rightPanelBrowser={false} />); });
+  await act(async () => {
+    for (const listener of [...listeners]) {
+      listener({ type: 'browser/state', sessionId: 'a', url: 'https://a.invalid/', title: 'A', lifecycle: 'ready', ts: 1 });
+    }
+  });
+  expect(commands.filter((c) => c.type === 'browser/start')).toHaveLength(1);
+  expect(commands.filter((c) => c.type === 'browser/stop')).toHaveLength(0);
+
+  // Expand Mini into the right panel: rightBodyVisible is still false during initial handoff frames.
+  await act(async () => { root?.render(<DockingHarness rightPanelOpen rightPanelBrowser />); });
+  expect(commands.filter((c) => c.type === 'browser/stop')).toHaveLength(0);
+  expect(commands.filter((c) => c.type === 'browser/start')).toHaveLength(1);
+
+  // RightPanel reports its docked body visible, then later switches to Home launcher.
+  await act(async () => { dockingRef?.setRightBodyVisible(true); });
+  expect(commands.filter((c) => c.type === 'browser/stop')).toHaveLength(0);
+  await act(async () => { dockingRef?.setRightBodyVisible(false); });
+  expect(commands.filter((c) => c.type === 'browser/stop')).toHaveLength(1);
 });

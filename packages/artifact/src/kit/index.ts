@@ -89,9 +89,9 @@ export function buildArtifactKitCss(): string {
 :where(.piwin-chart-legend i) { flex: none; width: 9px; height: 9px; border-radius: 3px; }
 :where(.piwin-chart-legend b) { margin-left: 2px; color: var(--piwin-artifact-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* A donut sits beside its legend, which then reads as a small table. */
-:where(.piwin-chart-plot[data-kind="donut"]) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+:where(.piwin-chart-plot[data-kind="donut"]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 32px; }
 :where(.piwin-chart-plot[data-kind="donut"] svg) { flex: none; }
-:where(.piwin-chart-plot[data-kind="donut"] .piwin-chart-legend) { flex: 1 1 8rem; flex-direction: column; gap: 7px; margin-top: 0; }
+:where(.piwin-chart-plot[data-kind="donut"] .piwin-chart-legend) { flex: 1 1 11rem; max-width: 260px; flex-direction: column; gap: 8px; margin-top: 0; }
 :where(.piwin-chart-plot[data-kind="donut"] .piwin-chart-legend b) { margin-left: auto; }
 :where(figure[data-piwin-chart="spark"]) { display: inline-block; width: 96px; margin: 0; vertical-align: middle; }
 :where([data-piwin-icon]) { display: inline-flex; width: 1em; height: 1em; line-height: 0; vertical-align: -0.15em; }

@@ -82,7 +82,7 @@ function normalize(spec, kindHint) {
       m = m && typeof m === 'object' ? m : {};
       return { at: num(m.at), label: m.label == null ? '' : String(m.label).slice(0, 24), color: toneColor(m.tone) || 'var(--piwin-artifact-accent)' };
     }),
-    legend: spec.legend === false ? false : (parts || (series.length > 1 && kind !== 'hbar'))
+    legend: spec.legend === false ? false : (parts || series.length > 1)
   };
 }
 
@@ -151,26 +151,42 @@ function drawBar(svg, c, width) {
 }
 
 function drawHbar(svg, c, width) {
-  var s = c.series[0] || { values: [], name: '' }, rowH = 30, labelW = 0, valueW = 0, i;
+  var sn = Math.max(1, c.series.length), multi = sn > 1, labelW = 0, valueW = 0, i, si;
   for (i = 0; i < c.count; i++) {
     labelW = Math.max(labelW, textWidth(c.labels[i] || '') * 1.1);
-    valueW = Math.max(valueW, textWidth(fmt(s.values[i] || 0) + c.unit));
+    for (si = 0; si < sn; si++) valueW = Math.max(valueW, textWidth(fmt((c.series[si].values || [])[i] || 0) + c.unit));
   }
-  labelW = Math.min(labelW + 12, width * 0.4);
+  labelW = Math.min(labelW + 12, width * (multi ? 0.36 : 0.4));
   valueW += 10;
   var trackW = Math.max(20, width - labelW - valueW);
+  if (!multi) {
+    var s0 = c.series[0] || { values: [], name: '' }, rowH = 30;
+    for (i = 0; i < c.count; i++) {
+      var v0 = s0.values[i] || 0, cy = i * rowH + rowH / 2;
+      var w0 = Math.max(v0 > c.min ? 4 : 0, (Math.max(c.min, Math.min(c.top, v0)) - c.min) / (c.top - c.min) * trackW);
+      textEl(svg, 0, cy + 4, 'piwin-chart-label', 'start', fitText(c.labels[i] || '', (labelW - 4) / 1.1));
+      svgEl('rect', { x: q(labelW), y: cy - 5, width: q(trackW), height: 10, rx: 5, 'class': 'piwin-chart-track' }, svg);
+      var bar0 = svgEl('rect', {
+        x: q(labelW), y: cy - 5, width: q(w0), height: 10, rx: 5, 'class': 'piwin-chart-bar',
+        fill: toneColor(c.tones[i]) || toneColor(inferTone(c.labels[i])) || s0.color
+      }, svg);
+      tip(bar0, c, s0, i, v0);
+      textEl(svg, width, cy + 4, 'piwin-chart-value', 'end', fmt(v0) + c.unit);
+    }
+    return;
+  }
+  var barH = sn <= 3 ? 10 : 8, subGap = 3, groupPad = 12, groupH = sn * barH + (sn - 1) * subGap, gRowH = groupH + groupPad;
   for (i = 0; i < c.count; i++) {
-    var v = s.values[i] || 0, cy = i * rowH + rowH / 2;
-    var w = Math.max(v > c.min ? 4 : 0, (Math.max(c.min, Math.min(c.top, v)) - c.min) / (c.top - c.min) * trackW);
-    textEl(svg, 0, cy + 4, 'piwin-chart-label', 'start', fitText(c.labels[i] || '', (labelW - 4) / 1.1));
-    svgEl('rect', { x: q(labelW), y: cy - 5, width: q(trackW), height: 10, rx: 5, 'class': 'piwin-chart-track' }, svg);
-    // Rows share the series color unless a row states a status of its own.
-    var bar = svgEl('rect', {
-      x: q(labelW), y: cy - 5, width: q(w), height: 10, rx: 5, 'class': 'piwin-chart-bar',
-      fill: toneColor(c.tones[i]) || toneColor(inferTone(c.labels[i])) || s.color
-    }, svg);
-    tip(bar, c, s, i, v);
-    textEl(svg, width, cy + 4, 'piwin-chart-value', 'end', fmt(v) + c.unit);
+    var gy = i * gRowH + groupPad / 2;
+    textEl(svg, 0, gy + groupH / 2 + 4, 'piwin-chart-label', 'start', fitText(c.labels[i] || '', (labelW - 4) / 1.1));
+    for (si = 0; si < sn; si++) {
+      var s = c.series[si], v = (s.values || [])[i] || 0, by = gy + si * (barH + subGap);
+      var w = Math.max(v > c.min ? 4 : 0, (Math.max(c.min, Math.min(c.top, v)) - c.min) / (c.top - c.min) * trackW);
+      svgEl('rect', { x: q(labelW), y: by, width: q(trackW), height: barH, rx: barH / 2, 'class': 'piwin-chart-track' }, svg);
+      var bar = svgEl('rect', { x: q(labelW), y: by, width: q(w), height: barH, rx: barH / 2, 'class': 'piwin-chart-bar', fill: s.color }, svg);
+      tip(bar, c, s, i, v);
+      textEl(svg, width, by + barH - 1, 'piwin-chart-value', 'end', fmt(v) + c.unit);
+    }
   }
 }
 
@@ -239,7 +255,7 @@ function partsOf(c) {
 
 function drawDonut(svg, c, size) {
   var parts = partsOf(c), live = 0;
-  var r = size / 2 - 9, cx = size / 2, cy = size / 2, stroke = Math.max(9, r * 0.3), length = 2 * Math.PI * r, offset = 0;
+  var cx = size / 2, cy = size / 2, stroke = Math.max(9, Math.round(cx * 0.25)), r = Math.max(10, cx - stroke / 2 - 2), length = 2 * Math.PI * r, offset = 0;
   parts.forEach(function (part) { if (part.share > 0) live++; });
   var gap = live > 1 ? 2.5 : 0;
   svgEl('circle', { cx: cx, cy: cy, r: q(r), fill: 'none', stroke: 'var(--piwin-artifact-surface-2)', 'stroke-width': q(stroke) }, svg);
@@ -304,7 +320,10 @@ function render(figure, spec) {
   var width = Math.max(40, Math.floor(host.clientWidth || figure.clientWidth || (c.kind === 'spark' ? 96 : 480)));
   while (host.firstChild) host.removeChild(host.firstChild);
   host.setAttribute('data-kind', c.kind);
-  if (c.kind === 'hbar') c.height = Math.max(1, c.count) * 30;
+  if (c.kind === 'hbar') {
+    var hSn = Math.max(1, c.series.length);
+    c.height = Math.max(1, c.count) * (hSn > 1 ? (hSn * (hSn <= 3 ? 10 : 8) + (hSn - 1) * 3 + 12) : 30);
+  }
   // A donut is a square beside its legend; every other kind spans the figure.
   var plotW = c.kind === 'donut' ? Math.min(width, c.height) : width;
   var svg = svgEl('svg', { viewBox: '0 0 ' + plotW + ' ' + c.height, width: plotW, height: c.height, role: 'img' }, host);

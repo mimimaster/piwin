@@ -108,6 +108,14 @@ export function BrowserSessionBody(props: BrowserSessionBodyProps): ReactElement
   const [devDrawerOpen, setDevDrawerOpen] = useState(false);
   const [notice, setNotice] = useState<BrowserPanelNotice | null>(null);
   const noticedRecoveryGeneration = useRef<number | undefined>(undefined);
+  const previousClientRef = useRef(hostClient);
+  useEffect(() => {
+    if (previousClientRef.current === hostClient) return;
+    previousClientRef.current = hostClient;
+    setPickMode(false);
+    setNotice(null);
+    noticedRecoveryGeneration.current = undefined;
+  }, [hostClient]);
   // Identical consecutive failures collapse into one bounded notice (§4.2).
   const pushNotice = useCallback((message: string) => {
     setNotice((current) =>

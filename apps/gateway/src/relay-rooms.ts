@@ -1,3 +1,17 @@
+/**
+ * @file relay-rooms.ts
+ * @description
+ * 中继房间管理（Room Management）。
+ * 
+ * 在内存中维护“谁连接到了哪个 Host”：
+ * - 每个 `(userId, hostId)` 对应一个 Room（房间）。
+ * - 房间里有一个专属的 Host 连接（来自家里的主机）。
+ * - 房间里可以有多个 Peers 连接（来自外面的手机、客户端或终端）。
+ * 
+ * 注意：这里的 Socket 对中继网关来说是完全透明的，它只负责把消息从 Peer 路由给 Host，
+ * 或者从 Host 路由回对应的 Peer，里面传输的全是加密后的字节流。
+ */
+
 const MAX_PEER_ID = 0xffff_ffff;
 
 type Room<Socket> = {

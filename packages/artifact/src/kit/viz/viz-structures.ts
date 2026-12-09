@@ -8,9 +8,14 @@
  */
 export const ARTIFACT_VIZ_STRUCTURES = String.raw`
 VIZ.array = function (s) {
-  var items = vArr(s.items, 64), html = '<div class="pv-arr">';
+  var items = vArr(s.items, 64), ptrs = vObj(s.pointers), inv = {}, useInv = 1, k, html = '<div class="pv-arr">';
+  for (k in ptrs) if (own(ptrs, k)) {
+    if (/^"?\d+"?$/.test(k) || !/^\d+$/.test(String(ptrs[k]))) { useInv = 0; break; }
+    inv[ptrs[k]] = inv[ptrs[k]] ? inv[ptrs[k]] + ',' + k : k;
+  }
+  ptrs = useInv && Object.keys(inv).length ? inv : ptrs;
   for (var i = 0; i < items.length; i++) {
-    var empty = items[i] == null || items[i] === '', ptr = vGet(s.pointers, i);
+    var empty = items[i] == null || items[i] === '', ptr = vGet(ptrs, i);
     html += '<div class="pv-slot"><span class="pv-ptr">' + vEsc(ptr == null ? '' : ptr) + '</span><span class="pv-cell' +
       (empty ? ' pv-empty' : '') + '"' + vt(vGet(s.marks, i)) + '>' + (empty ? '' : vEsc(items[i])) + '</span>' +
       (s.index === false ? '' : '<span class="pv-idx">' + i + '</span>') + '</div>';

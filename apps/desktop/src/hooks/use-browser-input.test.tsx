@@ -152,4 +152,80 @@ describe('useBrowserInput', () => {
     expect(browserPickAt).toHaveBeenCalledTimes(1);
     expect(browserInput).not.toHaveBeenCalled();
   });
+
+  it('coalesces rapid pointermove and wheel events while a previous request is in flight', async () => {
+    const pending: Array<() => void> = [];
+    browserInput.mockImplementation(
+      () => new Promise<void>((resolve) => { pending.push(resolve); }),
+    );
+    const input = renderHook();
+
+    const moveAt = (clientX: number, clientY: number) => {
+      const event = new PointerEvent('pointermove', { bubbles: true, clientX, clientY, pointerId: 1 });
+      Object.defineProperty(event, 'currentTarget', { value: img });
+      return event as unknown as React.PointerEvent<HTMLImageElement>;
+    };
+
+    act(() => {
+      input.onPointerMove(moveAt(10, 20));
+      input.onPointerMove(moveAt(30, 40));
+      input.onPointerMove(moveAt(50, 60));
+    });
+    expect(browserInput).toHaveBeenCalledTimes(1);
+    expect(browserInput.mock.calls[0]?.[0]).toEqual([
+      { type: 'mouse', action: 'move', x: 10, y: 20 },
+    ]);
+
+    await act(async () => {
+      pending.shift()?.();
+      await Promise.resolve();
+    });
+    expect(browserInput).toHaveBeenCalledTimes(2);
+    expect(browserInput.mock.calls[1]?.[0]).toEqual([
+      { type: 'mouse', action: 'move', x: 50, y: 60 },
+    ]);
+
+    // A pointerdown clears any still-queued stale move.
+    act(() => {
+      input.onPointerMove(moveAt(70, 80));
+      input.onPointerDown(pointerEvent('pointerdown', img));
+    });
+    await act(async () => {
+      pending.shift()?.();
+      await Promise.resolve();
+    });
+    expect(
+      browserInput.mock.calls.filter(
+        (call) => (call[0] as Array<{ action?: string }>)[0]?.action === 'move',
+      ),
+    ).toHaveLength(2);
+
+    // Wheel accumulates delta while in-flight.
+    const wheel = (deltaY: number) => ({
+      preventDefault: vi.fn(),
+      deltaX: 0,
+      deltaY,
+      clientX: 40,
+      clientY: 20,
+    });
+    browserInput.mockClear();
+    pending.length = 0;
+    act(() => {
+      input.onWheel(wheel(100));
+      input.onWheel(wheel(120));
+      input.onWheel(wheel(80));
+    });
+    expect(browserInput).toHaveBeenCalledTimes(1);
+    expect(browserInput.mock.calls[0]?.[0]).toEqual([
+      { type: 'mouse', action: 'wheel', x: 40, y: 20, deltaX: 0, deltaY: 100 },
+    ]);
+    await act(async () => {
+      pending.shift()?.();
+      await Promise.resolve();
+    });
+    expect(browserInput).toHaveBeenCalledTimes(2);
+    expect(browserInput.mock.calls[1]?.[0]).toEqual([
+      { type: 'mouse', action: 'wheel', x: 40, y: 20, deltaX: 0, deltaY: 200 },
+    ]);
+  });
 });

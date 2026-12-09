@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { BrowserContext } from 'playwright-core';
 import { BrowserUnavailableError, isDeadBrowserError } from './browser-errors.js';
 import { browserChromiumInstallHint, classifyBrowserLaunchError } from './install-status.js';
@@ -34,42 +35,100 @@ export type BrowserChromiumLaunchInput = {
   launchPersistentContext: BrowserLaunchPersistentContext;
 };
 
+let cachedPlaywrightChromiumVersion: string | null | undefined;
+
 /**
- * Resolves the installed Chrome / Chromium major version by inspecting the
- * application bundle (macOS Info.plist) or target executable path.
+ * Reads the bundled Playwright Chromium browserVersion from playwright-core's
+ * browsers.json so headless launches align User-Agent with the real engine.
+ */
+export function readPlaywrightChromiumVersion(): string | undefined {
+  if (cachedPlaywrightChromiumVersion !== undefined) {
+    return cachedPlaywrightChromiumVersion ?? undefined;
+  }
+  try {
+    const require = createRequire(import.meta.url);
+    const packageJsonPath = require.resolve('playwright-core/package.json');
+    const browsersJsonPath = join(dirname(packageJsonPath), 'browsers.json');
+    const parsed = JSON.parse(readFileSync(browsersJsonPath, 'utf8')) as {
+      browsers?: Array<{ name?: string; browserVersion?: string }>;
+    };
+    const entry =
+      parsed.browsers?.find((item) => item.name === 'chromium-headless-shell') ??
+      parsed.browsers?.find((item) => item.name === 'chromium');
+    const version = entry?.browserVersion?.trim();
+    cachedPlaywrightChromiumVersion = version && version.length > 0 ? version : null;
+  } catch {
+    cachedPlaywrightChromiumVersion = null;
+  }
+  return cachedPlaywrightChromiumVersion ?? undefined;
+}
+
+function readMacAppPlistVersion(plistPath: string): string | undefined {
+  if (!existsSync(plistPath)) return undefined;
+  try {
+    const content = readFileSync(plistPath, 'utf8');
+    const match = content.match(
+      /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/,
+    );
+    return match?.[1]?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Resolves the target Chrome / Chromium version for User-Agent construction.
+ * Only inspects system Google Chrome when the launch target actually uses it;
+ * macOS headless launches use Playwright's owned Chromium instead.
  */
 export function resolveChromeVersion(options?: {
   executablePath?: string;
   channel?: string;
+  headless?: boolean;
+  platform?: NodeJS.Platform;
+  playwrightVersion?: string;
 }): string | undefined {
-  if (process.platform === 'darwin') {
-    const candidates = [
-      options?.executablePath ? join(options.executablePath, '../../Info.plist') : '',
+  const platform = options?.platform ?? process.platform;
+  const fallbackPlaywrightVersion = options?.playwrightVersion ?? readPlaywrightChromiumVersion();
+  if (options?.executablePath !== undefined && options.executablePath.trim() !== '') {
+    if (platform === 'darwin') {
+      const bundleVersion = readMacAppPlistVersion(
+        join(options.executablePath, '../../Info.plist'),
+      );
+      if (bundleVersion !== undefined) return bundleVersion;
+    }
+    return fallbackPlaywrightVersion;
+  }
+
+  const usesSystemChrome =
+    options?.channel === 'chrome' ||
+    (options?.channel === undefined &&
+      !(platform === 'darwin' && options?.headless !== false) &&
+      hasSystemChrome(platform));
+
+  if (usesSystemChrome && platform === 'darwin') {
+    const systemCandidates = [
       '/Applications/Google Chrome.app/Contents/Info.plist',
       join(homedir(), 'Applications/Google Chrome.app/Contents/Info.plist'),
-    ].filter(Boolean);
-    for (const plistPath of candidates) {
-      if (existsSync(plistPath)) {
-        try {
-          const content = readFileSync(plistPath, 'utf8');
-          const match = content.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
-          if (match?.[1]) {
-            return match[1];
-          }
-        } catch {
-          // ignore read failure
-        }
-      }
+    ];
+    for (const plistPath of systemCandidates) {
+      const version = readMacAppPlistVersion(plistPath);
+      if (version !== undefined) return version;
     }
   }
-  return undefined;
+  return fallbackPlaywrightVersion;
 }
 
 export function defaultDesktopUserAgent(
   platform: NodeJS.Platform = process.platform,
   version?: string,
 ): string {
-  const major = version !== undefined && version.trim() !== '' ? version.split('.')[0] : '156';
+  const resolvedVersion =
+    version !== undefined && version.trim() !== '' ? version : readPlaywrightChromiumVersion();
+  const major =
+    resolvedVersion !== undefined && resolvedVersion.trim() !== ''
+      ? resolvedVersion.split('.')[0]
+      : '149';
   if (platform === 'darwin') {
     return `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
   }
@@ -230,6 +289,7 @@ export async function launchChromiumContext(
       ? input.ignoreDefaultArgs
       : [...DEFAULT_STEALTH_IGNORE_DEFAULT_ARGS];
   const detectedVersion = resolveChromeVersion({
+    headless: input.headless,
     ...(input.executablePath !== undefined ? { executablePath: input.executablePath } : {}),
     ...(input.channel !== undefined ? { channel: input.channel } : {}),
   });

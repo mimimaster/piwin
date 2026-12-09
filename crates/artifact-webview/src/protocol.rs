@@ -1,3 +1,29 @@
+//!
+//! @file protocol.rs —— 隔离的 `piwin-artifact:` 文档协议（本 crate 的核心）
+//!
+//! 目标：让沙箱 iframe 里的 Artifact 文档**不继承**打包应用的 CSP。
+//! Tauri 会往页面 `script-src` 追加脚本哈希，这会让 WebKit 的 `data:` iframe
+//! 里禁掉 `'unsafe-inline'`，所以文档必须以独立协议地址发布。
+//!
+//! 加载链路：
+//!   1. 前端通过 IPC（`artifact_document_put`）把 HTML 文档放进内存仓库；
+//!   2. iframe 以 `piwin-artifact://localhost/<id>` 挂载；
+//!   3. WebView 向本协议 handler 请求该 id，本文件原样返回文档字节。
+//!
+//! 为什么文档不走 URL：wry 会把自定义协议请求解析成 `http::Uri`，
+//! 超过 65_534 字节直接拒掉且不会进 handler；而 artifact 文档
+//! （主题 CSS + bridge 引导 + 源码）base64 后动辄超过这个长度。
+//!
+//! 竞态设计：iframe 与发布动作发生在同一次提交里，请求可能先于 put 到达。
+//! handler 会**等最多 3 秒**（ARTIFACT_DOCUMENT_WAIT）直到对应的 put 出现。
+//!
+//! 为什么不靠响应头的 `sandbox allow-scripts` 拦 IPC：Tauri 2.11 起
+//! 自定义协议属 `Origin::Local`，IPC 按帧 URL 的 scheme 判定，与文档 origin
+//! 无关——头拦不住 IPC，还可能掐断 WKWebView 的 bridge 引导。真正的防线是：
+//! iframe 自带 `sandbox="allow-scripts"`；iframe 没有主框架 invoke key，
+//! 无法调用 Tauri 命令；主窗口另有 lib.rs 里的弹回守卫。
+//!
+//! Tests: put/get 边界、竞态等待、非法 id/method/query 全拒绝且不回显内容。
 //! Isolated `piwin-artifact:` documents so sandbox iframes do not inherit the
 //! packaged app CSP. Tauri appends script hashes to `script-src`, which
 //! disables `'unsafe-inline'` for WebKit `data:` frames.
@@ -27,16 +53,23 @@ use tauri::http::{header, HeaderName, HeaderValue, Method, Request, Response, St
 use tauri::Url;
 
 pub const ARTIFACT_SCHEME: &str = "piwin-artifact";
-/// How long a scheme request waits for the IPC put racing the iframe mount.
+/// 取文档时等待“竞态 put”的最长时间（iframe 与发布同帧发生，请求可能先到）。
 pub const ARTIFACT_DOCUMENT_WAIT: Duration = Duration::from_secs(3);
 
+// ---- 容量上限（与 @piwin/contracts 的 MAX_ARTIFACT_DOCUMENT_BYTES 保持一致）
 // Keep aligned with MAX_ARTIFACT_DOCUMENT_BYTES in @piwin/contracts.
+/// 单个文档上限：2 MB（模型生成的 HTML，防止吃内存）。
 const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
+/// 仓库总字节上限：32 MB。
 const MAX_STORE_BYTES: usize = 32 * 1024 * 1024;
+/// 仓库文档份数上限：256 份（任一上限超出即按 LRU 驱逐）。
 const MAX_STORE_DOCUMENTS: usize = 256;
+/// 合法文档 id 的长度范围：16–64 字符（防止碰撞/探测任意路径）。
 const MIN_DOCUMENT_ID_LEN: usize = 16;
 const MAX_DOCUMENT_ID_LEN: usize = 64;
+/// 本协议只对 label 为 "main" 的 webview 开放（其它一律 403）。
 pub const ARTIFACT_WEBVIEW_LABEL: &str = "main";
+/// Windows 上自定义 scheme 语义不同，用 localhost 主机名变体承载同一协议。
 const WINDOWS_ARTIFACT_HOST: &str = "piwin-artifact.localhost";
 const HTML_CONTENT_TYPE: &str = "text/html; charset=utf-8";
 const TEXT_CONTENT_TYPE: &str = "text/plain; charset=utf-8";
@@ -46,10 +79,10 @@ const METHOD_NOT_ALLOWED_BODY: &[u8] = b"method not allowed";
 const FORBIDDEN_BODY: &[u8] = b"forbidden";
 const JS_CONTENT_TYPE: &str = "text/javascript; charset=utf-8";
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
-/// Artifact kit v1 (design: charts + icons), compiled into the binary.
-/// Regenerate with `pnpm exec tsx scripts/emit-kit.ts` in packages/artifact.
-/// The path names the kit version because the response is cached as immutable;
-/// keep it in step with `ARTIFACT_KIT_V1_PATH` in packages/artifact/src/kit/index.ts.
+/// Artifact kit v1（图表 + 图标设计）编译进二进制的静态 JS。
+/// 用 `pnpm exec tsx scripts/emit-kit.ts`（packages/artifact 里）重新生成。
+/// 路径里带版本号，因为响应按 immutable 缓存一年——升级 kit 必须换路径；
+/// 与 packages/artifact/src/kit/index.ts 的 ARTIFACT_KIT_V1_PATH 保持同步。
 const ARTIFACT_KIT_V1_PATH: &str = "/lib/v1/kit-1.2.0.js";
 const ARTIFACT_KIT_V1_JS: &[u8] = include_bytes!("../../../packages/artifact/kit/v1/kit.js");
 /// Artifact viz kit (ADR 0093), loaded only by documents with a viz figure.
@@ -62,6 +95,7 @@ const ARTIFACT_INTERACT_V1_PATH: &str = "/lib/v1/interact-1.0.0.js";
 const ARTIFACT_INTERACT_V1_JS: &[u8] =
     include_bytes!("../../../packages/artifact/kit/v1/interact.js");
 
+/// 发布失败原因：id 非法，或文档超 2 MB。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtifactDocumentError {
     InvalidId,
@@ -77,6 +111,8 @@ impl std::fmt::Display for ArtifactDocumentError {
     }
 }
 
+/// 文档 id 校验：16–64 字节，且只允许 ASCII 字母/数字/`-`/`_`。
+/// 这是路径安全锚点——非法 id 根本进不了仓库，也就不可能被拿来探测路径。
 fn is_valid_document_id(id: &str) -> bool {
     (MIN_DOCUMENT_ID_LEN..=MAX_DOCUMENT_ID_LEN).contains(&id.len())
         && id
@@ -84,15 +120,19 @@ fn is_valid_document_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
+/// 仓库内部结构（受 Mutex 保护）。
 #[derive(Default)]
 struct StoreInner {
+    /// id → 文档字节（Arc 共享，取出的克隆只拷贝指针）。
     documents: HashMap<String, Arc<[u8]>>,
-    /// Least recently used first.
+    /// LRU 顺序队列：越靠前越旧（驱逐时从队首弹出）。
     order: VecDeque<String>,
+    /// 当前总字节数（驱动字节上限驱逐）。
     bytes: usize,
 }
 
 impl StoreInner {
+    /// 把 id 移到 LRU 队尾（标记为最近使用）。
     fn touch(&mut self, id: &str) {
         if let Some(position) = self.order.iter().position(|entry| entry == id) {
             if let Some(entry) = self.order.remove(position) {
@@ -108,6 +148,7 @@ impl StoreInner {
         }
     }
 
+    /// 驱逐循环：份数或字节任一超限，就从最旧的开始删，直到都达标。
     fn evict_to_fit(&mut self) {
         while self.documents.len() > MAX_STORE_DOCUMENTS || self.bytes > MAX_STORE_BYTES {
             let Some(oldest) = self.order.pop_front() else {
@@ -120,7 +161,8 @@ impl StoreInner {
     }
 }
 
-/// Bounded LRU of published artifact documents keyed by random frontend ids.
+/// 有界的 LRU 文档仓库：键是前端随机生成的 id，防止冲突/枚举。
+/// put 与 get 可并发；Condvar 用于 get 等待竞态 put。
 #[derive(Default)]
 pub struct ArtifactDocumentStore {
     inner: Mutex<StoreInner>,
@@ -128,6 +170,7 @@ pub struct ArtifactDocumentStore {
 }
 
 impl ArtifactDocumentStore {
+    /// 发布（或替换）一个文档。id 非法或超 2MB 返回错误；成功后唤醒所有等待者。
     pub fn put(&self, id: &str, html: String) -> Result<(), ArtifactDocumentError> {
         if !is_valid_document_id(id) {
             return Err(ArtifactDocumentError::InvalidId);
@@ -147,6 +190,8 @@ impl ArtifactDocumentStore {
         Ok(())
     }
 
+    /// 取文档；不存在则最多等 `wait` 时长（给竞态 put 时间），到期仍无则 None。
+    /// 等待期间锁会阶段性释放（wait_timeout），不阻塞其它线程的 put。
     /// Returns the document, waiting up to `wait` for a racing put.
     pub fn get_or_wait(&self, id: &str, wait: Duration) -> Option<Arc<[u8]>> {
         let deadline = Instant::now() + wait;
@@ -169,6 +214,9 @@ impl ArtifactDocumentStore {
     }
 }
 
+/// Tauri 命令：前端把 artifact HTML 通过 IPC 发布进仓库。
+/// @param id  前端随机生成的 16–64 字符文档 id
+/// @param html 完整文档字符串（≤2MB）
 #[tauri::command]
 pub fn artifact_document_put(
     store: tauri::State<'_, ArtifactDocumentStore>,
@@ -178,6 +226,8 @@ pub fn artifact_document_put(
     store.put(&id, html).map_err(|error| error.to_string())
 }
 
+/// 判断 URL 是否是 artifact 文档（自定义 scheme 或 Windows 主机名变体）。
+/// 注意 host 匹配是全等而非后缀匹配：evil.piwin-artifact.localhost 不算。
 /// True when `url` is an artifact document (custom scheme or Windows host).
 pub fn is_artifact_document_url(url: &Url) -> bool {
     if url.scheme() == ARTIFACT_SCHEME {
@@ -186,6 +236,9 @@ pub fn is_artifact_document_url(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https") && url.host_str() == Some(WINDOWS_ARTIFACT_HOST)
 }
 
+/// 主框架误导航到 artifact 地址后应回的主页。
+/// dev_url 只在 `tauri dev` 下存在；打包版按 artifact URL 的 scheme 形状
+/// 反推对应的 tauri 协议主页（tauri://localhost 等）。
 /// App home to restore after a main-frame artifact navigation.
 ///
 /// `dev_url` is Some only for `tauri dev` (`tauri::is_dev()`). Packaged
@@ -202,6 +255,7 @@ pub fn app_home_url(artifact_url: &Url, dev_url: Option<&Url>) -> Url {
     Url::parse(home).expect("static app home URL")
 }
 
+/// 组装协议响应的公共助手：统一加 Content-Type 与安全头。
 fn protocol_response(
     status: StatusCode,
     content_type: &'static str,
@@ -219,6 +273,7 @@ fn protocol_response_with_cache(
     let mut response = Response::new(body.into());
     *response.status_mut() = status;
     let headers = response.headers_mut();
+    // 统一安全头：nosniff 防 MIME 嗅探；no-referrer 防地址泄露到外链。
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache_control));
     headers.insert(
@@ -232,6 +287,10 @@ fn protocol_response_with_cache(
     response
 }
 
+/// 本协议请求的总入口（由 Tauri 注册为自定义协议 handler）。
+/// 防线顺序：只服务 "main" webview → 只收 GET → 禁 query → 静态 kit 白名单
+/// → /lib/ 其余一律 404 → 校验 id → 取文档（可等 3 秒竞态 put）。
+/// 阻塞注意：可能等待竞态 put，必须在非主线程跑。
 /// Blocking: may wait up to `wait` for the document. Run off the main thread.
 pub fn handle_artifact_request(
     store: &ArtifactDocumentStore,
@@ -239,6 +298,7 @@ pub fn handle_artifact_request(
     request: &Request<Vec<u8>>,
     wait: Duration,
 ) -> Response<Vec<u8>> {
+    // 其它 webview（浮层等）不允许访问：任何身份都要先过 label 这一关。
     if webview_label != ARTIFACT_WEBVIEW_LABEL {
         return protocol_response(StatusCode::FORBIDDEN, TEXT_CONTENT_TYPE, FORBIDDEN_BODY);
     }
@@ -249,6 +309,8 @@ pub fn handle_artifact_request(
             METHOD_NOT_ALLOWED_BODY,
         );
     }
+    // 带 query 的请求直接拒：我们铸造的加载 URL 不含 query/fragment，
+    // 出现即异常（也防止用 query 探测缓存/参数行为）。
     // Query/fragment are not part of the load URL we mint.
     if request.uri().query().is_some() {
         return protocol_response(
@@ -271,6 +333,7 @@ pub fn handle_artifact_request(
     if request.uri().path().starts_with("/lib/") {
         return protocol_response(StatusCode::NOT_FOUND, TEXT_CONTENT_TYPE, MISSING_DOCUMENT_BODY);
     }
+    // 错误响应是固定文本，绝不回显请求里的 id（防反射型内容注入）。
     let id = request.uri().path().strip_prefix('/').unwrap_or_default();
     if !is_valid_document_id(id) {
         return protocol_response(

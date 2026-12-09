@@ -137,6 +137,20 @@ INTERACT.lab = function (figure, spec) {
   });
   var presets = iArr(spec.presets, 8);
   var compute = iObj(spec.compute);
+  // Evaluate derived formulas in dependency order even if keys arrive sorted alphabetically.
+  var computeOrder = (function (map) {
+    var keys = Object.keys(map), has = {}, vis = {}, out = [], i;
+    for (i = 0; i < keys.length; i++) has[keys[i]] = 1;
+    function dfs(k) {
+      if (vis[k]) return;
+      vis[k] = 1;
+      var ids = String(map[k] == null ? '' : map[k]).match(/[a-zA-Z_]\w*/g) || [];
+      for (var j = 0; j < ids.length; j++) if (ids[j] !== k && has[ids[j]]) dfs(ids[j]);
+      out.push(k);
+    }
+    for (i = 0; i < keys.length; i++) dfs(keys[i]);
+    return out;
+  })(compute);
   var kpis = iArr(spec.kpis, 6);
   var view = iObj(spec.view);
   var values = {};
@@ -189,13 +203,21 @@ INTERACT.lab = function (figure, spec) {
     valSpans[s.id] = out;
   });
 
-  var activePreset = presets.length ? 0 : -1;
+  var activePreset = -1;
+  for (var pi = 0; pi < presets.length; pi++) {
+    var pv = iObj(iObj(presets[pi]).values), ok = 0, all = 1;
+    for (var pk in pv) if (own(pv, pk) && own(values, pk)) { ok = 1; if (Math.abs(values[pk] - iNum(pv[pk], 0)) > 1e-6) { all = 0; break; } }
+    if (ok && all) { activePreset = pi; break; }
+  }
   var lastEnv = {};
 
   function computeEnv() {
     var env = {};
     for (var k in values) if (own(values, k)) env[k] = values[k];
-    for (var ck in compute) if (own(compute, ck)) env[ck] = evalExpr(compute[ck], env);
+    for (var ci = 0; ci < computeOrder.length; ci++) {
+      var ck = computeOrder[ci];
+      env[ck] = evalExpr(compute[ck], env);
+    }
     lastEnv = env;
     return env;
   }

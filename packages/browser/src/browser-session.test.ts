@@ -998,4 +998,69 @@ describe('mirror lease vs agent claim', () => {
     expect(third.page.goto).not.toHaveBeenCalled();
     await session.close();
   });
+
+  it('does not let follow setViewport or passive pointer input replay a failed checkpoint', async () => {
+    const first = installWorkingBrowser();
+    first.page.evaluate.mockResolvedValue(true);
+    const session = createBrowserSession({ keepAlive: true });
+
+    await session.start('panel-1');
+    await session.navigate('https://slow.example/', { actor: 'user' });
+    await session.stop('panel-1');
+    expect(await session.suspendIdle(Date.now())).toEqual({ suspended: true });
+
+    const second = installWorkingBrowser();
+    second.page.goto.mockRejectedValueOnce(new Error('net::ERR_CONNECTION_TIMED_OUT'));
+    await expect(session.start('panel-2')).rejects.toThrow('net::ERR_CONNECTION_TIMED_OUT');
+    expect(second.page.goto).toHaveBeenCalledTimes(1);
+
+    // Follow-mode resize and passive move/wheel must not trigger another goto loop.
+    await expect(
+      session.setViewport({ width: 960, height: 700 }, { mode: 'follow', setBy: 'user', followLeaseId: 'panel-2' }),
+    ).resolves.toEqual({ width: 960, height: 700 });
+    await expect(
+      session.dispatchInput([{ type: 'mouse', action: 'move', x: 100, y: 120 }]),
+    ).resolves.toBeUndefined();
+    await expect(
+      session.dispatchInput([{ type: 'mouse', action: 'wheel', x: 100, y: 120, deltaX: 0, deltaY: 80 }]),
+    ).resolves.toBeUndefined();
+    expect(second.page.goto).toHaveBeenCalledTimes(1);
+    await session.close();
+  });
+
+  it('replays the last screencast frame on start when a static page has no new compositor frame', async () => {
+    const { page } = installWorkingBrowser();
+    let onFrame:
+      | ((frame: { data: Buffer; timestamp: number; viewportWidth: number; viewportHeight: number }) => void)
+      | undefined;
+    page.screencast.start.mockImplementation(
+      async (options?: {
+        onFrame?: (frame: {
+          data: Buffer;
+          timestamp: number;
+          viewportWidth: number;
+          viewportHeight: number;
+        }) => void;
+      }) => {
+        onFrame = options?.onFrame;
+        return { [Symbol.dispose](): void {} };
+      },
+    );
+    const session = createBrowserSession({ keepAlive: true });
+    const frames: unknown[] = [];
+    session.subscribe((event) => {
+      if (event.type === 'browser/frame') frames.push(event);
+    });
+
+    await session.start('panel-1');
+    onFrame?.({ data: Buffer.from('jpeg-1'), timestamp: 1, viewportWidth: 1280, viewportHeight: 800 });
+    expect(frames).toHaveLength(1);
+
+    await session.stop('panel-1');
+    await session.start('panel-2');
+    expect(frames).toHaveLength(2);
+    expect(page.screenshot).not.toHaveBeenCalled();
+
+    await session.close();
+  });
 });

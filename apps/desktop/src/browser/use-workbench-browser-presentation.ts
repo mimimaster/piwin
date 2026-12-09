@@ -78,6 +78,7 @@ export function useWorkbenchBrowserPresentation(input: {
   rightPanelOpen: boolean;
   rightPanelBrowser: boolean;
   rightDockedBodyVisible?: boolean;
+  rightPendingBrowser?: boolean;
   dockingState: WorkspaceState | null;
 }) {
   const { hostClient, sessionId } = input;

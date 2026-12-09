@@ -5,6 +5,8 @@ import {
   defaultDesktopUserAgent,
   hasSystemChrome,
   launchChromiumContext,
+  readPlaywrightChromiumVersion,
+  resolveChromeVersion,
   resolveDefaultBrowserLaunchTarget,
 } from './browser-launch.js';
 
@@ -123,5 +125,28 @@ describe('browser-launch stealth configuration', () => {
         resolvePlaywrightExecutable: () => '/pw/Google Chrome for Testing',
       }),
     ).toEqual({ channel: 'chrome' });
+  });
+
+  it('aligns macOS headless User-Agent version with bundled Playwright Chromium instead of system Chrome', () => {
+    const playwrightVersion = readPlaywrightChromiumVersion();
+    expect(playwrightVersion).toMatch(/^\d+\.\d+/);
+
+    expect(
+      resolveChromeVersion({
+        headless: true,
+        platform: 'darwin',
+        playwrightVersion: '149.0.7827.55',
+      }),
+    ).toBe('149.0.7827.55');
+
+    const ua = defaultDesktopUserAgent(
+      'darwin',
+      resolveChromeVersion({
+        headless: true,
+        platform: 'darwin',
+        playwrightVersion: '149.0.7827.55',
+      }),
+    );
+    expect(ua).toContain('Chrome/149.0.0.0');
   });
 });

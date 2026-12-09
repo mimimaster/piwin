@@ -112,4 +112,19 @@ describe('browser idle residency', () => {
     await residency.getPage();
     expect(page.goto).toHaveBeenCalledTimes(2);
   });
+
+  it('clears the checkpoint when goto times out after committing the target HTTP document', async () => {
+    const { residency, page, changed } = fixture();
+    await residency.suspendIdle(1000);
+    const timeoutError = new Error('page.goto: Timeout 15000ms exceeded.');
+    timeoutError.name = 'TimeoutError';
+    page.goto.mockRejectedValueOnce(timeoutError);
+    await expect(residency.getPage()).resolves.toBe(page);
+    expect(residency.hasPendingCheckpoint()).toBe(false);
+    expect(changed).toHaveBeenCalled();
+
+    // Subsequent page requests must reuse the live page without reloading it.
+    await residency.getPage();
+    expect(page.goto).toHaveBeenCalledTimes(1);
+  });
 });

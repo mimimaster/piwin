@@ -950,9 +950,21 @@ describe('ToolCallCard openable file paths', () => {
     });
 
     const card = container.querySelector<HTMLElement>('[data-testid="tool-call-card"]');
-    // Error cards auto-expand
+    // Error cards stay collapsed by default until clicked
+    expect(card?.classList.contains('is-expanded')).toBe(false);
+    expect(card?.querySelector('[data-testid="tool-call-err"]')).not.toBeNull();
+    // Must NOT render DiffCard or lazy diff request while collapsed or expanded
+    expect(container.querySelector('[data-testid="diff-card"]')).toBeNull();
+    expect(container.textContent).not.toContain('拒绝');
+    expect(container.textContent).not.toContain('接受');
+    expect(request).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="tool-call-error"]')).toBeNull();
+
+    act(() => {
+      card?.querySelector<HTMLElement>('.tool-call-summary')?.click();
+    });
+
     expect(card?.classList.contains('is-expanded')).toBe(true);
-    // Must NOT render DiffCard
     expect(container.querySelector('[data-testid="diff-card"]')).toBeNull();
     expect(container.textContent).not.toContain('拒绝');
     expect(container.textContent).not.toContain('接受');

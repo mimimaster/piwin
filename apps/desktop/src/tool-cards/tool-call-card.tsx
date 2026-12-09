@@ -211,12 +211,11 @@ export function ToolCallCard(props: ToolCallCardProps): ReactElement {
     Boolean(props.request);
   // Edits keep their diff closed: every one of a long chain's edits mounting a
   // highlighted DiffCard at once was most of the cost of opening 已工作.
-  // Failed bash/shell tools stay collapsed too so they only lazy-load on click.
+  // Failed tools stay collapsed too so error rows only expand/lazy-load on click.
   const autoExpand = terminalMustCollapse
     ? false
     : (props.defaultExpanded ??
       ((tool.status === 'running' && expandWhileRunning && hasExpandableBody) ||
-        (tool.status === 'error' && !isShellTool) ||
         (density === 'detailed' && hasExpandableBody)));
   const [internalExpanded, setInternalExpanded] = useState(autoExpand);
   const disclosureIntentRef = useRef<'automatic' | 'user-open' | 'user-closed'>('automatic');
@@ -239,10 +238,8 @@ export function ToolCallCard(props: ToolCallCardProps): ReactElement {
     }
     if (tool.status === 'running') {
       setInternalExpanded(expandWhileRunning && toolHasExpandableBody(tool));
-    } else if (tool.status === 'error' && !isShellTool) {
-      setInternalExpanded(true);
     } else if (
-      (tool.status === 'done' || (tool.status === 'error' && isShellTool)) &&
+      (tool.status === 'done' || tool.status === 'error') &&
       (density !== 'detailed' || !toolHasExpandableBody(tool))
     ) {
       setInternalExpanded(false);
@@ -254,7 +251,6 @@ export function ToolCallCard(props: ToolCallCardProps): ReactElement {
   }, [
     tool.status,
     tool.output,
-    isShellTool,
     density,
     props.collapseWhenTerminal,
     props.defaultExpanded,
