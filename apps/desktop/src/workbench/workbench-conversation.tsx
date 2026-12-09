@@ -111,6 +111,7 @@ export type WorkbenchTranscriptProps = {
   forkCountsByMessageId: Record<string, number>;
   branchPoints: TranscriptBranchPoint[];
   onJumpToHistoryAnchor: NonNullable<TranscriptViewportProps['onJumpToHistoryAnchor']>;
+  onLoadHistoryIndexRange?: TranscriptViewportProps['onLoadHistoryIndexRange'];
   onReturnToLatest: () => void;
   /** `keepMessageId`: the message on screen, which window eviction must keep. */
   onLoadOlder: (keepMessageId?: string) => Promise<void>;
@@ -187,6 +188,7 @@ export function WorkbenchTranscript(props: WorkbenchTranscriptProps): ReactEleme
     forkCountsByMessageId,
     branchPoints,
     onJumpToHistoryAnchor,
+    onLoadHistoryIndexRange,
     onReturnToLatest,
     onLoadOlder,
     onLoadEarlierWork,
@@ -273,6 +275,7 @@ export function WorkbenchTranscript(props: WorkbenchTranscriptProps): ReactEleme
         messages={visibleMessages}
         historyIndex={state.userMessageIndex}
         onJumpToHistoryAnchor={onJumpToHistoryAnchor}
+        onLoadHistoryIndexRange={onLoadHistoryIndexRange}
         historyViewActive={historyViewActive}
         onReturnToLatest={onReturnToLatest}
         canLoadOlder={canLoadOlderTranscript(state)}

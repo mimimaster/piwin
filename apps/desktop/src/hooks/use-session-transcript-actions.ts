@@ -11,6 +11,8 @@ import {
   SESSION_TRANSCRIPT_WINDOW_DEFAULT_BEFORE_ITEMS,
   SESSION_TRANSCRIPT_WINDOW_MAX_ITEMS,
   SESSION_USER_MESSAGE_INDEX_DEFAULT_TICKS,
+  SESSION_USER_MESSAGE_INDEX_MAX_TICKS,
+  SESSION_USER_MESSAGE_INDEX_MIN_TICKS,
 } from '@piwin/contracts';
 import type { HostClient } from '../host/host-client.js';
 import type { ChatUiAction, ChatUiState } from '../conversation/chat-reducer.js';
@@ -102,6 +104,36 @@ export function useSessionTranscriptActions(input: {
   const handleJumpToHistoryAnchor = useCallback(
     (anchor: SessionUserMessageAnchor) => handleJumpToTranscriptMessage(anchor.messageId),
     [handleJumpToTranscriptMessage],
+  );
+
+  const handleLoadUserMessageIndexRange = useCallback(
+    async (range: {
+      startOrdinal: number;
+      endOrdinal: number;
+    }): Promise<readonly SessionUserMessageAnchor[]> => {
+      const sessionId = stateRef.current.activeSessionId;
+      if (!sessionId) return [];
+      const requestedSpan = Math.max(1, range.endOrdinal - range.startOrdinal + 1);
+      const maximumTicks = Math.min(
+        SESSION_USER_MESSAGE_INDEX_MAX_TICKS,
+        Math.max(SESSION_USER_MESSAGE_INDEX_MIN_TICKS, requestedSpan),
+      );
+      const response = await hostClient.request({
+        type: 'session/user-message-index',
+        query: {
+          sessionId,
+          maximumTicks,
+          startOrdinal: range.startOrdinal,
+          endOrdinal: range.endOrdinal,
+        },
+      });
+      if (!response.success) {
+        throw new Error(response.error);
+      }
+      const data = response.data as SessionUserMessageIndexData;
+      return data.anchors;
+    },
+    [hostClient],
   );
 
   const handleReturnToLiveTranscript = useCallback((): void => {
@@ -228,6 +260,7 @@ export function useSessionTranscriptActions(input: {
     transcriptHistoryLoading,
     loadUserMessageIndex,
     handleJumpToHistoryAnchor,
+    handleLoadUserMessageIndexRange,
     handleJumpToTranscriptMessage,
     handleReturnToLiveTranscript,
     handleLoadOlderTranscript,

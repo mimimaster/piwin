@@ -29,6 +29,7 @@ import type { ChatMessageUi } from './chat-reducer';
 import type { SessionUserMessageAnchor, SessionUserMessageIndexData } from '@piwin/contracts';
 import { useTranscriptScroll } from '../hooks/use-transcript-scroll';
 import { HistoryTicksDrawer } from '../session/history-ticks-drawer';
+import type { HistoryTickRangeLoader } from '../session/use-history-tick-range-loader.js';
 import { TranscriptScrollProvider } from './transcript-scroll-port';
 import { useTranscriptReveal } from '../hooks/use-transcript-reveal.js';
 import { useTranscriptHistoryPaging } from '../hooks/use-transcript-history-paging.js';
@@ -50,6 +51,7 @@ export type TranscriptViewportProps = {
   messages?: ChatMessageUi[];
   historyIndex?: SessionUserMessageIndexData | null;
   onJumpToHistoryAnchor?: (anchor: SessionUserMessageAnchor) => Promise<void> | void;
+  onLoadHistoryIndexRange?: HistoryTickRangeLoader | undefined;
   /** A bounded anchor window is visible while the live tail stays resident. */
   historyViewActive?: boolean;
   onReturnToLatest?: () => void;
@@ -274,6 +276,7 @@ export function TranscriptViewport(props: TranscriptViewportProps): ReactElement
           messages={props.messages}
           historyIndex={props.historyIndex}
           onJumpToAnchor={handleJumpToHistoryAnchor}
+          onLoadRange={props.onLoadHistoryIndexRange}
           locale={locale}
         />
         <TranscriptFoldRail

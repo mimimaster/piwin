@@ -32,6 +32,19 @@ export type SessionUserMessageIndexQuery = {
    * Maximum number of visible anchors requested by the client.
    */
   maximumTicks: number;
+  /**
+   * 可选：仅返回指定零基序号闭区间 `[startOrdinal, endOrdinal]` 内的用户消息锚点。
+   * 必须与 `endOrdinal` 成对出现；用于超长会话下悬浮聚合刻度条时按需拉取完整条目。
+   *
+   * Optional inclusive 0-based ordinal range `[startOrdinal, endOrdinal]` to
+   * fetch exact anchors inside a collapsed rail cluster without loading the
+   * entire session.
+   */
+  startOrdinal?: number;
+  /**
+   * 可选：闭区间终点零基序号（含），必须与 `startOrdinal` 成对出现且不小于 `startOrdinal`。
+   */
+  endOrdinal?: number;
 };
 
 /**

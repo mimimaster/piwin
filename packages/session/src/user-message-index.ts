@@ -38,12 +38,34 @@ export function validateUserMessageIndexQuery(
       `User-message index tick limit must be between ${SESSION_USER_MESSAGE_INDEX_MIN_TICKS} and ${SESSION_USER_MESSAGE_INDEX_MAX_TICKS}`,
     );
   }
+  const { startOrdinal, endOrdinal } = query;
+  const hasStart = startOrdinal !== undefined;
+  const hasEnd = endOrdinal !== undefined;
+  if (hasStart !== hasEnd) {
+    throw new RangeError('User-message index startOrdinal and endOrdinal must be provided together');
+  }
+  if (startOrdinal !== undefined && endOrdinal !== undefined) {
+    if (
+      !Number.isSafeInteger(startOrdinal) ||
+      startOrdinal < 0 ||
+      !Number.isSafeInteger(endOrdinal) ||
+      endOrdinal < startOrdinal
+    ) {
+      throw new RangeError('User-message index ordinal range is invalid');
+    }
+  }
 }
 
 export function createUserMessageIndexData(input: {
   sessionId: string;
   revision: string;
   totalUserMessages: number;
+  /**
+   * Number of user messages expected inside the requested scope (equals
+   * `totalUserMessages` for full-session queries, or the in-range row count
+   * for ordinal-range queries).
+   */
+  scopedUserMessages?: number;
   maximumTicks: number;
   rows: readonly UserMessageIndexRow[];
   /** Marked turns by ordinal; each anchor carries the union over its span. */
@@ -60,11 +82,12 @@ export function createUserMessageIndexData(input: {
     }),
   );
   const fitted = fitAnchorsToByteBudget(anchors, input.maximumTicks);
+  const expectedAnchors = input.scopedUserMessages ?? input.totalUserMessages;
   return {
     sessionId: input.sessionId,
     revision: input.revision,
     totalUserMessages: input.totalUserMessages,
-    mode: input.totalUserMessages > anchors.length ? 'sampled' : fitted.mode,
+    mode: expectedAnchors > anchors.length ? 'sampled' : fitted.mode,
     anchors: fitted.anchors,
     anchorBytes: serializedAnchorBytes(fitted.anchors),
   };

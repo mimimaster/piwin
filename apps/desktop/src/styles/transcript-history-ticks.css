@@ -1,20 +1,22 @@
-/* Transcript: history tick rail and hover preview.
+/* Transcript: tiered history tick rail, fine-turn bubble, and interactive
+   cluster popover.
    Split out of region-transcript.css (one region, split by responsibility
    per AGENTS.md 3.2). Viewport, thread rhythm, and turn structure stay in
    region-transcript.css.
 
-   Deck rule: the hover preview is a flyout — surface-4, elev-4, no border
-   (frosted on the window material, window-material-overlays.css).
-   The tick rail itself is frameless; ticks are text-colored hairlines that
-   sit on the right edge, just inside the floating scrollbar, and grow
-   leftward into the stage. */
+   Deck rule: the hover preview / cluster popover is a flyout — surface-4,
+   elev-4, no border (frosted on the window material,
+   window-material-overlays.css).
+   The tick rail itself is frameless; ticks are text-colored hairlines (L0)
+   and thicker capsules (L1 20-turn / L2 100-turn+) that sit on the right
+   edge, just inside the floating scrollbar, and grow leftward into the stage. */
 
 .history-ticks-drawer {
   position: absolute;
   top: 48px;
   /* The box spans the height the rail may use; the drawer measures it to
-     merge dense ticks into segments (resolveHistoryTickCapacity). Only the
-     strip takes the pointer, so the empty box below it stays click-through. */
+     fold older turns into L1/L2 clusters so the rail never overflows. Only
+     the strip takes the pointer, so the empty box below stays click-through. */
   bottom: 16px;
   /* Clear the floating scrollbar (right: --s-2, 4px wide). */
   right: var(--s-5);
@@ -31,7 +33,7 @@
   /* Wave max width (HISTORY_TICK_WAVE_MAX_WIDTH_PX) + inward hover slack. */
   width: calc(24px + var(--s-3));
   box-sizing: border-box;
-  /* Pad / gap must match COLLAPSED_TICK_* in history-ticks-drawer.tsx. */
+  /* Pad / gap must match COLLAPSED_TICK_* in history-tick-geometry.ts. */
   padding: var(--history-tick-pad-y, 8px) 0 var(--history-tick-pad-y, 8px) var(--s-3);
   cursor: pointer;
   pointer-events: auto;
@@ -64,19 +66,19 @@
   width: 8px;
   height: 1px;
   border-radius: var(--r-pill);
-  /* One ink for every tick; state is carried by length and opacity only.
+  /* One ink for every tick; state is carried by length, thickness, and opacity.
      Quiet at rest so dozens of equal hairlines do not read as a comb. */
   background: var(--history-tick-ink, var(--text-1));
   opacity: 0.13;
   cursor: pointer;
   transform-origin: right center;
   transform: scaleX(1);
-  /* Ease both opacity and width. The tooltip/selection state (which message is
-     "hovered") still updates the instant the pointer crosses a tick, so an
-     eased width never desyncs the preview — it only softens the wave's own
-     motion, which read as a choppy pop with no transition at all. */
+  /* Ease opacity, width, and scale. The selection state updates the instant
+     the pointer crosses a tick, so eased motion softens the wave without
+     desyncing the preview. */
   transition:
     opacity var(--t-1) var(--ease-out),
+    width var(--t-2) var(--ease-out),
     height var(--t-1) var(--ease-out),
     margin var(--t-1) var(--ease-out),
     transform var(--t-2) var(--ease-out);
@@ -85,23 +87,75 @@
 .border-tick-line::before {
   content: '';
   position: absolute;
-  left: 0;
+  left: -8px;
   right: 0;
   top: -5px;
   bottom: -5px;
 }
 
-/* Reading position: the turn the viewport is in. Longer and darker at rest so
-   the ruler says "you are here". Inside the hover wave the inline scale and
-   opacity take over. */
+/* Subtle section separator when transitioning between tiers (L2 -> L1 -> L0).
+   Must match TIER_SECTION_GAP_PX in history-tick-geometry.ts. */
+.border-tick-line.has-tier-gap {
+  margin-top: var(--history-tier-gap, 6px);
+}
+
+/* L1 (20-turn) thick cluster bar: visually distinct pill that expands
+   leftward by width (not scaleX) so capsule endcaps stay crisp. */
+.border-tick-line.is-cluster {
+  width: 14px;
+  height: 4px;
+  opacity: 0.28;
+  transform: none;
+}
+
+.border-tick-line.is-cluster.is-reading {
+  width: 18px;
+  opacity: 0.56;
+  transform: none;
+}
+
+.border-tick-line.is-cluster.is-hovered,
+.border-tick-line.is-cluster:focus-visible {
+  width: 24px;
+  height: 4px;
+  margin-block: 0;
+  opacity: 0.85;
+  transform: none;
+}
+
+/* L2 (100-turn+) super-cluster bar for ultra-long sessions. */
+.border-tick-line.is-super {
+  width: 18px;
+  height: 5px;
+  opacity: 0.38;
+  transform: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--surface-4) 30%, transparent);
+}
+
+.border-tick-line.is-super.is-reading {
+  width: 21px;
+  opacity: 0.66;
+  transform: none;
+}
+
+.border-tick-line.is-super.is-hovered,
+.border-tick-line.is-super:focus-visible {
+  width: 24px;
+  height: 5px;
+  margin-block: 0;
+  opacity: 0.92;
+  transform: none;
+}
+
+/* Reading position for L0 fine ticks: longer and darker at rest so the ruler
+   says "you are here". Inside the hover wave the inline scale/opacity take over. */
 .border-tick-line.is-reading {
   transform: scaleX(1.75);
   opacity: 0.42;
 }
 
 /* Turn marks from the Host index tint the tick, highest priority only
-   (SESSION_USER_MESSAGE_TURN_MARKS order). Raised rest opacity so a marked
-   turn reads among quiet hairlines; the hover wave still takes over. */
+   (SESSION_USER_MESSAGE_TURN_MARKS order). */
 .border-tick-line[data-mark] {
   opacity: 0.6;
 }
@@ -126,17 +180,16 @@
   opacity: 0.85;
 }
 
-/* Keyboard focus mirrors the hover peak (HISTORY_TICK_WAVE_PROFILE[0]). */
+/* Keyboard focus mirrors the hover peak (HISTORY_TICK_WAVE_PROFILE[0]) for L0 fine ticks. */
 .border-tick-line:focus-visible {
   transform: scaleX(3);
   height: 2px;
   margin-block: -0.5px;
   opacity: 0.75;
-}
-
-.border-tick-line:focus-visible {
   outline: none;
 }
+
+/* ── Single-turn lightweight preview bubble (L0 fine ticks) ────────── */
 
 .history-message-bubble {
   position: fixed;
@@ -169,8 +222,6 @@
   }
 }
 
-/* Timestamp and ordinal share one meta row so the message text starts
-   higher and the card stays compact. */
 .history-bubble-header {
   display: flex;
   align-items: baseline;
@@ -211,4 +262,265 @@
   -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* ── Interactive 20-turn cluster popover (L1 / L2 thick bars) ──────── */
+
+.history-message-bubble--cluster {
+  pointer-events: auto;
+  width: min(332px, calc(100vw - 48px));
+  max-height: min(400px, calc(100vh - 28px));
+  padding: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Invisible hover bridge covering the gap between the popover's right edge
+   and the tick strip so horizontal pointer travel never drops hover. */
+.history-message-bubble--cluster::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  bottom: -12px;
+  right: -24px;
+  width: 24px;
+  pointer-events: auto;
+}
+
+.history-cluster-header {
+  align-items: center;
+  margin-bottom: 0;
+  padding: var(--s-4) var(--s-5) var(--s-3);
+  border-bottom: 1px solid color-mix(in srgb, var(--text-1) 8%, transparent);
+}
+
+.history-cluster-heading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.history-cluster-heading .history-bubble-time {
+  color: var(--text-1);
+  font-weight: 500;
+  font-size: var(--fs-chrome);
+}
+
+.history-cluster-count {
+  color: var(--text-4);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.history-cluster-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex: none;
+}
+
+.history-cluster-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-control, 4px);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.history-cluster-close:hover {
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  color: var(--text-1);
+}
+
+.history-message-bubble--cluster .history-bubble-marks {
+  margin: 0;
+  padding: var(--s-2) var(--s-5) 0;
+}
+
+.history-cluster-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid color-mix(in srgb, var(--text-1) 8%, transparent);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.history-cluster-subtabs::-webkit-scrollbar {
+  height: 0;
+}
+
+.history-cluster-subtab {
+  position: relative;
+  flex: none;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background var(--t-1) var(--ease-out),
+    color var(--t-1) var(--ease-out);
+}
+
+.history-cluster-subtab:hover {
+  background: color-mix(in srgb, var(--text-1) 7%, transparent);
+  color: var(--text-1);
+}
+
+.history-cluster-subtab.is-active {
+  background: color-mix(in srgb, var(--text-1) 12%, transparent);
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.history-cluster-subtab.has-reading::after {
+  content: '';
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--text-1);
+  vertical-align: middle;
+  opacity: 0.7;
+}
+
+.history-cluster-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-5);
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  border-bottom: 1px solid color-mix(in srgb, var(--text-1) 6%, transparent);
+}
+
+.history-cluster-status.is-error {
+  color: var(--coral);
+}
+
+.history-cluster-retry {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-control, 4px);
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  color: var(--text-1);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+
+.history-cluster-retry:hover {
+  background: color-mix(in srgb, var(--text-1) 14%, transparent);
+}
+
+.history-cluster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-2);
+  max-height: min(296px, calc(100vh - 132px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.history-cluster-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-control, 6px);
+  background: transparent;
+  color: var(--text-1);
+  text-align: left;
+  font-family: inherit;
+  font-size: var(--fs-chrome);
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background var(--t-1) var(--ease-out);
+}
+
+.history-cluster-item:hover,
+.history-cluster-item:focus-visible {
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  outline: none;
+}
+
+.history-cluster-item.is-reading {
+  background: color-mix(in srgb, var(--text-1) 11%, transparent);
+}
+
+.history-cluster-item-ordinal {
+  min-width: 28px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-cluster-item.is-reading .history-cluster-item-ordinal {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.history-cluster-item-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+
+.history-cluster-item-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.history-cluster-item-mark-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.history-cluster-item-mark-dot[data-mark='error'] {
+  background: var(--coral);
+}
+
+.history-cluster-item-mark-dot[data-mark='compaction'] {
+  background: var(--amber);
+}
+
+.history-cluster-item-mark-dot[data-mark='branch'] {
+  background: var(--sky);
+}
+
+.history-cluster-item-mark-dot[data-mark='artifact'] {
+  background: var(--iris);
+}
+
+.history-cluster-item-time {
+  font-size: var(--fs-micro);
+  color: var(--text-4);
+  font-variant-numeric: tabular-nums;
 }

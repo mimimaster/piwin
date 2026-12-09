@@ -156,7 +156,7 @@ describe('HistoryTicksDrawer component', () => {
     },
   ];
 
-  it('merges ticks into segments that fit a short rail and tints marked turns', () => {
+  it('folds ticks into thick cluster bars that fit a short rail, tints marked turns, and jumps to any member', () => {
     const anchors = Array.from({ length: 12 }, (_, ordinal) => ({
       messageId: `turn-${ordinal}`,
       ordinal,
@@ -167,7 +167,8 @@ describe('HistoryTicksDrawer component', () => {
       ...(ordinal === 4 ? { marks: ['artifact' as const] } : {}),
       ...(ordinal === 5 ? { marks: ['error' as const] } : {}),
     }));
-    // 50px of rail holds 4 ticks at the 11px pitch.
+    const onJumpToAnchor = vi.fn().mockResolvedValue(undefined);
+    // 50px of rail holds 3 thick cluster bars (4px height + 10px gap).
     const clientHeight = vi
       .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
       .mockImplementation(function (this: HTMLElement) {
@@ -177,6 +178,7 @@ describe('HistoryTicksDrawer component', () => {
       root?.render(
         <HistoryTicksDrawer
           locale="zh-CN"
+          onJumpToAnchor={onJumpToAnchor}
           historyIndex={{
             sessionId: 'session-dense',
             revision: 'rev-1',
@@ -192,23 +194,284 @@ describe('HistoryTicksDrawer component', () => {
 
     const ticks = Array.from(container?.querySelectorAll<HTMLElement>('.border-tick-line') ?? []);
     expect(ticks.map((tick) => tick.dataset.testid)).toEqual([
-      'history-tick-turn-0',
-      'history-tick-turn-3',
-      'history-tick-turn-6',
-      'history-tick-turn-9',
+      'history-tick-cluster-0-9',
+      'history-tick-turn-10',
+      'history-tick-turn-11',
     ]);
-    expect(ticks[1]?.dataset.mark).toBe('error');
-    expect(ticks[1]?.dataset.tickCount).toBe('3');
-    expect(ticks[0]?.dataset.mark).toBeUndefined();
+    expect(ticks[0]?.dataset.tier).toBe('cluster');
+    expect(ticks[0]?.dataset.mark).toBe('error');
+    expect(ticks[0]?.dataset.tickCount).toBe('10');
+    expect(ticks[1]?.dataset.tier).toBe('fine');
+    expect(ticks[1]?.dataset.mark).toBeUndefined();
     const drawer = container?.querySelector('[data-testid="history-ticks-drawer"]');
     expect(drawer?.getAttribute('data-history-segmented')).toBe('true');
 
     act(() => {
-      ticks[1]?.focus();
+      ticks[0]?.focus();
     });
-    expect(document.querySelector('.history-bubble-position')?.textContent).toBe('4–6 / 12');
+    expect(document.querySelector('.history-bubble-position')?.textContent).toBe('1–10 / 12');
     expect(document.querySelector('[data-testid="history-bubble-marks"]')?.textContent).toBe(
       '出错 · Artifact',
+    );
+    // Clicking any individual member inside the popover jumps straight to that turn.
+    const turn6Button = document.querySelector<HTMLButtonElement>(
+      '[data-testid="history-cluster-item-5"]',
+    );
+    expect(turn6Button).not.toBeNull();
+    act(() => {
+      turn6Button?.click();
+    });
+    expect(onJumpToAnchor).toHaveBeenCalledWith(anchors[5]);
+  });
+
+  it('folds the first 20 turns of a 35-turn session into an L1 thick bar with an interactive 20-turn popover', () => {
+    const anchors = Array.from({ length: 35 }, (_, ordinal) => ({
+      messageId: `turn-${ordinal}`,
+      ordinal,
+      createdAt: '2026-10-01T08:15:00Z',
+      preview: `第 ${ordinal + 1} 轮提问内容`,
+      spanStartOrdinal: ordinal,
+      spanEndOrdinal: ordinal,
+      ...(ordinal === 6 ? { marks: ['branch' as const] } : {}),
+    }));
+    const onJumpToAnchor = vi.fn().mockResolvedValue(undefined);
+    const clientHeight = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('history-ticks-drawer') ? 600 : 0;
+      });
+    act(() => {
+      root?.render(
+        <HistoryTicksDrawer
+          locale="zh-CN"
+          onJumpToAnchor={onJumpToAnchor}
+          historyIndex={{
+            sessionId: 'session-35',
+            revision: 'rev-35',
+            totalUserMessages: 35,
+            mode: 'exact',
+            anchors,
+            anchorBytes: 0,
+          }}
+        />,
+      );
+    });
+    clientHeight.mockRestore();
+
+    const ticks = Array.from(container?.querySelectorAll<HTMLElement>('.border-tick-line') ?? []);
+    expect(ticks).toHaveLength(16);
+    expect(ticks[0]?.dataset.tier).toBe('cluster');
+    expect(ticks[0]?.classList.contains('is-cluster')).toBe(true);
+    expect(ticks[0]?.dataset.tickCount).toBe('20');
+    expect(ticks[1]?.dataset.tier).toBe('fine');
+    expect(ticks[1]?.classList.contains('has-tier-gap')).toBe(true);
+
+    const rail = container?.querySelector<HTMLElement>('[data-testid="history-drawer-handle"]');
+    if (rail) {
+      vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({
+        top: 100,
+        left: 970,
+        right: 1000,
+        bottom: 500,
+        width: 30,
+        height: 400,
+        x: 970,
+        y: 100,
+        toJSON: () => ({}),
+      } as DOMRect);
+    }
+
+    // Hover the thick L1 bar: popover lists all 20 specific turns.
+    act(() => {
+      rail?.dispatchEvent(
+        new window.MouseEvent('mousemove', { bubbles: true, cancelable: true, clientY: 110 }),
+      );
+    });
+    const listItems = document.querySelectorAll('[data-testid^="history-cluster-item-"]');
+    expect(listItems).toHaveLength(20);
+    expect(listItems[6]?.textContent).toContain('#7');
+    expect(listItems[6]?.textContent).toContain('第 7 轮提问内容');
+
+    // Scrolling inside the popover list does NOT dismiss it.
+    const list = document.querySelector<HTMLElement>('[data-testid="history-cluster-list"]');
+    act(() => {
+      list?.dispatchEvent(new window.Event('scroll', { bubbles: false }));
+    });
+    expect(document.querySelector('[data-testid="history-message-bubble"]')).not.toBeNull();
+
+    // Clicking turn #7 jumps directly to turn-6 and dismisses the popover.
+    act(() => {
+      (listItems[6] as HTMLElement).click();
+    });
+    expect(onJumpToAnchor).toHaveBeenCalledWith(anchors[6]);
+    expect(document.querySelector('[data-testid="history-message-bubble"]')).toBeNull();
+  });
+
+  it('keeps the cluster popover open across the hover bridge and supports pinning + Escape close', () => {
+    vi.useFakeTimers();
+    try {
+      const anchors = Array.from({ length: 35 }, (_, ordinal) => ({
+        messageId: `turn-${ordinal}`,
+        ordinal,
+        createdAt: '2026-10-01T08:15:00Z',
+        preview: `turn ${ordinal + 1}`,
+        spanStartOrdinal: ordinal,
+        spanEndOrdinal: ordinal,
+      }));
+      const clientHeight = vi
+        .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.classList.contains('history-ticks-drawer') ? 600 : 0;
+        });
+      act(() => {
+        root?.render(
+          <HistoryTicksDrawer
+            locale="zh-CN"
+            historyIndex={{
+              sessionId: 'session-bridge',
+              revision: 'rev-1',
+              totalUserMessages: 35,
+              mode: 'exact',
+              anchors,
+              anchorBytes: 0,
+            }}
+          />,
+        );
+      });
+      clientHeight.mockRestore();
+
+      const rail = container?.querySelector<HTMLElement>('[data-testid="history-drawer-handle"]');
+      if (rail) {
+        vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({
+          top: 100,
+          left: 970,
+          right: 1000,
+          bottom: 500,
+          width: 30,
+          height: 400,
+          x: 970,
+          y: 100,
+          toJSON: () => ({}),
+        } as DOMRect);
+      }
+
+      act(() => {
+        rail?.dispatchEvent(
+          new window.MouseEvent('mousemove', { bubbles: true, cancelable: true, clientY: 110 }),
+        );
+      });
+      const popover = document.querySelector<HTMLElement>('[data-testid="history-message-bubble"]');
+      expect(popover).not.toBeNull();
+
+      // Leave the rail and enter the popover within the hover-bridge grace delay.
+      act(() => {
+        rail?.dispatchEvent(new window.MouseEvent('mouseleave', { bubbles: false }));
+        vi.advanceTimersByTime(60);
+        popover?.dispatchEvent(new window.MouseEvent('mouseenter', { bubbles: false }));
+        vi.advanceTimersByTime(300);
+      });
+      expect(document.querySelector('[data-testid="history-message-bubble"]')).not.toBeNull();
+
+      // Pin by clicking the thick bar, then close via Escape.
+      const clusterTick = container?.querySelector<HTMLElement>(
+        '[data-testid="history-tick-cluster-0-19"]',
+      );
+      act(() => {
+        clusterTick?.click();
+      });
+      expect(
+        document
+          .querySelector('[data-testid="history-message-bubble"]')
+          ?.getAttribute('data-cluster-pinned'),
+      ).toBe('true');
+
+      act(() => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }));
+      });
+      expect(document.querySelector('[data-testid="history-message-bubble"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('promotes 500-turn sessions to L2 super bars with 20-turn sub-tabs and lazy-loads exact ranges', async () => {
+    // 100 sampled anchors covering 500 turns (5 turns per sampled anchor).
+    const sampledAnchors = Array.from({ length: 100 }, (_, i) => ({
+      messageId: `turn-${i * 5}`,
+      ordinal: i * 5,
+      createdAt: '2026-10-01T08:15:00Z',
+      preview: `sampled ${i * 5}`,
+      spanStartOrdinal: i * 5,
+      spanEndOrdinal: i * 5 + 4,
+    }));
+    const onLoadRange = vi.fn(
+      async ({ startOrdinal, endOrdinal }: { startOrdinal: number; endOrdinal: number }) =>
+        Array.from({ length: endOrdinal - startOrdinal + 1 }, (_, offset) => {
+          const ordinal = startOrdinal + offset;
+          return {
+            messageId: `exact-turn-${ordinal}`,
+            ordinal,
+            createdAt: '2026-10-01T08:15:00Z',
+            preview: `exact message ${ordinal + 1}`,
+            spanStartOrdinal: ordinal,
+            spanEndOrdinal: ordinal,
+          };
+        }),
+    );
+    const onJumpToAnchor = vi.fn().mockResolvedValue(undefined);
+    const clientHeight = vi
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('history-ticks-drawer') ? 400 : 0;
+      });
+    await act(async () => {
+      root?.render(
+        <HistoryTicksDrawer
+          locale="zh-CN"
+          onJumpToAnchor={onJumpToAnchor}
+          onLoadRange={onLoadRange}
+          historyIndex={{
+            sessionId: 'session-500',
+            revision: 'rev-500',
+            totalUserMessages: 500,
+            mode: 'sampled',
+            anchors: sampledAnchors,
+            anchorBytes: 0,
+          }}
+        />,
+      );
+      await Promise.resolve();
+    });
+    clientHeight.mockRestore();
+
+    const superTick = container?.querySelector<HTMLElement>('[data-tier="super"]');
+    expect(superTick).not.toBeNull();
+
+    // Open the L2 super bar: displays 20-turn sub-tabs and lazy-loads [0, 19].
+    await act(async () => {
+      superTick?.click();
+      await Promise.resolve();
+    });
+    expect(onLoadRange).toHaveBeenCalledWith({ startOrdinal: 0, endOrdinal: 19 });
+    const subtabs = document.querySelectorAll('[data-testid^="history-cluster-subtab-"]');
+    expect(subtabs.length).toBeGreaterThanOrEqual(5);
+    expect(document.querySelectorAll('[data-testid^="history-cluster-item-"]')).toHaveLength(20);
+
+    // Switch to the second 20-turn sub-tab (21–40): lazy-loads [20, 39] and jumps to #25.
+    await act(async () => {
+      (subtabs[1] as HTMLElement).click();
+      await Promise.resolve();
+    });
+    expect(onLoadRange).toHaveBeenCalledWith({ startOrdinal: 20, endOrdinal: 39 });
+    const turn25Button = document.querySelector<HTMLButtonElement>(
+      '[data-testid="history-cluster-item-24"]',
+    );
+    expect(turn25Button?.textContent).toContain('#25');
+    act(() => {
+      turn25Button?.click();
+    });
+    expect(onJumpToAnchor).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: 'exact-turn-24', ordinal: 24 }),
     );
   });
 

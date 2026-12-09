@@ -52,24 +52,57 @@ type TranscriptCursorPayload = {
   maximumBytes: number;
 };
 
-function readExactUserMessageIndexRows(db: DatabaseSync, sessionId: string): UserMessageIndexRow[] {
-  const rows = db
-    .prepare(
-      withActivePath(
-        `SELECT transcript_message.id, created_at, substr(text, 1, ?) AS preview,
-                ROW_NUMBER() OVER (ORDER BY sequence) - 1 AS ordinal
-         FROM transcript_message
-         JOIN active_path ON transcript_message.id = active_path.id
-         WHERE role = 'user' AND length(trim(text)) > 0
-         ORDER BY sequence ASC`,
-      ),
-    )
-    .all(sessionId, SESSION_USER_MESSAGE_PREVIEW_CHARS + 1) as unknown as Array<{
-    id: string;
-    created_at: string;
-    preview: string;
-    ordinal: number;
-  }>;
+function readExactUserMessageIndexRows(
+  db: DatabaseSync,
+  sessionId: string,
+  range?: { startOrdinal: number; endOrdinal: number },
+): UserMessageIndexRow[] {
+  const rows = range
+    ? (db
+        .prepare(
+          withActivePath(
+            `, user_rows AS (
+             SELECT transcript_message.id AS id, created_at,
+                    substr(text, 1, ?) AS preview,
+                    ROW_NUMBER() OVER (ORDER BY sequence) - 1 AS ordinal
+             FROM transcript_message
+             JOIN active_path ON transcript_message.id = active_path.id
+             WHERE role = 'user' AND length(trim(text)) > 0
+           )
+           SELECT id, created_at, preview, ordinal
+           FROM user_rows
+           WHERE ordinal >= ? AND ordinal <= ?
+           ORDER BY ordinal ASC`,
+          ),
+        )
+        .all(
+          sessionId,
+          SESSION_USER_MESSAGE_PREVIEW_CHARS + 1,
+          range.startOrdinal,
+          range.endOrdinal,
+        ) as unknown as Array<{
+        id: string;
+        created_at: string;
+        preview: string;
+        ordinal: number;
+      }>)
+    : (db
+        .prepare(
+          withActivePath(
+            `SELECT transcript_message.id, created_at, substr(text, 1, ?) AS preview,
+                    ROW_NUMBER() OVER (ORDER BY sequence) - 1 AS ordinal
+             FROM transcript_message
+             JOIN active_path ON transcript_message.id = active_path.id
+             WHERE role = 'user' AND length(trim(text)) > 0
+             ORDER BY sequence ASC`,
+          ),
+        )
+        .all(sessionId, SESSION_USER_MESSAGE_PREVIEW_CHARS + 1) as unknown as Array<{
+        id: string;
+        created_at: string;
+        preview: string;
+        ordinal: number;
+      }>);
   return rows.map((row) => ({
     messageId: row.id,
     createdAt: row.created_at,
@@ -84,48 +117,57 @@ function readSampledUserMessageIndexRows(
   db: DatabaseSync,
   sessionId: string,
   maximumTicks: number,
+  range?: { startOrdinal: number; endOrdinal: number },
 ): UserMessageIndexRow[] {
-  const rows = db
-    .prepare(
-      withActivePath(
-        `, user_rows AS (
-         SELECT sequence, transcript_message.id AS id,
-                ROW_NUMBER() OVER (ORDER BY sequence) - 1 AS ordinal,
-                COUNT(*) OVER () AS total
-         FROM transcript_message
-         JOIN active_path ON transcript_message.id = active_path.id
-         WHERE role = 'user' AND length(trim(text)) > 0
-       ), bucketed AS (
-         SELECT *, CAST(ordinal * ? / total AS INTEGER) AS bucket
-         FROM user_rows
-       ), representatives AS (
-         SELECT bucket, MIN(ordinal) AS span_start_ordinal,
-                MAX(ordinal) AS span_end_ordinal,
-                MIN(ordinal) AS representative_ordinal
-         FROM bucketed
-         GROUP BY bucket
-         ORDER BY bucket
-         LIMIT ?
-       )
-       SELECT source.id, message.created_at,
-              substr(message.text, 1, ?) AS preview,
-              source.ordinal,
-              representatives.span_start_ordinal,
-              representatives.span_end_ordinal
-       FROM representatives
-       JOIN bucketed AS source
-         ON source.ordinal = representatives.representative_ordinal
-       JOIN transcript_message AS message
-         ON message.sequence = source.sequence
-       ORDER BY source.ordinal ASC`,
-      ),
-    )
-    .all(
-      sessionId,
-      maximumTicks,
-      maximumTicks,
-      SESSION_USER_MESSAGE_PREVIEW_CHARS + 1,
-    ) as unknown as Array<{
+  const rangeClause = range ? 'WHERE ordinal >= ? AND ordinal <= ?' : '';
+  const sql = withActivePath(
+    `, all_user_rows AS (
+       SELECT sequence, transcript_message.id AS id,
+              ROW_NUMBER() OVER (ORDER BY sequence) - 1 AS ordinal
+       FROM transcript_message
+       JOIN active_path ON transcript_message.id = active_path.id
+       WHERE role = 'user' AND length(trim(text)) > 0
+     ), scoped_rows AS (
+       SELECT sequence, id, ordinal,
+              ROW_NUMBER() OVER (ORDER BY ordinal) - 1 AS local_ordinal,
+              COUNT(*) OVER () AS total
+       FROM all_user_rows
+       ${rangeClause}
+     ), bucketed AS (
+       SELECT *, CAST(local_ordinal * ? / total AS INTEGER) AS bucket
+       FROM scoped_rows
+     ), representatives AS (
+       SELECT bucket, MIN(ordinal) AS span_start_ordinal,
+              MAX(ordinal) AS span_end_ordinal,
+              MIN(ordinal) AS representative_ordinal
+       FROM bucketed
+       GROUP BY bucket
+       ORDER BY bucket
+       LIMIT ?
+     )
+     SELECT source.id, message.created_at,
+            substr(message.text, 1, ?) AS preview,
+            source.ordinal,
+            representatives.span_start_ordinal,
+            representatives.span_end_ordinal
+     FROM representatives
+     JOIN bucketed AS source
+       ON source.ordinal = representatives.representative_ordinal
+     JOIN transcript_message AS message
+       ON message.sequence = source.sequence
+     ORDER BY source.ordinal ASC`,
+  );
+  const params = range
+    ? [
+        sessionId,
+        range.startOrdinal,
+        range.endOrdinal,
+        maximumTicks,
+        maximumTicks,
+        SESSION_USER_MESSAGE_PREVIEW_CHARS + 1,
+      ]
+    : [sessionId, maximumTicks, maximumTicks, SESSION_USER_MESSAGE_PREVIEW_CHARS + 1];
+  const rows = db.prepare(sql).all(...params) as unknown as Array<{
     id: string;
     created_at: string;
     preview: string;
@@ -505,14 +547,24 @@ export function createTranscriptPagesOps(
         ensureOpen();
         validateUserMessageIndexQuery(query, options.sessionId);
         const totalUserMessages = countPathIndexedUserMessages(db, options.sessionId);
+        const range =
+          query.startOrdinal !== undefined && query.endOrdinal !== undefined
+            ? { startOrdinal: query.startOrdinal, endOrdinal: query.endOrdinal }
+            : undefined;
+        const scopedUserMessages = range
+          ? Math.max(0, Math.min(totalUserMessages - 1, range.endOrdinal) - range.startOrdinal + 1)
+          : totalUserMessages;
         const rows =
-          totalUserMessages <= query.maximumTicks
-            ? readExactUserMessageIndexRows(db, options.sessionId)
-            : readSampledUserMessageIndexRows(db, options.sessionId, query.maximumTicks);
+          scopedUserMessages === 0
+            ? []
+            : scopedUserMessages <= query.maximumTicks
+              ? readExactUserMessageIndexRows(db, options.sessionId, range)
+              : readSampledUserMessageIndexRows(db, options.sessionId, query.maximumTicks, range);
         return createUserMessageIndexData({
           sessionId: options.sessionId,
           revision: transcriptRevisionToken(options.sessionId, currentUserMessageRevision()),
           totalUserMessages,
+          scopedUserMessages,
           maximumTicks: query.maximumTicks,
           rows,
           turnMarks: readTurnMarks(transcriptRevisionToken(options.sessionId, currentRevision())),

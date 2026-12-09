@@ -262,6 +262,17 @@ export function isSafeRemoteCommand(command: HostCommand): boolean {
     case 'session/user-message-index': {
       const query: unknown = command.query;
       if (!isRecord(query)) return false;
+      const hasStart = query.startOrdinal !== undefined;
+      const hasEnd = query.endOrdinal !== undefined;
+      if (hasStart !== hasEnd) return false;
+      const rangeValid =
+        !hasStart ||
+        (typeof query.startOrdinal === 'number' &&
+          Number.isSafeInteger(query.startOrdinal) &&
+          query.startOrdinal >= 0 &&
+          typeof query.endOrdinal === 'number' &&
+          Number.isSafeInteger(query.endOrdinal) &&
+          query.endOrdinal >= query.startOrdinal);
       return (
         typeof query.sessionId === 'string' &&
         query.sessionId.length > 0 &&
@@ -269,7 +280,8 @@ export function isSafeRemoteCommand(command: HostCommand): boolean {
         typeof query.maximumTicks === 'number' &&
         Number.isSafeInteger(query.maximumTicks) &&
         query.maximumTicks >= SESSION_USER_MESSAGE_INDEX_MIN_TICKS &&
-        query.maximumTicks <= SESSION_USER_MESSAGE_INDEX_MAX_TICKS
+        query.maximumTicks <= SESSION_USER_MESSAGE_INDEX_MAX_TICKS &&
+        rangeValid
       );
     }
     case 'session/transcript-window': {

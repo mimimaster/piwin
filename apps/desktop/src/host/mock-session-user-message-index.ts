@@ -20,37 +20,65 @@ export function createMockSessionUserMessageIndex(
   ) {
     throw new Error('Mock user-message index tick limit is invalid');
   }
+  const { startOrdinal, endOrdinal } = query;
+  if ((startOrdinal === undefined) !== (endOrdinal === undefined)) {
+    throw new Error('Mock user-message index ordinal range is incomplete');
+  }
+  if (
+    startOrdinal !== undefined &&
+    endOrdinal !== undefined &&
+    (!Number.isSafeInteger(startOrdinal) ||
+      startOrdinal < 0 ||
+      !Number.isSafeInteger(endOrdinal) ||
+      endOrdinal < startOrdinal)
+  ) {
+    throw new Error('Mock user-message index ordinal range is invalid');
+  }
   const userMessages = messages.filter(
     (message) => message.role === 'user' && message.text.trim().length > 0,
   );
+  const scopedStart = startOrdinal ?? 0;
+  const scopedEnd =
+    endOrdinal !== undefined ? Math.min(userMessages.length - 1, endOrdinal) : userMessages.length - 1;
+  const scopedEntries =
+    scopedStart > scopedEnd
+      ? []
+      : userMessages
+          .slice(scopedStart, scopedEnd + 1)
+          .map((message, offset) => ({ message, ordinal: scopedStart + offset }));
   const anchors =
-    userMessages.length <= query.maximumTicks
-      ? userMessages.map((message, ordinal) => createAnchor(message, ordinal, ordinal, ordinal))
-      : sampleAnchors(userMessages, query.maximumTicks);
+    scopedEntries.length <= query.maximumTicks
+      ? scopedEntries.map(({ message, ordinal }) => createAnchor(message, ordinal, ordinal, ordinal))
+      : sampleScopedAnchors(scopedEntries, query.maximumTicks);
   return {
     sessionId: query.sessionId,
     revision: mockUserMessageRevision(userMessages),
     totalUserMessages: userMessages.length,
-    mode: userMessages.length <= query.maximumTicks ? 'exact' : 'sampled',
+    mode: scopedEntries.length <= query.maximumTicks ? 'exact' : 'sampled',
     anchors,
     anchorBytes: new TextEncoder().encode(JSON.stringify(anchors)).byteLength,
   };
 }
 
-function sampleAnchors(
-  messages: readonly SessionTranscriptMessage[],
+function sampleScopedAnchors(
+  entries: ReadonlyArray<{ message: SessionTranscriptMessage; ordinal: number }>,
   maximumTicks: number,
 ): SessionUserMessageAnchor[] {
   const anchors: SessionUserMessageAnchor[] = [];
   for (let index = 0; index < maximumTicks; index += 1) {
-    const spanStartOrdinal = Math.floor((index * messages.length) / maximumTicks);
-    const spanEndOrdinal = Math.max(
-      spanStartOrdinal,
-      Math.floor(((index + 1) * messages.length) / maximumTicks) - 1,
+    const startIdx = Math.floor((index * entries.length) / maximumTicks);
+    const endIdx = Math.max(startIdx, Math.floor(((index + 1) * entries.length) / maximumTicks) - 1);
+    const representative = entries[startIdx];
+    const endEntry = entries[endIdx];
+    if (!representative || !endEntry) continue;
+    anchors.push(
+      createAnchor(
+        representative.message,
+        representative.ordinal,
+        representative.ordinal,
+        endEntry.ordinal,
+      ),
     );
-    const representative = messages[spanStartOrdinal];
-    if (!representative) continue;
-    anchors.push(createAnchor(representative, spanStartOrdinal, spanStartOrdinal, spanEndOrdinal));
   }
   return anchors;
 }

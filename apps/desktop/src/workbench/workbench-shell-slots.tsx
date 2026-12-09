@@ -121,7 +121,7 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
   } = model;
   const { handleBackendUserInputResolve, handleExtensionUiResolve, handleForkSession, handleGenerateWalkthrough } = model;
   const { handleInspectSubagent, handleInterventionCancel, handleInterventionEdit } = model;
-  const { handleJumpToHistoryAnchor, handleJumpToTranscriptMessage } = model;
+  const { handleJumpToHistoryAnchor, handleLoadUserMessageIndexRange, handleJumpToTranscriptMessage } = model;
   const { handleLoadNewerTranscript, handleLoadOlderTranscript, handleMessageFeedback } = model;
   const { handleOpenArtifactCanvas, handleOpenDiff, handleOpenDocument, handleOpenProject } = model;
   const { handleOpenWorkspaceClick, handlePermission, handlePlanAction, handlePlanExecute } = model;
@@ -148,6 +148,7 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
     phone: layoutMode === 'phone', rightPanelOpen,
     rightPanelBrowser: rightPanelTab !== null && rightPanelTabKind(rightPanelTab) === 'browser',
     rightDockedBodyVisible: dockingWorkspace.rightHost.bodyVisible,
+    rightPendingBrowser: dockingActive && dockingWorkspace.rightHost.pendingTool === 'browser',
     dockingState: dockingEnabled ? dockingWorkspace.state : null,
   });
   const browserClient = browserPresentation.client;
@@ -559,6 +560,7 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
             forkCountsByMessageId={forkCountsByMessageId}
             branchPoints={branchPoints}
             onJumpToHistoryAnchor={handleJumpToHistoryAnchor}
+            onLoadHistoryIndexRange={handleLoadUserMessageIndexRange}
             onLoadEarlierWork={handleJumpToTranscriptMessage}
             onReturnToLatest={handleReturnToLiveTranscript}
             onLoadOlder={handleLoadOlderTranscript}

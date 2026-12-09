@@ -1204,6 +1204,65 @@ describe('SessionTranscriptStore', () => {
       spanStartOrdinal: 0,
     });
     expect(indexed.anchors[15]?.spanEndOrdinal).toBe(299);
+
+    // Fetch exact 20-turn slice inside the sampled 300-turn session.
+    const firstSlice = await store.userMessageIndex({
+      sessionId: 'session-user-index-sampled',
+      maximumTicks: 20,
+      startOrdinal: 0,
+      endOrdinal: 19,
+    });
+    expect(firstSlice.mode).toBe('exact');
+    expect(firstSlice.totalUserMessages).toBe(300);
+    expect(firstSlice.anchors).toHaveLength(20);
+    expect(firstSlice.anchors[0]).toMatchObject({
+      messageId: 'user-0',
+      ordinal: 0,
+      spanStartOrdinal: 0,
+      spanEndOrdinal: 0,
+    });
+    expect(firstSlice.anchors[19]).toMatchObject({
+      messageId: 'user-19',
+      ordinal: 19,
+      spanStartOrdinal: 19,
+      spanEndOrdinal: 19,
+    });
+
+    const middleSlice = await store.userMessageIndex({
+      sessionId: 'session-user-index-sampled',
+      maximumTicks: 20,
+      startOrdinal: 40,
+      endOrdinal: 59,
+    });
+    expect(middleSlice.mode).toBe('exact');
+    expect(middleSlice.anchors.map((anchor) => anchor.ordinal)).toEqual(
+      Array.from({ length: 20 }, (_, offset) => 40 + offset),
+    );
+
+    const outOfBounds = await store.userMessageIndex({
+      sessionId: 'session-user-index-sampled',
+      maximumTicks: 16,
+      startOrdinal: 400,
+      endOrdinal: 419,
+    });
+    expect(outOfBounds.mode).toBe('exact');
+    expect(outOfBounds.anchors).toEqual([]);
+
+    await expect(
+      store.userMessageIndex({
+        sessionId: 'session-user-index-sampled',
+        maximumTicks: 16,
+        startOrdinal: 0,
+      }),
+    ).rejects.toThrow(RangeError);
+    await expect(
+      store.userMessageIndex({
+        sessionId: 'session-user-index-sampled',
+        maximumTicks: 16,
+        startOrdinal: 20,
+        endOrdinal: 10,
+      }),
+    ).rejects.toThrow(RangeError);
     store.close();
   });
 
