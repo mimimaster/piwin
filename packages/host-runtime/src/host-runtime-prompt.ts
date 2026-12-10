@@ -9,7 +9,9 @@ import type { MediaAttachmentRef, PromptAttachment, PromptInput } from '@piwin/c
 import { formatTextModelWebElementInjection, isSubscriptionProvider } from '@piwin/contracts';
 import {
   assertInsideMediaRoot,
+  canExtractAttachmentText,
   extractAttachmentText,
+  formatAttachedFileReferenceInjection,
   formatAttachmentTextInjection,
 } from '@piwin/media';
 import {
@@ -34,6 +36,7 @@ import type { HostRuntimeKernel } from './host-runtime-kernel.js';
 import {
   isNativeImageAttachment,
   isTextualAttachment,
+  resolveMediaContentKind,
   stripMediaAttachments,
   validateMediaAttachment,
 } from './prompt-media-attachments.js';
@@ -102,12 +105,28 @@ export async function buildModelPromptInput(
       if (signal?.aborted) {
         throw new Error('prompt preparation aborted');
       }
-      const extracted = await extractAttachmentText(
-        mediaAttachment.path,
-        mediaAttachment.mimeType,
-        mediaAttachment.name !== undefined ? { name: mediaAttachment.name } : undefined,
-      );
-      extractedTextInjections.push(formatAttachmentTextInjection(extracted));
+      if (
+        canExtractAttachmentText(
+          mediaAttachment.mimeType,
+          resolveMediaContentKind(mediaAttachment),
+        )
+      ) {
+        const extracted = await extractAttachmentText(
+          mediaAttachment.path,
+          mediaAttachment.mimeType,
+          mediaAttachment.name !== undefined ? { name: mediaAttachment.name } : undefined,
+        );
+        extractedTextInjections.push(formatAttachmentTextInjection(extracted));
+      } else {
+        extractedTextInjections.push(
+          formatAttachedFileReferenceInjection({
+            ...(mediaAttachment.name !== undefined ? { name: mediaAttachment.name } : {}),
+            path: mediaAttachment.path,
+            mimeType: mediaAttachment.mimeType,
+            byteSize: mediaAttachment.byteSize,
+          }),
+        );
+      }
     } else if (isNativeImageAttachment(mediaAttachment)) {
       imageMedia.push(mediaAttachment);
     }

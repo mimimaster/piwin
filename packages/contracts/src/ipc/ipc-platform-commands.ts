@@ -277,6 +277,8 @@ export type PlatformHostCommand =
       type: 'extensions/set_enabled';
       extensionId: string;
       enabled: boolean;
+      /** Selects the managed registry or the discovery config when the id exists in both. */
+      managed?: boolean;
     }
   | {
       id?: string;

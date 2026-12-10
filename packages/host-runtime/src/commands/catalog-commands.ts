@@ -357,7 +357,9 @@ export async function handleCatalogCommand(
     case 'extensions/set_enabled': {
       const rootDir = getPiwinRoot(context.piwinRoot);
       const extensionStore = createExtensionRevisionStore(rootDir);
-      const managedRecord = await extensionStore.getRecord(command.extensionId);
+      const managedRecord = command.managed === false
+        ? undefined
+        : await extensionStore.getRecord(command.extensionId);
       if (managedRecord) {
         const registry = await extensionStore.setEnabled(command.extensionId, command.enabled);
         await pushExtensionCatalog(context, rootDir, registry.revision);
@@ -369,6 +371,9 @@ export async function handleCatalogCommand(
           managed: true,
           registryRevision: registry.revision,
         });
+      }
+      if (command.managed === true) {
+        return fail(requestId, 'extensions/set_enabled', `Managed extension not found: ${command.extensionId}`);
       }
       const config = await loadPiwinConfig(rootDir);
       const extensionsConfig = config.extensions ?? {

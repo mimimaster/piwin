@@ -87,7 +87,7 @@ export function ComposerDock(props: ComposerDockProps): ReactElement {
       <ExtensionSurfaceStrip surface={props.extensionSurface} placement="aboveEditor" />
       <ComposerCard {...props} contextInToolbar={contextInToolbar} />
       <ExtensionSurfaceStrip surface={props.extensionSurface} placement="belowEditor" />
-      {contextInToolbar ? null : <ComposerStatsLine
+      {contextInToolbar || props.layoutMode === 'centered' ? null : <ComposerStatsLine
         totals={props.sessionUsageTotals ?? null}
         lastRequest={props.contextRingView?.lastRequest}
         extensionSurface={props.extensionSurface}

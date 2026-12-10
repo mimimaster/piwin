@@ -144,8 +144,8 @@ export function useBrowserSessionLease(input: {
         ) {
           return;
         }
-        // Keep authoritative page/control metadata fresh while pictures are
-        // parked. Otherwise a closed page can linger as a phantom mini.
+        // Keep page/control metadata fresh for the phone activity chip and
+        // for a later reopen while pictures are parked.
         if (message.type === 'browser/state' || message.type === 'browser/controller') {
           dispatch({ type: 'host-push', message });
         }

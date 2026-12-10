@@ -47,4 +47,40 @@ describe('attachment classification', () => {
     expect(inferAttachmentMimeType('clipboard.bin', '', heicHeader)).toBe('image/heic');
     expect(inferAttachmentMimeType('clipboard.bin', '', heifHeader)).toBe('image/heif');
   });
+
+  it('recognizes Office documents, archives, audio/video, and data files', () => {
+    expect(inferAttachmentMimeType('spec.doc', 'application/msword')).toBe('application/msword');
+    expect(inferAttachmentMimeType('spec.docx')).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    expect(inferAttachmentMimeType('budget.xlsx')).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    expect(inferAttachmentMimeType('deck.pptx')).toBe(
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    );
+    expect(inferAttachmentMimeType('bundle.zip', 'application/zip')).toBe('application/zip');
+    expect(inferAttachmentMimeType('backup.tar')).toBe('application/x-tar');
+    expect(inferAttachmentMimeType('logs.gz')).toBe('application/gzip');
+    expect(inferAttachmentMimeType('archive.7z')).toBe('application/x-7z-compressed');
+    expect(inferAttachmentMimeType('archive.rar')).toBe('application/vnd.rar');
+    expect(inferAttachmentMimeType('voice.mp3')).toBe('audio/mpeg');
+    expect(inferAttachmentMimeType('clip.mp4')).toBe('video/mp4');
+    expect(inferAttachmentMimeType('app.sqlite')).toBe('application/vnd.sqlite3');
+
+    expect(attachmentContentKindForFile('spec.doc')).toBe('document');
+    expect(attachmentContentKindForFile('bundle.zip')).toBe('document');
+    expect(isSupportedAttachmentMimeType('application/msword')).toBe(true);
+    expect(isSupportedAttachmentMimeType('application/zip')).toBe(true);
+    expect(ATTACHMENT_FILE_ACCEPT).toContain('.doc');
+    expect(ATTACHMENT_FILE_ACCEPT).toContain('.docx');
+    expect(ATTACHMENT_FILE_ACCEPT).toContain('.zip');
+
+    // ZIP magic bytes keep .docx distinct from plain .zip
+    const zipHeader = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    expect(inferAttachmentMimeType('report.docx', '', zipHeader)).toBe(
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    );
+    expect(inferAttachmentMimeType('download.bin', '', zipHeader)).toBe('application/zip');
+  });
 });

@@ -324,7 +324,7 @@ export function normalizePiwinConfig(value: unknown): PiwinConfig {
   return normalized;
 }
 
-/** Upgrade the pre-file-attachment default without overriding deliberate custom allowlists. */
+/** Upgrade prior built-in defaults without overriding deliberate custom allowlists. */
 function normalizeMediaAllowedMimeTypes(
   configured: string[] | undefined,
   defaults: string[],
@@ -332,11 +332,57 @@ function normalizeMediaAllowedMimeTypes(
   if (!configured) {
     return defaults;
   }
-  const legacyDefault = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
   const normalized = configured.map((mimeType) => mimeType.trim().toLowerCase()).filter(Boolean);
+  const legacyDefaults = [
+    new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+    new Set([
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
+      'application/pdf',
+      'text/*',
+      'application/json',
+      'application/javascript',
+      'application/ld+json',
+      'application/sql',
+      'application/toml',
+      'application/typescript',
+      'application/xml',
+      'application/x-sh',
+      'application/x-yaml',
+      'application/yaml',
+      'image/svg+xml',
+    ]),
+    new Set([
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
+      'image/heic',
+      'image/heif',
+      'application/pdf',
+      'text/*',
+      'application/json',
+      'application/javascript',
+      'application/ld+json',
+      'application/sql',
+      'application/toml',
+      'application/typescript',
+      'application/xml',
+      'application/x-sh',
+      'application/x-yaml',
+      'application/yaml',
+      'image/svg+xml',
+    ]),
+  ];
+  const uniqueConfigured = new Set(normalized);
   if (
-    normalized.length === legacyDefault.size &&
-    normalized.every((mimeType) => legacyDefault.has(mimeType))
+    legacyDefaults.some(
+      (legacy) =>
+        uniqueConfigured.size === legacy.size &&
+        [...uniqueConfigured].every((mimeType) => legacy.has(mimeType)),
+    )
   ) {
     return defaults;
   }

@@ -411,6 +411,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
         }
         const frameCountBeforeStart = publishedFrameCount;
         await residency.getPage();
+        residency.notePresentation();
         const activePage = runtime.peekPage();
         const activeContext = runtime.peekContext();
         if (activePage !== undefined && activeContext !== undefined) {
@@ -468,6 +469,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
         mirror.clearLastFrame();
         residency.discardCheckpoint();
         residency.noteDocumentChange();
+        residency.resetPresentation();
         leaseClients.clear();
         viewportFollowLeaseId = undefined;
         runtime.clearLeases();
@@ -596,6 +598,8 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
         assertActor(options?.actor ?? 'agent', 'agent-write', options?.runId);
         await runtime.releaseRuntime();
         residency.noteDocumentChange();
+        residency.resetPresentation();
+        if (runtime.hasActiveMirrorLease()) residency.notePresentation();
         delete state.url;
         delete state.title;
         await residency.getPage();

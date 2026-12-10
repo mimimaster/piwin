@@ -137,6 +137,7 @@ export type HostRequestAdapters = {
     projectPath?: string;
     extensionId?: string;
     enabled?: boolean;
+    managed?: boolean;
     sessionId?: string;
     when?: 'now' | 'after-current-run' | 'new-sessions-only';
     expectedSettingsRevision?: string;
@@ -689,6 +690,7 @@ export function createHostRequestAdapters(hostClient: HostClient): HostRequestAd
         type: 'extensions/set_enabled',
         extensionId: command.extensionId ?? '',
         enabled: command.enabled === true,
+        ...(command.managed === undefined ? {} : { managed: command.managed }),
       });
     },
     requestPlugins: async (command) => {

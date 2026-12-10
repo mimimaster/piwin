@@ -178,6 +178,21 @@ describe('resolvePromptContextRefs', () => {
     expect(allowed).toContain('body');
   });
 
+  it('keeps a path-only context_ref block for binary workspace files like .zip', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'piwin-ctx-ref-bin-'));
+    await writeFile(join(root, 'bundle.zip'), new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]));
+    const text = await resolvePromptContextRefs(emptyDeps(), [
+      {
+        kind: 'file',
+        projectPath: root,
+        relativePath: 'bundle.zip',
+        label: 'bundle.zip',
+      },
+    ]);
+    expect(text).toContain('<context_ref type="file" path="bundle.zip" size="6">');
+    expect(text).toContain('file reference only');
+  });
+
   it('resolves a session-handoff ref through the summary loader', async () => {
     const ref: PromptContextRef = {
       kind: 'session-handoff',

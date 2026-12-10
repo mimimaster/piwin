@@ -66,6 +66,34 @@ describe('transcriptAttFromMedia', () => {
       }),
     ).toEqual({ variant: 'image', text: 'JPEG image' });
   });
+
+  it('renders non-image media attachments (doc, zip, pdf) as file capsules with their filename', () => {
+    expect(
+      transcriptAttFromMedia({
+        id: 'd1',
+        kind: 'media',
+        mimeType: 'application/msword',
+        contentKind: 'document',
+        path: '/tmp/piwin/media/s1/abc.doc',
+        name: '需求说明书.doc',
+        byteSize: 4096,
+        source: 'drop',
+      }),
+    ).toEqual({ variant: 'file', text: '需求说明书.doc' });
+
+    expect(
+      transcriptAttFromMedia({
+        id: 'z1',
+        kind: 'media',
+        mimeType: 'application/zip',
+        contentKind: 'document',
+        path: '/tmp/piwin/media/s1/def.zip',
+        name: 'release-bundle.zip',
+        byteSize: 8192,
+        source: 'drop',
+      }),
+    ).toEqual({ variant: 'file', text: 'release-bundle.zip' });
+  });
 });
 
 describe('isTranscriptMediaPreviewable', () => {

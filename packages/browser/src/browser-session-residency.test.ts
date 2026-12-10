@@ -66,6 +66,15 @@ describe('browser idle residency', () => {
     residency.noteDocumentChange();
     expect(await residency.suspendIdle(1000)).toEqual({ suspended: true });
   });
+  it('preserves a viewed page across navigation and can still reclaim a blank browser', async () => {
+    const { residency, page, runtime } = fixture();
+    residency.notePresentation();
+    residency.noteDocumentChange();
+    expect(await residency.suspendIdle(1000)).toEqual({ suspended: false, reason: 'page-state' });
+    expect(runtime.releaseRuntime).not.toHaveBeenCalled();
+    vi.spyOn(page, 'url').mockReturnValue('about:blank');
+    expect(await residency.suspendIdle(1000)).toEqual({ suspended: true });
+  });
   it('does not discard multiple tabs or a page with unsaved form state', async () => {
     const { conditions, residency } = fixture();
     conditions.pageCount = 2;

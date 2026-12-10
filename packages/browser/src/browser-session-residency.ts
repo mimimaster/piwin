@@ -29,6 +29,7 @@ export function createBrowserSessionResidency(deps: {
   let lastUsedAtMs = now();
   let pendingOperations = 0;
   let interacted = false;
+  let wasPresented = false;
   let unknownPageState = false;
   let checkpoint: string | undefined;
   let restoring: Promise<Page> | undefined;
@@ -45,6 +46,9 @@ export function createBrowserSessionResidency(deps: {
     if (runtime.hasPendingDownloads()) return 'download';
     if (runtime.ownership() !== 'owned' || !deps.headless()) return 'external';
     if (interacted) return 'interaction';
+    // Recreating a viewed page from its URL loses scroll position, history,
+    // and in-memory state even when its form fields look unchanged.
+    if (wasPresented && runtime.peekPage()?.url() !== 'about:blank') return 'page-state';
     if (unknownPageState || (runtime.peekContext()?.pages().length ?? 0) !== 1) return 'page-state';
     return undefined;
   }
@@ -118,6 +122,8 @@ export function createBrowserSessionResidency(deps: {
       return checkpoint !== undefined || restoring !== undefined;
     },
     noteInteraction(): void { interacted = true; },
+    notePresentation(): void { wasPresented = true; },
+    resetPresentation(): void { wasPresented = false; },
     noteDocumentChange(): void {
       if (restoring !== undefined) documentChangedDuringRestore = true;
       interacted = false;

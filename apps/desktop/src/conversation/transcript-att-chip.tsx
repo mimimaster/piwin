@@ -4,7 +4,11 @@
  * uses this row: file icon, image thumb, or `@` mention.
  */
 import type { ReactElement } from 'react';
-import type { MediaAttachmentRef, PromptContextRef } from '@piwin/contracts';
+import {
+  contentKindForMimeType,
+  type MediaAttachmentRef,
+  type PromptContextRef,
+} from '@piwin/contracts';
 import { IconFile } from '../tool-cards/shell-icons';
 
 export type TranscriptAttVariant = 'file' | 'image' | 'mention';
@@ -36,7 +40,16 @@ export function transcriptAttFromContextRef(ref: PromptContextRef): TranscriptAt
 
 const OPAQUE_MEDIA_NAME = /^(remote-asset:|asset:|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4})/i;
 
-function readableMediaLabel(attachment: MediaAttachmentRef): string {
+function isImageMediaAttachment(attachment: MediaAttachmentRef): boolean {
+  const resolvedKind = attachment.contentKind ?? contentKindForMimeType(attachment.mimeType);
+  if (resolvedKind !== null) {
+    return resolvedKind === 'image';
+  }
+  const mime = attachment.mimeType.trim().toLowerCase();
+  return mime.startsWith('image/') && mime !== 'image/svg+xml';
+}
+
+function readableMediaLabel(attachment: MediaAttachmentRef, isImage: boolean): string {
   const explicitName = attachment.name?.trim();
   if (explicitName && !OPAQUE_MEDIA_NAME.test(explicitName)) {
     return explicitName;
@@ -47,15 +60,16 @@ function readableMediaLabel(attachment: MediaAttachmentRef): string {
   }
   const format = (attachment.mimeType.split('/')[1] ?? '').split('+')[0]?.toUpperCase();
   if (format && /^[A-Z0-9]{2,5}$/.test(format)) {
-    return `${format} image`;
+    return isImage ? `${format} image` : `${format} file`;
   }
-  return 'image';
+  return isImage ? 'image' : 'file';
 }
 
 export function transcriptAttFromMedia(attachment: MediaAttachmentRef): TranscriptAttModel {
+  const isImage = isImageMediaAttachment(attachment);
   return {
-    variant: 'image',
-    text: readableMediaLabel(attachment),
+    variant: isImage ? 'image' : 'file',
+    text: readableMediaLabel(attachment, isImage),
   };
 }
 

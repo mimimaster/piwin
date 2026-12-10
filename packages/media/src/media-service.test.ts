@@ -327,4 +327,34 @@ describe('readMediaAsset', () => {
       byteSize: heicBytes.byteLength,
     });
   });
+
+  it('stores and reads back .doc and .zip assets with their extensions', async () => {
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'piwin-media-'));
+    const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+    const zipAsset = await saveMediaAsset(
+      { mediaRoot, maxPasteBytes: 4096, allowedMimeTypes: ['application/zip', 'application/msword'] },
+      {
+        sessionId: 'sess-files',
+        bytes: zipBytes,
+        mimeType: 'application/zip',
+        name: 'bundle.zip',
+        source: 'drop',
+      },
+    );
+    expect(zipAsset.absolutePath.endsWith('.zip')).toBe(true);
+    expect(zipAsset.contentKind).toBe('document');
+
+    const docAsset = await saveMediaAsset(
+      { mediaRoot, maxPasteBytes: 4096, allowedMimeTypes: ['application/zip', 'application/msword'] },
+      {
+        sessionId: 'sess-files',
+        bytes: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]),
+        mimeType: 'application/msword',
+        name: 'report.doc',
+        source: 'drop',
+      },
+    );
+    expect(docAsset.absolutePath.endsWith('.doc')).toBe(true);
+    expect(docAsset.contentKind).toBe('document');
+  });
 });

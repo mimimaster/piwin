@@ -1,10 +1,6 @@
 /**
- * Phone activity chip: the collapsed-workbench Browser indicator for layouts
- * that cannot host the floating mini (spec §7).
- *
- * It is a chip, not a preview: tapping opens the Browser surface where typing,
- * picking, and dialogs work. It sits in the dock above the composer, so it never
- * covers the transcript or the input the way a draggable window would.
+ * The collapsed phone workbench indicates Browser activity above the composer.
+ * Tapping the chip opens the full Browser surface.
  */
 import type { ReactElement } from 'react';
 import type { DesktopLocale } from '../i18n/desktop-locale';

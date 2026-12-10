@@ -186,6 +186,13 @@ export async function resolvePromptContextRefs(
               ? `:${ref.lineStart}${ref.lineEnd !== undefined ? `-${ref.lineEnd}` : ''}`
               : '';
           blocks.push(`<context_ref type="file" path="${ref.relativePath}${range}">\n${selected}\n</context_ref>`);
+        } else if (ref.lineStart === undefined) {
+          const refMeta = await statFileForRef(ref.projectPath, ref.relativePath);
+          if (refMeta !== undefined) {
+            blocks.push(
+              `<context_ref type="file" path="${ref.relativePath}" size="${refMeta.size}">\n[file reference only — binary or exceeds inline text limit; inspect via tools]\n</context_ref>`,
+            );
+          }
         }
         break;
       }
@@ -278,6 +285,22 @@ export async function readBoundedFileForRef(
       return undefined; // binary — never inject into the prompt
     }
     return buffer.toString('utf8').slice(0, MAX_CONTEXT_REF_FILE_BYTES);
+  } catch {
+    return undefined;
+  }
+}
+
+async function statFileForRef(
+  projectPath: string,
+  relativePath: string,
+): Promise<{ size: number } | undefined> {
+  const rooted = await resolvePathInsideProjectRoot(projectPath, relativePath);
+  if (!rooted) {
+    return undefined;
+  }
+  try {
+    const fileStats = await stat(rooted.realCandidate);
+    return fileStats.isFile() ? { size: fileStats.size } : undefined;
   } catch {
     return undefined;
   }

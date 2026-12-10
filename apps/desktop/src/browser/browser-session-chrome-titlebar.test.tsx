@@ -113,4 +113,32 @@ describe('BrowserSessionChrome host titlebar', () => {
     });
     expect(closeHost).toHaveBeenCalledTimes(1);
   });
+
+  it('shuts down the browser from the overflow menu before closing its surface', async () => {
+    const hostClient = new HostClient({ transport: 'mock' });
+    const request = vi.spyOn(hostClient, 'request');
+    const closeHost = vi.fn();
+    await act(async () => {
+      root.render(
+        <PiwinUiProvider manifest={PIWIN_APPEARANCE_DARK}>
+          <SurfaceTitlebarProvider value={{ tabsSlot, actionsSlot, closeHost }}>
+            <BrowserSessionPanel hostClient={hostClient} onAddWebElement={vi.fn()} />
+          </SurfaceTitlebarProvider>
+        </PiwinUiProvider>,
+      );
+    });
+    const more = document.querySelector<HTMLButtonElement>('[data-testid="browser-session-more"]');
+    await act(async () => {
+      more?.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      more?.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+      more?.click();
+    });
+    const close = document.querySelector<HTMLElement>('[data-testid="browser-session-more-close"]');
+    expect(close).not.toBeNull();
+    await act(async () => {
+      close?.click();
+      await vi.waitFor(() => expect(closeHost).toHaveBeenCalledOnce());
+    });
+    expect(request).toHaveBeenCalledWith({ type: 'browser/close' });
+  });
 });

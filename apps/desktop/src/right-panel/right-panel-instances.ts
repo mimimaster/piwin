@@ -80,8 +80,8 @@ export function insertTabAfterActive<T extends string>(
  *
  * A request names a kind (`browser`), but the open tabs may hold only an
  * instance (`browser-2`). Creating the bare kind there would allocate a
- * second surface and leave the live page behind — expand on a mini, a rail row,
- * or a tool deep-link must focus what is already open.
+ * second surface and leave the live page behind. A tool deep-link must focus
+ * what is already open.
  */
 export function existingTabForKind<T extends string>(
   requested: T,

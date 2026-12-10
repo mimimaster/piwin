@@ -37,8 +37,9 @@ test('a closed Browser tool tab stays closed through passive page updates', asyn
   await page.getByTestId('open-project-btn').click();
   await page.getByTestId('composer-input').fill('Complete this browser tab regression session.');
   await page.getByTestId('send-btn').click();
-  await expect(page.locator('[data-testid="message-bubble"][data-role="assistant"]'))
-    .toContainText('piwin desktop mock reply');
+  await expect(page.locator('[data-testid="message-bubble"][data-role="assistant"]', {
+    hasText: 'piwin desktop mock reply',
+  })).toBeVisible();
   const sessionId = await page.getByTestId('chat-stream').getAttribute('data-artifact-layout-session');
   if (!sessionId) throw new Error('Expected an active conversation');
 
@@ -74,4 +75,12 @@ test('a closed Browser tool tab stays closed through passive page updates', asyn
   // New real browser work can still request attention after the prior turn.
   await emitBrowserPush(page, { type: 'browser/controller', sessionId, owner: 'agent', reason: 'agent-write', ts: 7 });
   await expect(browserTab).toBeVisible();
+
+  const panelToggle = page.getByTestId('right-panel-open-btn').first();
+  await panelToggle.click();
+  await expect(panelToggle).toHaveAttribute('aria-expanded', 'false');
+  await emitBrowserPush(page, { type: 'browser/state', sessionId, ts: 8,
+    url: 'https://linux.do/t/topic/2904802', lifecycle: 'ready', documentRevision: 4 });
+  await expect(page.getByTestId('browser-session-panel')).toBeHidden();
+  await expect(page.getByTestId('browser-mini')).toHaveCount(0);
 });

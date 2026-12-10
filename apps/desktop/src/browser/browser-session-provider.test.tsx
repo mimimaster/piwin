@@ -1,15 +1,16 @@
 // @vitest-environment happy-dom
 /**
- * One Browser owner: a Browser surface and the mini read the same lease, and
- * collapsing the right workspace never stops the mirror.
+ * Visible Browser surfaces share one lease. A phone activity chip uses only
+ * page metadata while the mirror is parked.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { HostCommand, HostResponse, HostServerMessage, WebElementPickResult } from '@piwin/contracts';
 import type { HostClient } from '../host/host-client';
 import { BrowserSessionProvider, useSharedBrowserSession } from './browser-session-provider';
 import type { BrowserSessionLeaseClient } from './browser-session-lease';
+import { CollapsedBrowserActivity } from './collapsed-browser-activity.js';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -153,6 +154,25 @@ describe('BrowserSessionProvider', () => {
     act(() => root?.render(view(false)));
     await act(async () => {});
     expect(element.querySelector('[data-testid="probe"]')?.getAttribute('data-url')).toBe('about:blank');
+  });
+
+  it('opens the browser from the phone chip without requiring a picture lease', () => {
+    const host = createFakeHost();
+    const onOpen = vi.fn();
+    const element = mount(
+      <BrowserSessionProvider hostClient={host as unknown as HostClient} sessionId="a"
+        locale="zh-CN" onAddWebElement={noPick} enabled={false}>
+        <CollapsedBrowserActivity locale="zh-CN" onOpen={onOpen} />
+      </BrowserSessionProvider>,
+    );
+    const selector = '[data-testid="browser-activity-chip"]';
+    expect(element.querySelector(selector)).toBeNull();
+    act(() => host.emit({ type: 'browser/state', sessionId: 'a', url: 'https://fixture.invalid/', ts: 1 }));
+    const chip = element.querySelector<HTMLButtonElement>(selector);
+    expect(chip?.textContent).toContain('fixture.invalid');
+    act(() => chip?.click());
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(host.commands).toEqual([]);
   });
 
   it('keeps unsent address input and receives page closure while pictures are parked', async () => {

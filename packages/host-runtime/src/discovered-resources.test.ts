@@ -1,8 +1,11 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createExtensionRevisionStore } from '@piwin/extensions';
+import { loadPiwinConfig } from './config-store.js';
 import { loadDiscoveredResources } from './discovered-resources.js';
+import { HostRuntime } from './host-runtime.js';
 import { createPiResourceLoader } from './pi-resource-loader.js';
 
 async function seedPiwinAndPi(): Promise<{ piwinRoot: string; agentDir: string }> {
@@ -98,6 +101,43 @@ describe('loadDiscoveredResources', () => {
     });
     const native = listed.extensions.find((item) => item.source === 'pi-native' && item.id === 'hello');
     expect(native?.enabled).toBe(false);
+  });
+
+  it('persists the native toggle when an inactive managed revision shares its package id', async () => {
+    const { piwinRoot, agentDir } = await seedPiwinAndPi();
+    const nativeModule = join(agentDir, 'npm', 'node_modules', 'shared', 'extensions', 'hello.ts');
+    const settingsPath = join(agentDir, 'settings.json');
+    const nativeSettings = await readFile(settingsPath, 'utf8');
+    const store = createExtensionRevisionStore(piwinRoot);
+    await store.stage({ sourcePath: nativeModule, name: 'shared' });
+    const runtime = new HostRuntime({ piwinRoot, mode: 'sdk', mock: true });
+    const source = { piwinRoot, agentDir, followPiNativeInventory: true };
+    try {
+      const initial = await loadDiscoveredResources(source);
+      expect(initial.extensions.filter((entry) => entry.id === 'shared')).toEqual([
+        expect.objectContaining({ source: 'user', enabled: false, managed: true }),
+        expect.objectContaining({ source: 'pi-native', enabled: true }),
+      ]);
+
+      const toggle = (enabled: boolean) => runtime.handleCommand({
+        type: 'extensions/set_enabled', extensionId: 'shared', enabled, managed: false,
+      });
+      expect(await toggle(false)).toMatchObject({ success: true, data: { disabledIds: ['shared'] } });
+      const { extensions: extensionsConfig } = await loadPiwinConfig(piwinRoot);
+      if (extensionsConfig === undefined) throw new Error('Expected persisted extension settings');
+      const disabled = await loadDiscoveredResources({ ...source, extensionsConfig });
+      expect(disabled.extensions).toContainEqual(expect.objectContaining({ path: nativeModule, enabled: false }));
+      const loaded = await createPiResourceLoader({ ...source, cwd: piwinRoot, disabledExtensionIds: extensionsConfig.disabledIds });
+      expect(loaded.extensionPaths).not.toContain(nativeModule);
+
+      expect(await toggle(true)).toMatchObject({ success: true, data: { disabledIds: [] } });
+      expect((await store.getRecord('shared'))?.configuredEnabled).toBe(false);
+      expect(await readFile(settingsPath, 'utf8')).toBe(nativeSettings);
+    } finally {
+      await runtime.dispose();
+      await rm(piwinRoot, { recursive: true, force: true });
+      await rm(agentDir, { recursive: true, force: true });
+    }
   });
 
   it('lists TUI-only pi-native extensions as disabled and omits them from Blueprint paths', async () => {

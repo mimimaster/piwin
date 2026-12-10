@@ -24,6 +24,7 @@ import type { BrowserSessionClient } from './browser-session-client';
 import { useSurfaceTitlebar } from '../conversation/surface-titlebar.js';
 import {
   requestBrowserBack,
+  requestBrowserClose,
   requestBrowserCloseTab,
   requestBrowserDialog,
   requestBrowserForward,
@@ -77,6 +78,7 @@ export type BrowserSessionChromeCopy = {
   expand: string;
   collapse: string;
   closePanel: string;
+  closeBrowser: string;
   restart: string;
   dismissNotice: string;
   /** Shown when identical failures repeat: `{count}` is replaced. */
@@ -193,6 +195,7 @@ export function BrowserSessionChrome(props: BrowserSessionChromeProps): ReactEle
   const inTitlebar = tabsSlot !== null && actionsSlot !== null;
   const pageTabCount = tabs.length;
   const closeHost = titlebar?.closeHost;
+  const closeBrowserSurface = closeHost ?? panelActions?.onClose;
   const setPageTabCount = titlebar?.setPageTabCount;
 
   useEffect(() => {
@@ -322,6 +325,21 @@ export function BrowserSessionChrome(props: BrowserSessionChromeProps): ReactEle
       >
         {copy.restart}
       </DropdownMenuItem>
+      {closeBrowserSurface ? (
+        <DropdownMenuItem
+          testId="browser-session-more-close"
+          icon={<IconClose width={13} height={13} />}
+          disabled={!interactEnabled}
+          onSelect={() => {
+            void requestBrowserClose(hostClient).then((response) => {
+              if (response.success) closeBrowserSurface();
+              else console.warn('[browser] close failed', response.error);
+            }).catch((error: unknown) => console.warn('[browser] close failed', error));
+          }}
+        >
+          {copy.closeBrowser}
+        </DropdownMenuItem>
+      ) : null}
       {pendingDialog ? (
         <>
           <DropdownMenuSeparator />

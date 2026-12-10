@@ -5,8 +5,7 @@ import { hasVisibleBrowserPresentation } from './browser-presentation-visibility
 
 const BASE: Parameters<typeof hasVisibleBrowserPresentation>[0] = {
   covered: false, phone: false, rightPanelOpen: true, rightPanelBrowser: false,
-  dockingState: null, miniDismissed: false,
-  activity: { url: 'https://fixture.invalid/', owner: 'idle' },
+  dockingState: null,
 };
 
 function workspace(active: 'chat' | 'browser') {
@@ -46,17 +45,14 @@ describe('browser presentation demand', () => {
     expect(hasVisibleBrowserPresentation({ ...BASE, dockingState: workspace('chat') })).toBe(false);
     expect(hasVisibleBrowserPresentation({ ...BASE, dockingState: workspace('browser') })).toBe(true);
   });
-  it('stops demand when the mini is dismissed and no full surface is visible', () => {
-    expect(hasVisibleBrowserPresentation({ ...BASE, rightPanelOpen: false })).toBe(true);
-    expect(hasVisibleBrowserPresentation({ ...BASE, rightPanelOpen: false, miniDismissed: true })).toBe(false);
+  it('stops picture demand when the full Browser panel is collapsed', () => {
+    expect(hasVisibleBrowserPresentation({ ...BASE, rightPanelBrowser: true })).toBe(true);
+    expect(hasVisibleBrowserPresentation({ ...BASE, rightPanelBrowser: true, rightPanelOpen: false })).toBe(false);
   });
   it('does not decode pictures for a phone activity chip', () => {
     expect(hasVisibleBrowserPresentation({ ...BASE, rightPanelOpen: false, phone: true })).toBe(false);
   });
-  it('keeps an explicitly opened full browser even when its mini was dismissed', () => {
-    expect(hasVisibleBrowserPresentation({ ...BASE, rightPanelBrowser: true, miniDismissed: true })).toBe(true);
-  });
-  it('releases full and mini presentation when the workspace is covered', () => {
+  it('releases full presentation when the workspace is covered', () => {
     expect(hasVisibleBrowserPresentation({ ...BASE, covered: true, rightPanelBrowser: true })).toBe(false);
     expect(hasVisibleBrowserPresentation({ ...BASE, covered: true, dockingState: workspace('browser') })).toBe(false);
   });

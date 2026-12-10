@@ -982,12 +982,11 @@ describe('mirror lease vs agent claim', () => {
     second.page.url.mockResolvedValue('https://fresh.example');
     second.page.title.mockResolvedValue('Fresh');
     await expect(session.navigate('https://fresh.example', { actor: 'user' })).resolves.toBeUndefined();
-    await expect(session.start('panel-2')).resolves.toMatchObject({ url: 'https://fresh.example' });
+    expect(session.currentState()).toMatchObject({ url: 'https://fresh.example' });
     expect(launchMock).toHaveBeenCalledTimes(2);
 
     // Also discards any idle checkpoint so a subsequent start opens a clean page.
     second.page.evaluate.mockResolvedValue(true);
-    await session.stop('panel-2');
     expect(await session.suspendIdle(Date.now())).toEqual({ suspended: true });
     await session.shutdown();
 
@@ -1004,9 +1003,7 @@ describe('mirror lease vs agent claim', () => {
     first.page.evaluate.mockResolvedValue(true);
     const session = createBrowserSession({ keepAlive: true });
 
-    await session.start('panel-1');
     await session.navigate('https://slow.example/', { actor: 'user' });
-    await session.stop('panel-1');
     expect(await session.suspendIdle(Date.now())).toEqual({ suspended: true });
 
     const second = installWorkingBrowser();

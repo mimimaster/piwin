@@ -431,6 +431,7 @@ export function useMarketplaceActions(options: {
         type: 'extensions/set_enabled',
         extensionId: item.capabilityId,
         enabled,
+        ...(item.source === 'pi-native' ? { managed: false } : {}),
       });
       phase('applying');
       return describeExtensionChange(

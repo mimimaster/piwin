@@ -34,8 +34,10 @@ export {
 export { assertAttachmentPayloadSafe, UnsafeAttachmentError } from './attachment-policy.js';
 export type { ExtractedAttachmentText } from './document-extractor.js';
 export {
+  canExtractAttachmentText,
   extractAttachmentText,
   extractAttachmentTextFromBytes,
+  formatAttachedFileReferenceInjection,
   formatAttachmentTextInjection,
   MAX_ATTACHMENT_TEXT_BYTES,
 } from './document-extractor.js';

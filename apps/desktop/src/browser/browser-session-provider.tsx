@@ -1,9 +1,8 @@
 /**
  * One Browser session per attached workbench.
  *
- * Every visible Browser surface shares one picture lease: docked, inspector,
- * or mini. Hidden/dismissed conversation surfaces release that lease; Host
- * residency separately protects page state and ongoing browser work.
+ * Docked and inspector Browser surfaces share one picture lease. Hidden
+ * surfaces release that lease while Host residency protects the page.
  */
 import { createContext, useContext, type ReactElement, type ReactNode } from 'react';
 import type { WebElementPickResult } from '@piwin/contracts';
@@ -27,8 +26,7 @@ export type BrowserSessionProviderProps = {
   onAddWebElement: (pick: WebElementPickResult) => void;
   locale: DesktopLocale;
   /**
-   * Something on screen shows the browser (a Browser surface is mounted) or
-   * the mini may appear. False keeps the owner idle: no lease, no Chromium.
+   * A full browser surface is visible and needs pictures from Chromium.
    */
   enabled: boolean;
   children: ReactNode;

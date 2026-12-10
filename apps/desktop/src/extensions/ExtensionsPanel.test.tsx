@@ -128,6 +128,41 @@ describe('ExtensionsPanel refresh', () => {
     ).toBe(true);
   });
 
+  it('disables the native row independently from a same-id managed row', async () => {
+    const request = vi.fn<Parameters<typeof ExtensionsPanel>[0]['request']>(async (command) => ({
+      type: 'response', command: command.type, success: true,
+      data: { extensions: [
+        { id: 'pi-build-ios-apps', name: 'Managed iOS', source: 'user', path: '/managed/ios.ts',
+          description: '', managed: true, enabled: true, compatibility: { tier: 'compatible' } },
+        { id: 'pi-build-ios-apps', name: 'Pi iOS', source: 'pi-native', path: '/pi/ios.ts',
+          description: '', enabled: true, compatibility: { tier: 'compatible' } },
+      ] },
+    }));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(
+        <PiwinUiProvider manifest={PIWIN_APPEARANCE_DARK}>
+          <DesktopLocaleProvider locale="en" onLocaleChange={() => {}}>
+            <ExtensionsPanel projectPath={null} request={request} />
+          </DesktopLocaleProvider>
+        </PiwinUiProvider>,
+      );
+    });
+
+    const native = container.querySelector<HTMLInputElement>('[aria-label="Enable Pi iOS"]');
+    const managed = container.querySelector<HTMLInputElement>('[aria-label="Enable Managed iOS"]');
+    expect(native?.checked).toBe(true);
+    expect(managed?.checked).toBe(true);
+    await act(async () => native?.click());
+    expect(request).toHaveBeenLastCalledWith({
+      type: 'extensions/set_enabled', extensionId: 'pi-build-ios-apps', enabled: false, managed: false,
+    });
+    expect(native?.checked).toBe(false);
+    expect(managed?.checked).toBe(true);
+  });
+
   it('shows staged progress then a friendly error for a failed git install', async () => {
     let resolveInstall: ((value: HostResponseLike) => void) | undefined;
     const request = vi.fn(async (command: { type: string; source?: unknown }) => {

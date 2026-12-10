@@ -30,8 +30,8 @@ import { WorkbenchSidebar } from './workbench-sidebar';
 import { WorkbenchStageLayer } from './workbench-stage-slots';
 import { WorkspaceShell } from '../workspace/workspace-shell';
 import { BrowserSessionProvider } from '../browser/browser-session-provider';
-import { useWorkbenchBrowserPresentation } from '../browser/use-workbench-browser-presentation.js';
-import { StageBrowserDock } from '../right-panel/stage-browser-dock';
+import { hasVisibleBrowserPresentation } from '../browser/browser-presentation-visibility.js';
+import { CollapsedBrowserActivity } from '../browser/collapsed-browser-activity.js';
 import { rightPanelTabKind } from '../right-panel/right-panel-instances.js';
 import {
   SessionStatusDock,
@@ -139,19 +139,15 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
   const { setComposer, switchBranch, terminalJobMonitor, transcriptHistoryLoading } = model;
   const { visibleRunRecordsById, visibleTranscriptMessages, worktrees } = model;
 
-  // ── Session rail + collapsed-panel Browser Mini ──────────────────
-  // One Browser owner for every surface: the docked stage view, the inspector
-  // tab, and the mini share picture demand. Host policy owns page retention.
   const stageCoversBrowserSurface = settingsOpen || studioOpen || activeSubPage !== null;
-  const browserPresentation = useWorkbenchBrowserPresentation({
-    hostClient, sessionId: state.activeSessionId, covered: stageCoversBrowserSurface,
+  const browserPresentationVisible = hasVisibleBrowserPresentation({
+    covered: stageCoversBrowserSurface,
     phone: layoutMode === 'phone', rightPanelOpen,
     rightPanelBrowser: rightPanelTab !== null && rightPanelTabKind(rightPanelTab) === 'browser',
     rightDockedBodyVisible: dockingWorkspace.rightHost.bodyVisible,
     rightPendingBrowser: dockingActive && dockingWorkspace.rightHost.pendingTool === 'browser',
     dockingState: dockingEnabled ? dockingWorkspace.state : null,
   });
-  const browserClient = browserPresentation.client;
   // Verified deliverable rows for the status surface: canvas target,
   // walkthrough count, session documents, and Host-projected outputs. Rows
   // dedupe by path/title so a doc is never listed twice; `workspace-write`
@@ -340,11 +336,11 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
     >
       <BrowserSessionProvider
         hostClient={hostClient}
-        hostInstanceId={browserPresentation.hostInstanceId}
+        hostInstanceId={hostClient.getHostInstanceId()}
         {...(state.activeSessionId === null ? {} : { sessionId: state.activeSessionId })}
         locale={desktopLocale}
         onAddWebElement={addWebElement}
-        enabled={browserPresentation.enabled}
+        enabled={state.activeSessionId !== null && browserPresentationVisible}
       >
       <WorkspaceShell
         workspaceClassName={settingsOpen || studioOpen ? 'settings-workspace-suspended' : undefined}
@@ -484,45 +480,15 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
           />
         )}
         stageOverlay={
-          rightPanelOpen || studioOpen || layoutMode === 'phone' ? null : (
-            <>
-              <StageBrowserDock
-                key={state.activeSessionId}
-                locale={desktopLocale}
-                overlayOpen={settingsOpen || activeSubPage !== null}
-                hostReady={hostStatus !== null}
-                browserMiniPlacementKey={browserPresentation.placementKey}
-                dismissed={browserPresentation.miniDismissed}
-                onDismiss={browserPresentation.dismissMini}
-                onCloseBrowser={browserPresentation.closeBrowser}
-                onOpenTool={openRightTab}
-                onReloadBrowser={() => {
-                  void browserClient.browserReload();
-                }}
-              />
-              {sessionStageDock.isDocked ? (
-                <SessionStatusDock
-                  {...statusPanelProps}
-                  onDismiss={sessionStageDock.dismiss}
-                />
-              ) : null}
-            </>
-          )
+          !rightPanelOpen && !studioOpen && layoutMode !== 'phone' && sessionStageDock.isDocked ? (
+            <SessionStatusDock {...statusPanelProps} onDismiss={sessionStageDock.dismiss} />
+          ) : null
         }
         activityDock={
-          // Phone: the same owner renders its activity chip in the dock above
-          // the composer instead of a floating window over the transcript.
-          layoutMode === 'phone' && !rightPanelOpen ? (
-            <StageBrowserDock
-              key={state.activeSessionId}
+          layoutMode === 'phone' && !rightPanelOpen && !stageCoversBrowserSurface ? (
+            <CollapsedBrowserActivity
               locale={desktopLocale}
-              overlayOpen={settingsOpen || activeSubPage !== null}
-              hostReady={hostStatus !== null}
-              phone
-              onOpenTool={openRightTab}
-              onReloadBrowser={() => {
-                void browserClient.browserReload();
-              }}
+              onOpen={() => openRightTab('browser')}
             />
           ) : undefined
         }
@@ -544,7 +510,11 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
             config={config}
             preferences={preferences}
             scopeSessions={
-              state.activeScope.kind === 'general' ? state.generalSessions : state.sessions
+              state.activeScope.kind === 'general'
+                ? state.generalSessions
+                : state.sessions.length > 0
+                  ? state.sessions
+                  : (state.projectSessionsByPath[state.activeScope.projectPath] ?? state.sessions)
             }
             onOpenAllSessions={openSessionSearch}
             runningSessionIds={backendServiceSessionIds}

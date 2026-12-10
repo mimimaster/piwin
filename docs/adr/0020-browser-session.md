@@ -525,3 +525,17 @@ separate `browser/close` command handled by `BrowserSession.shutdown()`:
   as a single active-session flag, so switching conversations and returning keeps
   a dismissed preview hidden until the user opens the full Browser panel, a new
   agent turn drives the browser, or the conversation's browser stops.
+
+### 2026-12-10 full Browser presentation and viewed-page retention
+
+Desktop has removed the collapsed-workspace Browser Mini and its floating
+preview. The full Browser tool supplies picture demand. Phone layouts may
+show an activity chip using browser state and controller events. The full
+Browser overflow menu offers **Close browser** for explicit runtime shutdown.
+
+Releasing the picture lease parks frames and keeps the viewed page resident.
+Once a mirror has presented a browser, nonblank pages in that runtime are
+protected from the idle pool when the tool is hidden. Opening the tool again
+attaches a mirror to the same page. The guarded idle policy still applies to
+unviewed or blank pages. Explicit shutdown or restart clears the previous
+runtime's presentation history.

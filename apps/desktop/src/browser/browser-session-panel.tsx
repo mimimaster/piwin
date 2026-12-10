@@ -2,11 +2,9 @@
  * Browser workbench panel entry point.
  *
  * A Browser surface is one *view* over the Host-shared Chromium. When the
- * workbench publishes a shared session (`BrowserSessionProvider`) every Browser
- * surface — docked, inspector, mini — renders that single lease, so collapsing
- * the panel cannot stop the mirror or drop the page. Without a provider the
- * panel owns its own lease, which keeps standalone mounting (tests, embedded
- * surfaces) unchanged.
+ * workbench publishes a shared session (`BrowserSessionProvider`), every
+ * visible surface shares its picture lease. Without a provider the panel
+ * owns a lease for standalone mounting (tests, embedded surfaces).
  */
 import type { ReactElement } from 'react';
 import type { WebElementPickResult } from '@piwin/contracts';

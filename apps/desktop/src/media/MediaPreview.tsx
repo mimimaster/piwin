@@ -95,8 +95,8 @@ export function MediaPreview(props: {
   const fileLabel = props.attachment.name?.trim() || fileNameFromPath(props.attachment.path);
   const contentKind =
     props.attachment.contentKind ?? contentKindForMimeType(props.attachment.mimeType);
-  const isFileCard = contentKind === 'text' || contentKind === 'document';
   const isVideo = isVideoMimeType(props.attachment.mimeType);
+  const isFileCard = !isVideo && (contentKind === 'text' || contentKind === 'document');
   const assetId = mediaPreviewAssetId(props.attachment.path, props.attachment.id);
   const canRetryViaHost =
     !skipLocal &&

@@ -38,6 +38,11 @@ import { beginComposerImagePreview } from '../media/media-preview-bitmap.js';
 import { MediaSaveHostRejectedError, saveMediaOverHost } from '../media/media-save-over-host.js';
 import type { DesktopCopy } from '../i18n/desktop-locale.js';
 import { PIWIN_PATH_MIME } from '../workspace/workspace-path-drag';
+import {
+  extractDroppedFilePath,
+  parseDroppedFileUriList,
+  toWorkspaceRelativePath,
+} from '../composer/composer-drop-paths.js';
 import { backendCapabilitiesFor } from '../agents/agent-backend-state.js';
 import { pushError } from '../notifications/notification-queue.js';
 import type { UseComposerMediaArgs } from './composer-media-args.js';
@@ -698,6 +703,13 @@ export function useComposerAttachments(params: UseComposerAttachmentsArgs) {
       }
       const plainPath = event.dataTransfer?.getData('text/plain')?.trim();
       if (plainPath && !event.dataTransfer?.files?.length && looksLikeFilesystemPath(plainPath)) {
+        const relativePath = toWorkspaceRelativePath(plainPath, args.state.projectPath);
+        if (relativePath && args.addContextRefFromDrop) {
+          const added = args.addContextRefFromDrop({ absolutePath: plainPath, relativePath });
+          if (added) {
+            return;
+          }
+        }
         setComposer((current) =>
           current.trim().length > 0 ? `${current.replace(/\s+$/, '')}\n${plainPath}` : plainPath,
         );
@@ -717,14 +729,40 @@ export function useComposerAttachments(params: UseComposerAttachmentsArgs) {
           }
         }
       }
-      const files = droppedFiles.filter(
-        (file) => isAllowedAttachmentFile(file) || file.type.trim() === '',
+      const uriListPaths = parseDroppedFileUriList(
+        event.dataTransfer?.getData('text/uri-list') ?? '',
       );
-      for (const file of files) {
-        enqueueAttachmentFile(file, 'drop');
+      for (const file of droppedFiles) {
+        // Priority 1: if the dropped file exposes a real local path inside the
+        // active workspace project, reference it directly without copying bytes.
+        const localPath = extractDroppedFilePath(file, uriListPaths);
+        const relativePath = localPath
+          ? toWorkspaceRelativePath(localPath, args.state.projectPath)
+          : null;
+        if (localPath && relativePath && args.addContextRefFromDrop) {
+          const added = args.addContextRefFromDrop({ absolutePath: localPath, relativePath });
+          if (added) {
+            continue;
+          }
+        }
+        // Priority 2: persist supported files to ~/.piwin/media/ so the Host
+        // can reference or extract them and the transcript keeps the file chip.
+        if (isAllowedAttachmentFile(file) || file.type.trim() === '') {
+          enqueueAttachmentFile(file, 'drop');
+        } else {
+          args.dispatchNotification?.(
+            pushError(attachmentCopy.attachmentUnsupportedType(file.type || file.name)),
+          );
+        }
       }
     },
-    [args.addContextRefFromDrop, enqueueAttachmentFile],
+    [
+      args.addContextRefFromDrop,
+      args.dispatchNotification,
+      args.state.projectPath,
+      attachmentCopy,
+      enqueueAttachmentFile,
+    ],
   );
 
   const canAttachFiles = useCallback((): boolean => {

@@ -1,6 +1,5 @@
 import { selectVisibleWorkspaceViews } from '../workbench/docking/visible-views.js';
 import type { WorkspaceState } from '../workbench/docking/types.js';
-import { resolveBrowserMiniVisibility, type BrowserMiniActivity } from './browser-mini-policy.js';
 
 export type FullBrowserVisibilityInput = {
   phone: boolean;
@@ -28,13 +27,6 @@ export function isFullBrowserSurfaceVisible(input: FullBrowserVisibilityInput): 
 
 export function hasVisibleBrowserPresentation(input: FullBrowserVisibilityInput & {
   covered: boolean;
-  miniDismissed: boolean;
-  activity: BrowserMiniActivity;
 }): boolean {
-  if (input.covered) return false;
-  if (isFullBrowserSurfaceVisible(input)) return true;
-  return resolveBrowserMiniVisibility({
-    rightBodyOpen: input.rightPanelOpen, overlayOpen: input.covered, phone: input.phone,
-    dismissed: input.miniDismissed, activity: input.activity,
-  }).visible;
+  return !input.covered && isFullBrowserSurfaceVisible(input);
 }

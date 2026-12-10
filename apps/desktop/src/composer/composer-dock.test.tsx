@@ -2173,4 +2173,56 @@ describe('ComposerDock Goal lid', () => {
       'Ship it',
     );
   });
+
+  it('never renders ComposerStatsLine on the centered empty-stage new-session layout', () => {
+    rendered = renderDock(
+      <ComposerDock
+        {...baseProps}
+        layoutMode="centered"
+        activeSessionId={null}
+        contextRingView={{
+          visible: true,
+          locale: 'zh-CN',
+          numericHidden: false,
+          tokensUsed: 330_000,
+          tokensLimit: 400_000,
+          quality: 'measured',
+          occupancySource: 'current',
+          phase: 'idle',
+          labels: {
+            title: '上下文',
+            close: '关闭',
+            settings: '设置',
+            status: '已确认',
+            quality: '实测',
+            limitNote: '',
+            exceeds: '',
+            hover: '',
+            accessibleLabel: '',
+            percentFull: '82%',
+            capabilityMissing: '',
+            lastRequest: '上轮',
+          },
+          arcRatio: 0.82,
+          percentText: 82,
+          exceedsLimit: false,
+          limitUnknown: false,
+          estimatedAgainstSelectedModel: false,
+          compacting: false,
+          offline: false,
+          capabilityMissing: false,
+          lastRequest: {
+            messageId: 'm1',
+            promptTokens: 330_000,
+            completionTokens: 500,
+            durationMs: 8130,
+            firstTokenMs: 3410,
+          },
+        }}
+      />,
+      'zh-CN',
+    );
+    expect(rendered.container.querySelector('[data-testid="composer-stats-line"]')).toBeNull();
+    expect(rendered.container.querySelector('.composer-stats-line')).toBeNull();
+  });
 });

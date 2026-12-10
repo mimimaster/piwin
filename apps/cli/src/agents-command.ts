@@ -94,7 +94,7 @@ export async function commandAgents(argv: string[]): Promise<void> {
       if (match === undefined) throw new Error(`No installed extension declares backend "${requested}"`);
       const command: HostCommand = plan.sub === 'uninstall'
         ? { type: 'extensions/uninstall', extensionId: match.id }
-        : { type: 'extensions/set_enabled', extensionId: match.id, enabled: plan.sub === 'enable' };
+        : { type: 'extensions/set_enabled', extensionId: match.id, enabled: plan.sub === 'enable', managed: match.managed === true };
       const response = await runtime.handleCommand(command, newCliGestureKey());
       if (!response.success) { console.error(formatError(response.error)); process.exitCode = 1; return; }
       console.log(`${match.id}\t${plan.sub}\tbackend ${requested}`);

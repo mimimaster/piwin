@@ -195,6 +195,7 @@ export type HostContentCommand =
       type: 'extensions/set_enabled';
       extensionId: string;
       enabled: boolean;
+      managed?: boolean;
     }
   | {
       id?: string;

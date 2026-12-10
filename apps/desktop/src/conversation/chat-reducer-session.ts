@@ -371,6 +371,8 @@ export function reduceChatSession(
       const listable = listableSessionItems(kept, state.sessionEntitiesById);
       const activeProjectPath =
         state.activeScope.kind === 'project' ? state.activeScope.projectPath : null;
+      const activeSessionKept = listable.some((session) => session.id === state.activeSessionId);
+      const activeSessionDropped = state.activeSessionId !== null && !activeSessionKept;
       return {
         ...state,
         sessionEntitiesById: upsertSessionEntities(state.sessionEntitiesById, kept),
@@ -382,9 +384,16 @@ export function reduceChatSession(
           activeProjectPath != null
             ? { ...state.projectSessionsByPath, [activeProjectPath]: listable }
             : state.projectSessionsByPath,
-        activeSessionId: listable.some((session) => session.id === state.activeSessionId)
-          ? state.activeSessionId
-          : null,
+        activeSessionId: activeSessionKept ? state.activeSessionId : null,
+        ...(activeSessionDropped
+          ? {
+              contextUsage: null,
+              contextTelemetry: applyContextTelemetry(state.contextTelemetry, {
+                type: 'select',
+                sessionId: null,
+              }),
+            }
+          : {}),
       };
     }
     case 'session/hydrate-error': {
@@ -490,6 +499,11 @@ export function reduceChatSession(
         (session) => !isSessionTombstoned(state.sessionTombstonesById, session.id),
       );
       const listable = listableSessionItems(kept, state.sessionEntitiesById);
+      const activeSessionKept = listable.some((session) => session.id === state.activeSessionId);
+      const activeSessionDropped =
+        state.activeScope.kind === 'general' &&
+        state.activeSessionId !== null &&
+        !activeSessionKept;
       return {
         ...state,
         sessionEntitiesById: upsertSessionEntities(state.sessionEntitiesById, kept),
@@ -499,9 +513,16 @@ export function reduceChatSession(
         ...(state.activeScope.kind === 'general'
           ? {
               sessions: listable,
-              activeSessionId: listable.some((session) => session.id === state.activeSessionId)
-                ? state.activeSessionId
-                : null,
+              activeSessionId: activeSessionKept ? state.activeSessionId : null,
+              ...(activeSessionDropped
+                ? {
+                    contextUsage: null,
+                    contextTelemetry: applyContextTelemetry(state.contextTelemetry, {
+                      type: 'select',
+                      sessionId: null,
+                    }),
+                  }
+                : {}),
             }
           : {}),
       };

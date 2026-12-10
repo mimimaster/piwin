@@ -38,12 +38,6 @@ html:is([data-memory-pressure], [data-memory-parked]) .ui-popover-content.sessio
   z-index: 32;
 }
 
-/* A docked Browser Mini owns the top gutter slot; the sheet slides under it. */
-.chat-stage:has(.stage-browser-mini.is-docked) > .session-status-dock {
-  top: 232px;
-  max-height: calc(100% - 244px);
-}
-
 .session-status-dock {
   display: flex;
   flex-direction: column;

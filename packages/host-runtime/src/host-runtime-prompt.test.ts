@@ -71,4 +71,50 @@ describe('buildModelPromptInput', () => {
     expect(prepared.attachments).toBeUndefined();
     expect(prepared.text).toContain('level: 1');
   });
+
+  it('injects a local file path reference for saved binary attachments like .doc and .zip', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'piwin-bin-attachment-'));
+    const mediaRoot = getPiwinMediaDir(getPiwinRoot(rootDir));
+    await mkdir(mediaRoot, { recursive: true });
+    const zipPath = join(mediaRoot, 'bundle.zip');
+    await writeFile(zipPath, new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]));
+    const docPath = join(mediaRoot, 'spec.doc');
+    await writeFile(docPath, new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1]));
+
+    const prepared = await buildModelPromptInput(kernel(rootDir), {
+      text: '帮我分析这两个文件',
+      attachments: [
+        {
+          id: 'zip1',
+          kind: 'media',
+          path: zipPath,
+          mimeType: 'application/zip',
+          name: 'bundle.zip',
+          contentKind: 'document',
+          byteSize: 6,
+          source: 'drop',
+        },
+        {
+          id: 'doc1',
+          kind: 'media',
+          path: docPath,
+          mimeType: 'application/msword',
+          name: 'spec.doc',
+          contentKind: 'document',
+          byteSize: 6,
+          source: 'drop',
+        },
+      ],
+    });
+
+    expect(prepared.attachments).toBeUndefined();
+    expect(prepared.text).toContain('帮我分析这两个文件');
+    expect(prepared.text).toContain('[attached file: bundle.zip]');
+    expect(prepared.text).toContain(`path: ${zipPath}`);
+    expect(prepared.text).toContain('mime: application/zip');
+    expect(prepared.text).toContain('[attached file: spec.doc]');
+    expect(prepared.text).toContain(`path: ${docPath}`);
+    expect(prepared.text).toContain('mime: application/msword');
+    expect(await loadPromptImages(prepared.attachments)).toEqual([]);
+  });
 });

@@ -4,9 +4,9 @@ import type {
   ExtensionSummary,
   ExtensionsInstallData,
   ExtensionsListData,
-  HostResponse,
   InstallSource,
 } from '@piwin/contracts';
+import type { HostRequestAdapters } from '../host/host-request-adapters.js';
 import { isExtensionBlueprintEligible, resourceSourceLabel } from '@piwin/contracts';
 import { catalogDescription } from '../tool-cards/catalog-display-copy.js';
 import {
@@ -29,24 +29,7 @@ import { PageTitle } from '../settings/page-title';
 export type ExtensionsPanelProps = {
   projectPath: string | null;
   sessionId?: string | null;
-  request: (command: {
-    type:
-      | 'extensions/list'
-      | 'extensions/set_enabled'
-      | 'extensions/apply'
-      | 'extensions/ensure-bundled'
-      | 'extensions/install';
-    projectPath?: string;
-    extensionId?: string;
-    enabled?: boolean;
-    sessionId?: string;
-    when?: 'now' | 'after-current-run' | 'new-sessions-only';
-    expectedSettingsRevision?: string;
-    expectedRegistryRevision?: string;
-    deploymentId?: string;
-    source?: InstallSource;
-    name?: string;
-  }) => Promise<HostResponse>;
+  request: HostRequestAdapters['requestExtensions'];
   onClose?: () => void;
   variant?: 'inline' | 'modal';
   readOnly?: boolean;
@@ -252,10 +235,13 @@ export function ExtensionsPanel(props: ExtensionsPanelProps) {
 
   async function handleToggle(extension: ExtensionSummary): Promise<void> {
     setError(null);
+    const enabled = !extension.enabled;
+    const managed = extension.managed === true;
     const response = await props.request({
       type: 'extensions/set_enabled',
       extensionId: extension.id,
-      enabled: !extension.enabled,
+      enabled,
+      managed,
     });
     if (!response.success) {
       setError(response.error);
@@ -263,7 +249,15 @@ export function ExtensionsPanel(props: ExtensionsPanelProps) {
     }
     setInfo(extensionEnabledEffectMessage(locale, extension.name, false));
     setExtensions((prev) =>
-      prev.map((e) => (e.id === extension.id ? { ...e, enabled: !e.enabled } : e)),
+      prev.map((entry) =>
+        entry.id === extension.id && (entry.managed === true) === managed
+          ? {
+              ...entry,
+              enabled: enabled && (entry.compatibility === undefined || isExtensionBlueprintEligible(entry.compatibility)),
+              configuredEnabled: enabled,
+            }
+          : entry,
+      ),
     );
     if (props.sessionId) {
       const applyResponse = await props.request({
@@ -400,7 +394,7 @@ export function ExtensionsPanel(props: ExtensionsPanelProps) {
         ) : (
           <ul className="ext-list" data-testid="extensions-list">
             {visible.map((extension) => (
-              <li key={extension.id} className="ext-list-item">
+              <li key={`${extension.source}:${extension.path}`} className="ext-list-item">
                 <div className="ext-list-main">
                   <div className="ext-list-title">
                     <strong>{extension.name}</strong>

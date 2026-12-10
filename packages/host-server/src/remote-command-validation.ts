@@ -731,7 +731,8 @@ export function isSafeRemoteCommand(command: HostCommand): boolean {
         (command.sessionId === undefined || command.sessionId.length <= 256)
       );
     case 'extensions/set_enabled':
-      return command.extensionId.trim().length > 0 && command.extensionId.length <= 256;
+      return command.extensionId.trim().length > 0 && command.extensionId.length <= 256 &&
+        (command.managed === undefined || typeof command.managed === 'boolean');
     case 'extensions/apply':
       return (
         command.sessionId.trim().length > 0 &&

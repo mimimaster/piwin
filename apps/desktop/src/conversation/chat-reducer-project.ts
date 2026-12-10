@@ -1,6 +1,7 @@
 import type { ChatUiAction, ChatUiState } from './chat-ui-types.js';
 import { stashOwnedTranscript } from '../session/session-warm-cache.js';
 import { CLEARED_SUBAGENT_UI } from './chat-reducer-session-helpers.js';
+import { applyContextTelemetry } from '../context/context-telemetry-reducer.js';
 
 type ChatUiProjectAction = Extract<
   ChatUiAction,
@@ -33,6 +34,11 @@ export function reduceChatProject(state: ChatUiState, action: ChatUiProjectActio
         // Keep the live session identity so composer snapshots see A→B, not
         // a fake New Agent gap. Transcript paint is cleared below.
         transcriptOwnerSessionId: null,
+        contextUsage: null,
+        contextTelemetry: applyContextTelemetry(state.contextTelemetry, {
+          type: 'select',
+          sessionId: null,
+        }),
         messages: [],
         transcriptWindow: null,
         historyView: null,
@@ -95,6 +101,11 @@ export function reduceChatProject(state: ChatUiState, action: ChatUiProjectActio
         activeSessionId: null,
         sessions: [],
         transcriptOwnerSessionId: null,
+        contextUsage: null,
+        contextTelemetry: applyContextTelemetry(state.contextTelemetry, {
+          type: 'select',
+          sessionId: null,
+        }),
         messages: [],
         transcriptWindow: null,
         historyView: null,
@@ -154,6 +165,11 @@ export function reduceChatProject(state: ChatUiState, action: ChatUiProjectActio
         activeSessionId: null,
         sessions: [],
         transcriptOwnerSessionId: null,
+        contextUsage: null,
+        contextTelemetry: applyContextTelemetry(state.contextTelemetry, {
+          type: 'select',
+          sessionId: null,
+        }),
         messages: [],
         transcriptWindow: null,
         historyView: null,

@@ -230,8 +230,7 @@ export function WorkbenchInspector(props: WorkbenchInspectorProps): ReactElement
       if (workspaceOwnsMovableTools) return;
       shell.openInspector(tab);
     },
-    // Collapsed workspace: the Session Rail mini answers browser activity
-    // instead of re-opening the panel the user just closed.
+    // Respect the user's choice to keep the inspector collapsed.
     { enabled: rightPanelOpen, sessionId: activeSessionId },
   );
   const hostPathStyle = hostClient.getRemoteCapabilities()?.pathStyle;
