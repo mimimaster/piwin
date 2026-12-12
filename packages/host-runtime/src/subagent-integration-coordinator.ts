@@ -30,7 +30,7 @@ import {
   reserveIntegrationApply,
   type SubagentApplyReservationPort,
 } from './subagent-apply-reservation.js';
-import { settleAppliedWorktreeCopy } from './subagent-copy-cleanup.js';
+import { cleanupAppliedWorktreeCopy, settleAppliedWorktreeCopy } from './subagent-copy-cleanup.js';
 import type {
   WorkspaceWriteGate,
   WorkspaceWriteLease,
@@ -43,6 +43,7 @@ export type WorktreeIntegrationInput = {
   readonly worktreeBranch: string;
   readonly baseCommit: string;
   readonly parentRepoPath: string;
+  readonly liveWorkspace?: boolean;
   /**
    * Frozen child result tree. When set the patch is read from Git objects
    * instead of the live copy, so the integration applies exactly what was
@@ -99,6 +100,7 @@ export function createGitWorktreeIntegrationAdapter(
     projectPath: string;
     baseCommit: string;
     childTree: string;
+    liveWorkspace?: boolean;
     allowedOutputPaths?: string[];
   }) => Promise<GitWorktreeIntegrationResult>,
 ): WorktreeIntegrationFunction {
@@ -108,6 +110,7 @@ export function createGitWorktreeIntegrationAdapter(
         projectPath: input.parentRepoPath,
         baseCommit: input.baseCommit,
         childTree: input.childTree,
+        ...(input.liveWorkspace ? { liveWorkspace: true } : {}),
         ...(input.allowedOutputPaths ? { allowedOutputPaths: [...input.allowedOutputPaths] } : {}),
       });
       return toCoordinatorResult(snapshotResult, input.allowedOutputPaths);
@@ -117,6 +120,7 @@ export function createGitWorktreeIntegrationAdapter(
       worktreePath: input.worktreePath,
       worktreeBranch: input.worktreeBranch,
       baseCommit: input.baseCommit,
+      ...(input.liveWorkspace ? { liveWorkspace: true } : {}),
       ...(input.allowedOutputPaths
         ? { allowedOutputPaths: [...input.allowedOutputPaths] }
         : {}),
@@ -203,6 +207,9 @@ export type SubagentIntegrationCoordinator = {
     lease: SubagentWorkspaceLease,
     control?: SubagentIntegrationControl,
   ): Promise<SubagentTaskResult>;
+
+  /** Release an exact zero-diff result without acquiring a workspace write lease. */
+  settleUnchanged?(result: SubagentTaskResult, lease: SubagentWorkspaceLease, keep: boolean): Promise<SubagentTaskResult>;
 
   /** Retain a failed/conflicted worktree for inspection. */
   retain(worktreePath: string, reason: string): Promise<void>;
@@ -473,6 +480,7 @@ export function createSubagentIntegrationCoordinator(
         worktreeBranch,
         baseCommit,
         parentRepoPath: targetPath,
+        ...(lease.parentHeadCommit !== undefined ? { liveWorkspace: true } : {}),
         ...(childTree !== undefined ? { childTree } : {}),
         ...(allowedOutputPaths !== undefined ? { allowedOutputPaths } : {}),
       });
@@ -562,6 +570,30 @@ export function createSubagentIntegrationCoordinator(
     }
   }
 
+  async function settleUnchanged(
+    result: SubagentTaskResult,
+    lease: SubagentWorkspaceLease,
+    keep: boolean,
+  ): Promise<SubagentTaskResult> {
+    if (lease.mode !== 'worktree' || result.noChanges !== true || !result.gitSnapshot) return result;
+    const cleanup = await cleanupAppliedWorktreeCopy({
+      ...(result.resultRef ? { resultRef: result.resultRef } : {}),
+      retainWorktree: keep,
+      sharedSlot: lease.slotId !== undefined,
+      remove: () => removeWorktree(lease.worktreePath, lease.parentRepoPath, lease.worktreeBranch),
+    });
+    if (cleanup.copyState === 'cleanup-pending') {
+      await retain(lease.worktreePath, 'unchanged result; copy cleanup pending');
+    }
+    return {
+      ...result,
+      integrationStatus: 'not-requested',
+      changedFiles: [],
+      copyState: cleanup.copyState,
+      ...(cleanup.warning ? { error: 'unchanged result; copy cleanup pending' } : {}),
+    };
+  }
+
   async function retain(worktreePath: string, reason: string): Promise<void> {
     retainedWorktrees.set(worktreePath, {
       worktreePath,
@@ -580,6 +612,7 @@ export function createSubagentIntegrationCoordinator(
 
   return {
     integrate,
+    settleUnchanged,
     retain,
     isBaseClean: checkBaseClean,
     dispose,

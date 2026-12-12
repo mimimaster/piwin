@@ -2694,10 +2694,48 @@ describe('HostRuntime', () => {
       expect((await prepare({}, 'model-tool')).tasks[0]?.model).toEqual(main);
       config.subagents.freehandReadonlyModel = { providerId: 'missing', modelId: 'gone' };
       await savePiwinConfig(config, rootDir);
-      await expect(prepare({ role: 'scout' })).rejects.toThrow(
-        /freehand read-only subagent model.*unavailable/,
+      await expect(prepare({ role: 'scout' })).rejects.toMatchObject({
+        code: 'subagent-model-unavailable',
+        retryable: false,
+        message: expect.stringMatching(/freehand read-only subagent model.*unavailable/),
+      });
+      const { createSubagentStartTool } = await import('./subagent-start-tool.js');
+      const { createSubagentRunTool } = await import('./subagent-run-tool.js');
+      // Mock foreground tests don't compose real child orchestration by default.
+      // Admission is tested with it installed, but must never start its worker.
+      runtime.composeSubagentOrchestrator();
+      const seam = runtime.getSubagentSeam(sessionId);
+      if (!seam) throw new Error('expected Host subagent control seam');
+      const start = createSubagentStartTool({ sessionId, seam });
+      const sync = createSubagentRunTool({ sessionId, seam });
+      const execute = (tool: typeof start) => tool.execute(
+        { task: 'Read the synthetic fixture', role: 'scout' },
+        new AbortController().signal,
+        {
+          toolName: tool.descriptor.name,
+          sessionId,
+          runtimeGenerationId: 'test-generation',
+          runId: 'test-parent-run',
+        },
       );
+      const results = [...await Promise.all([execute(start), execute(start), execute(start)]), await execute(start)];
+      results.push(await execute(sync));
+      for (const result of results) {
+        expect(result).toMatchObject({
+          ok: false, code: 'subagent-model-unavailable', retryable: false,
+        });
+      }
+      const afterFailedStarts = await runtime.handleCommand({
+        type: 'session/list-children', parentSessionId: sessionId,
+      });
+      expect(afterFailedStarts).toMatchObject({
+        success: true,
+        data: { sessions: [], invocations: [] },
+      });
       expect((await prepare({ isolationOverride: 'worktree' })).tasks[0]?.model).toEqual(main);
+      config.subagents.freehandReadonlyModel = light;
+      await savePiwinConfig(config, rootDir);
+      expect((await prepare({ role: 'scout' })).tasks[0]?.model).toMatchObject(light);
     } finally {
       await runtime.dispose();
     }

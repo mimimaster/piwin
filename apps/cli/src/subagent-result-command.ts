@@ -1,11 +1,26 @@
 /**
  * CLI result query. Same HostCommand as Desktop/remote.
  */
+import { stripVTControlCharacters } from 'node:util';
 import type { HostCommand, HostResponse, SubagentResultSummary } from '@piwin/contracts';
 
 export type SubagentResultHostClient = {
   handleCommand: (command: HostCommand) => Promise<HostResponse>;
 };
+
+function formatResult(result: SubagentResultSummary): string {
+  const reason = stripVTControlCharacters(result.taskOutcome?.reason ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ').trim();
+  return [
+    result.resultId, `rev ${result.revision}`, result.deliveryIntent,
+    `integration=${result.integrationStatus}`,
+    `task=${result.taskOutcome?.status ?? 'unknown'}`,
+    result.summaryStatus === 'merged' ? 'reported' : undefined,
+    result.noChanges === true ? 'no code changes' : undefined,
+    result.latestVerification ? 'verification recorded' : 'no verification recorded',
+    reason || undefined,
+  ].filter(Boolean).join('\t');
+}
 
 export async function runSubagentResults(
   client: SubagentResultHostClient,
@@ -26,9 +41,7 @@ export async function runSubagentResults(
     return;
   }
   for (const result of results) {
-    write(
-      `${result.resultId}\trev ${String(result.revision)}\t${result.deliveryIntent}\t${result.integrationStatus}`,
-    );
+    write(formatResult(result));
   }
 }
 
@@ -45,7 +58,5 @@ export async function runSubagentResult(
     throw new Error(response.error);
   }
   const result = response.data as SubagentResultSummary;
-  write(
-    `${result.resultId}\trev ${String(result.revision)}\t${result.deliveryIntent}\t${result.integrationStatus}`,
-  );
+  write(formatResult(result));
 }

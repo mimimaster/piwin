@@ -5,7 +5,7 @@
  * view for composer pills, Tasks tabs, and transcript anchors without
  * re-interpreting tool cards or child summaries independently.
  */
-import type { SessionSummary, SubagentActivityView, SubagentInvocation } from '@piwin/contracts';
+import { isSubagentTaskBlocked, type SessionSummary, type SubagentActivityView, type SubagentInvocation, type SubagentTaskOutcome } from '@piwin/contracts';
 
 export {
   deriveSubagentReviewLoopView,
@@ -44,6 +44,7 @@ export type SubagentOrchestrationItem = {
   activity: string;
   executionStatus: SubagentOrchestrationExecutionStatus;
   summaryStatus?: string;
+  taskOutcome?: SubagentTaskOutcome;
   integrationStatus?: string;
   startedAt?: string;
   updatedAt: string;
@@ -117,6 +118,7 @@ function isIntegrationPending(item: SubagentOrchestrationItem): boolean {
 function isFullyCompleted(item: SubagentOrchestrationItem): boolean {
   return (
     item.executionStatus === 'completed' &&
+    !isSubagentTaskBlocked(item.taskOutcome) &&
     !isReportPending(item) &&
     !isIntegrationPending(item)
   );
@@ -163,6 +165,7 @@ function invocationItemFromRecord(input: {
     invocation: input.invocation,
     ...(input.child !== undefined ? { child: input.child } : {}),
   });
+  const taskOutcome = input.invocation.taskOutcome ?? input.child?.subagentLifecycle?.taskOutcome;
   const attachedStream = shouldAttachStream({
     invocation: input.invocation,
     executionStatus: lifecycle.executionStatus,
@@ -193,6 +196,7 @@ function invocationItemFromRecord(input: {
       ...(attachedStream !== undefined ? { stream: attachedStream } : {}),
     }).slice(0, 160),
     executionStatus: lifecycle.executionStatus,
+    ...(taskOutcome ? { taskOutcome } : {}),
     ...(lifecycle.summaryStatus !== undefined ? { summaryStatus: lifecycle.summaryStatus } : {}),
     ...(lifecycle.integrationStatus !== undefined
       ? { integrationStatus: lifecycle.integrationStatus }

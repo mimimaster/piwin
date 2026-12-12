@@ -19,6 +19,7 @@ import {
   type SubagentWorkspaceLease,
 } from '@piwin/contracts';
 import { listChildSessions } from '@piwin/session';
+import { realpath } from 'node:fs/promises';
 import { getPiwinRoot, getPiwinSessionIndexPath } from './paths.js';
 import {
   prepareRetainedSubagentContinuation,
@@ -117,7 +118,9 @@ export function describeLaneBaseDrift(
 ): string | undefined {
   const lease = lane.continuationWorkspaceLease;
   const laneBase =
-    lane.continuationRestore?.baseCommit ?? (lease.mode === 'worktree' ? lease.baseCommit : undefined);
+    (lease.mode === 'worktree' ? lease.parentHeadCommit : undefined) ??
+    lane.continuationRestore?.baseCommit ??
+    (lease.mode === 'worktree' ? lease.baseCommit : undefined);
   if (laneBase === undefined || laneBase === currentBaseCommit) return undefined;
   return `lane base ${laneBase.slice(0, 8)} differs from the lead checkout ${currentBaseCommit.slice(0, 8)}`;
 }
@@ -126,8 +129,8 @@ export async function resolveFusionSidekickLane(
   deps: SubagentContinuationPrepDeps,
   parentSessionId: string,
   onLaneUnavailable: (laneId: string, error: unknown) => void,
-  /** Tip the next child would start from; a lane on another base is not continued. */
-  currentBaseCommit?: () => Promise<string>,
+  /** The checkout and tip a fresh child would use. */
+  currentBaseTarget?: () => Promise<{ targetPath: string; baseCommit: string }>,
 ): Promise<PreparedSubagentContinuation | undefined> {
   const indexPath = getPiwinSessionIndexPath(getPiwinRoot(deps.options.piwinRoot));
   const children = await listChildSessions(indexPath, parentSessionId);
@@ -135,9 +138,17 @@ export async function resolveFusionSidekickLane(
   if (!lane) return undefined;
   try {
     const prepared = await prepareRetainedSubagentContinuation(deps, lane.id);
-    const drift = currentBaseCommit
-      ? describeLaneBaseDrift(prepared, await currentBaseCommit())
-      : undefined;
+    const target = currentBaseTarget ? await currentBaseTarget() : undefined;
+    const lease = prepared.continuationWorkspaceLease;
+    if (
+      target &&
+      lease.mode === 'worktree' &&
+      (await realpath(lease.targetPath ?? lease.parentRepoPath)) !== target.targetPath
+    ) {
+      onLaneUnavailable(lane.id, new Error('retained lane belongs to a different lead checkout'));
+      return undefined;
+    }
+    const drift = target ? describeLaneBaseDrift(prepared, target.baseCommit) : undefined;
     if (drift !== undefined) {
       onLaneUnavailable(lane.id, new Error(drift));
       return undefined;

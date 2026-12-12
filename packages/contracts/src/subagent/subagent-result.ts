@@ -17,6 +17,7 @@ import type {
   SubagentIntegrationStatus,
   SubagentSummaryStatus,
 } from './subagent-lifecycle.js';
+import type { SubagentTaskOutcome } from './subagent-task-outcome.js';
 import type { SubagentReviewRef, SubagentVerificationRef } from './subagent-review.js';
 
 /** 子代理产出的评审状态：未发起（`not-requested`）、待审（`pending`）、通过（`approved`）、需修改（`changes-requested`）、阻塞（`blocked`）或已过时（`stale`）。 */
@@ -48,6 +49,8 @@ export type SubagentResultSummary = {
   reviewStatus: SubagentResultReviewStatus;
   latestVerification: SubagentVerificationRef | null;
   executionStatus: SubagentExecutionStatus;
+  taskOutcome?: SubagentTaskOutcome;
+  noChanges?: boolean;
   summaryStatus: SubagentSummaryStatus;
   integrationStatus: SubagentIntegrationStatus;
   childChanges: ChangeVersionRef | null;

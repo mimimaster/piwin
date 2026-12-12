@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import type {
   SubagentDeliveryVerification,
   SubagentReviewRecord,
   SubagentTaskSpec,
+  SubagentWorktreeWorkspaceLease,
 } from '@piwin/contracts';
 
 function makeTask(overrides: Partial<SubagentTaskSpec> = {}): SubagentTaskSpec {
@@ -336,6 +337,59 @@ describe('SubagentRunStore', () => {
     expect(loaded?.snapshots.a?.isolation).toBe('readonly');
     expect(loaded?.leases.a?.cwd).toBe('/tmp/project');
     expect(loaded?.results.a?.executionStatus).toBe('completed');
+  });
+
+  it('round-trips baseline and parent-tip identities without rewriting legacy leases', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'piwin-run-store-'));
+    try {
+      const store = createSubagentRunStore({ runsDir: dir });
+      await store.createManifest(
+        'run-baselines',
+        makeBatch([makeTask({ id: 'snapshot' }), makeTask({ id: 'legacy' })]),
+      );
+      const legacyLease = {
+        mode: 'worktree',
+        cwd: '/tmp/project/old-child',
+        parentRepoPath: '/tmp/project',
+        worktreePath: '/tmp/project/old-child',
+        worktreeBranch: 'piwin/subagent/old-child',
+        baseCommit: 'historical-tip',
+      } satisfies SubagentWorktreeWorkspaceLease;
+      const snapshotLease = {
+        ...legacyLease,
+        cwd: '/tmp/project/slot-0',
+        worktreePath: '/tmp/project/slot-0',
+        worktreeBranch: 'piwin/subagent/slot-0',
+        targetPath: '/tmp/lead-checkout',
+        baseCommit: 'admission-snapshot-s0',
+        parentHeadCommit: 'target-tip-at-admission',
+        slotId: 'slot-0',
+      } satisfies SubagentWorktreeWorkspaceLease;
+      const gitSnapshot = {
+        tree: 'frozen-tree-s1',
+        commit: 'frozen-child-commit',
+        ref: 'refs/piwin/results/result-1',
+      };
+      await store.recordLease('run-baselines', 'legacy', legacyLease);
+      await store.recordLease('run-baselines', 'snapshot', snapshotLease);
+      await store.recordResult('run-baselines', 'snapshot', {
+        runId: 'run-baselines',
+        taskId: 'snapshot',
+        executionStatus: 'completed',
+        summaryStatus: 'merged',
+        integrationStatus: 'retained',
+        gitSnapshot,
+      });
+
+      const restarted = createSubagentRunStore({ runsDir: dir });
+      const loaded = await restarted.loadManifest('run-baselines');
+      expect(loaded?.leases.snapshot).toEqual(snapshotLease);
+      expect(loaded?.results.snapshot?.gitSnapshot).toEqual(gitSnapshot);
+      expect(loaded?.leases.legacy).toEqual(legacyLease);
+      expect(loaded?.leases.legacy).not.toHaveProperty('parentHeadCommit');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('serializes parallel manifest mutations without losing sibling task results', async () => {

@@ -54,9 +54,14 @@ export async function executeSessionTurn(input: {
         return;
       }
     }
-    if (!input.conversationChat) {
-      const delegationMode = command.input.delegationMode === 'disabled' ? 'disabled' : 'auto';
-      await context.prepareDelegationRuntime?.(command.sessionId, delegationMode);
+    // An explicitly disabled turn cannot be widened by the stored plan. Keep
+    // its existing pre-preparation rebuild order; otherwise the effective
+    // plan mode is known only after the latest durable choice has been read.
+    const preparedDisabled = !input.conversationChat && !input.requiresModelRuntimeReplacement &&
+      command.input.delegationMode === 'disabled';
+    let delegationReplacedRuntime = false;
+    if (preparedDisabled) {
+      delegationReplacedRuntime = await context.prepareDelegationRuntime?.(command.sessionId, 'disabled') === true;
       if (context.getRunSignal(run.runId)?.aborted) {
         await finalizeAbortedRun(context, command.sessionId, run.runId);
         return;
@@ -81,6 +86,16 @@ export async function executeSessionTurn(input: {
       await finalizeAbortedRun(context, command.sessionId, run.runId);
       return;
     }
+    if (!input.conversationChat && !preparedDisabled) {
+      const delegationMode = promptInput.delegationMode === 'disabled' ? 'disabled' : 'auto';
+      delegationReplacedRuntime = await context.prepareDelegationRuntime?.(
+        command.sessionId, delegationMode, userMessageId,
+      ) === true;
+      if (context.getRunSignal(run.runId)?.aborted) {
+        await finalizeAbortedRun(context, command.sessionId, run.runId);
+        return;
+      }
+    }
     await context.beginTurnChangeRun?.({
       sessionId: command.sessionId,
       userMessageId: userMessageId ?? null,
@@ -91,7 +106,7 @@ export async function executeSessionTurn(input: {
     });
     turnChangeBound = true;
 
-    if (input.requiresModelRuntimeReplacement) {
+    if (input.requiresModelRuntimeReplacement && !delegationReplacedRuntime) {
       try {
         // preparePromptInput has already persisted this user row. Exclude it
         // from the replacement seed because it will be sent as the live

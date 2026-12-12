@@ -3,6 +3,7 @@
  * rides on the wait result, so the resident preamble does not have to carry
  * the Lead review/apply loop. Optional roles are never started by these hints.
  */
+import { hasSubagentDeliveryCandidate, isSubagentTaskBlocked } from '@piwin/contracts';
 import type { SubagentWaitRunObservation } from './subagent-run-tool.js';
 
 function refJson(ref: { resultId: string; revision: number }): string {
@@ -15,7 +16,11 @@ export function formatAutoWaitNextSteps(
 ): string | undefined {
   const lines: string[] = [];
   for (const run of runs) {
-    if (!run.resultRef || run.executionStatus !== 'completed') continue;
+    if (isSubagentTaskBlocked(run.taskOutcome)) {
+      lines.push(`next(${run.runId}): stop automatic delivery; explain the blocker and retain any candidate for a human decision.`);
+      continue;
+    }
+    if (!run.resultRef || !hasSubagentDeliveryCandidate(run)) continue;
     const result = refJson(run.resultRef);
     switch (run.reviewDecision) {
       case undefined:

@@ -700,9 +700,20 @@ export async function prepareDelegationRuntime(
   deps: HostRuntimeKernel,
   sessionId: string,
   mode: 'auto' | 'disabled',
-): Promise<void> {
-  if (!deps.sessions.has(sessionId)) return;
+  excludeSeedMessageId?: string,
+): Promise<boolean> {
+  if (!deps.sessions.has(sessionId)) return false;
   const residentMode = deps.sessionRuntimeDelegationModes.get(sessionId) ?? 'auto';
-  if (residentMode === mode) return;
-  await deps.disposeLiveSession(sessionId, 'manual');
+  if (residentMode === mode) return false;
+  const runId = deps.runExecutionContext.getStore();
+  if (runId !== undefined) {
+    if (deps.runRegistry.get(runId)?.runtimeGenerationId !== undefined) {
+      throw new Error('delegation-generation-changed: choose the execution mode and retry the turn');
+    }
+    deps.runDelegationModes.set(runId, mode);
+  }
+  // Retire only the old tool generation. Full session disposal cancels the
+  // newly admitted foreground prompt and also stops unrelated session jobs.
+  await deps.replaceRuntimeForModel(sessionId, excludeSeedMessageId);
+  return true;
 }

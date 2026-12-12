@@ -29,7 +29,7 @@ import {
 import { loadPiwinConfig } from './config-store.js';
 import { createSecretResolver } from './secret-resolver.js';
 import { findEnabledProvider, resolveDefaultModelRef } from './provider-helpers.js';
-import { resolveChatModel } from './resolve-chat-model.js';
+import { SubagentModelPreflightError, subagentModelPreflightsFor, unavailableSubagentModel } from './subagent-model-preflight.js';
 import { getPiwinGeneralWorkspacePath, getPiwinRoot, getPiwinSessionIndexPath } from './paths.js';
 import { indexRecordToSummary } from './session-summary-map.js';
 import { SubagentOrchestrator } from './subagent-orchestrator.js';
@@ -108,10 +108,12 @@ export function composeSubagentOrchestrator(deps: HostRuntimeKernel): void {
   // the isolation a write task needs. One slot per project replaces a fresh
   // worktree (and a fresh dependency install) per task.
   const writerSlotPool = createWriterSlotPool();
+  const workspaceBaseline = process.env.PIWIN_SUBAGENT_BASELINE === 'workspace';
   deps.subagentWorkspaceService = createSubagentWorkspaceService({
     projectPath: defaultProjectPath,
     worktreeStorageRoot: join(rootDir, 'worktrees'),
     writerSlotPool,
+    workspaceBaseline,
     resolveProjectPath: async (task) => {
       const parentRecord = await getSessionRecord(
         getPiwinSessionIndexPath(rootDir),
@@ -152,7 +154,9 @@ export function composeSubagentOrchestrator(deps: HostRuntimeKernel): void {
         sessionId: task.parentSessionId,
         projectPath,
         action: 'subagent:dirty-base',
-        detail: `Parallel write task ${task.id} wants to start from a dirty repository. Continue for this run?`,
+        detail: workspaceBaseline
+          ? 'Allow this writer to copy the current checkout, including allowed uncommitted files, into its isolated worktree for this run?'
+          : `Parallel write task ${task.id} wants to start from a dirty repository. Continue for this run?`,
         defaultDecision: 'deny',
         ...(signal ? { signal } : {}),
       });
@@ -489,6 +493,12 @@ export async function persistSubagentSessionStart(
     });
 
   if (current) {
+    if (current.subagentBatchRunId !== input.batchRunId || current.subagentTaskId !== input.task.id) {
+      // A reused sidekick session is a new report, even when the session id is the same.
+      delete current.summaryPreview;
+      delete current.mergeMessageId;
+      delete current.mergedAt;
+    }
     current.parentSessionId = input.parentSessionId;
     current.depth = (parentRecord?.depth ?? 0) + 1;
     current.kind = 'subagent';
@@ -544,24 +554,34 @@ export async function persistSubagentTaskResult(
   const indexPath = getPiwinSessionIndexPath(rootDir);
   const record = await getSessionRecord(indexPath, childSessionId);
   if (!record) return;
-  record.updatedAt = new Date().toISOString();
-  record.subagentStatus = subagentSessionStatusForResult(result);
-  if (result.summaryPreview) record.summaryPreview = result.summaryPreview;
-  if (result.worktreePath) record.worktreePath = result.worktreePath;
-  record.subagentLifecycle = {
-    executionStatus: result.executionStatus,
-    summaryStatus: result.summaryStatus,
-    integrationStatus: result.integrationStatus,
-  };
-  await upsertSessionRecord(indexPath, record);
+  const ownsCurrentChild = ownsChildResult(record, result);
+  const manifest = result.resultRef
+    ? await deps.subagentRunStore?.loadManifest(result.runId)
+    : undefined;
+  const persistedResult = manifest?.results[result.taskId];
+  const reportAlreadyCollected = (ownsCurrentChild && !!record.mergeMessageId)
+    || persistedResult?.summaryStatus === 'merged';
+  const projectedResult = reportAlreadyCollected
+    ? { ...result, summaryStatus: 'merged' as const }
+    : result;
+  if (ownsCurrentChild) {
+    record.updatedAt = new Date().toISOString();
+    record.subagentStatus = subagentSessionStatusForResult(projectedResult);
+    if (result.summaryPreview) record.summaryPreview = result.summaryPreview;
+    if (result.worktreePath) record.worktreePath = result.worktreePath;
+    record.subagentLifecycle = {
+      executionStatus: projectedResult.executionStatus,
+      ...(result.taskOutcome ? { taskOutcome: result.taskOutcome } : {}),
+      summaryStatus: projectedResult.summaryStatus,
+      integrationStatus: projectedResult.integrationStatus,
+    };
+    await upsertSessionRecord(indexPath, record);
+  }
   if (result.resultRef && deps.subagentResultService) {
-    const manifest = deps.subagentRunStore
-      ? await deps.subagentRunStore.loadManifest(result.runId)
-      : undefined;
     const task = manifest?.tasks.find((candidate) => candidate.id === result.taskId);
     const summary = projectSubagentResultSummary({
       parentSessionId,
-      result,
+      result: projectedResult,
       task,
       lease: manifest?.leases[result.taskId],
     });
@@ -574,16 +594,26 @@ export async function persistSubagentTaskResult(
         await deps.subagentRunStore.recordResult(
           result.runId,
           result.taskId,
-          enrichSubagentTaskResult(result, summary, task),
+          enrichSubagentTaskResult(projectedResult, summary, task),
         );
       }
     }
   }
-  deps.push({
-    type: 'subagent/updated',
-    parentSessionId,
-    child: indexRecordToSummary(record),
-  });
+  if (ownsCurrentChild) {
+    deps.push({
+      type: 'subagent/updated',
+      parentSessionId,
+      child: indexRecordToSummary(record),
+    });
+  }
+}
+
+function ownsChildResult(
+  record: { subagentBatchRunId?: string; subagentTaskId?: string },
+  result: Pick<SubagentTaskResult, 'runId' | 'taskId'>,
+): boolean {
+  return (record.subagentBatchRunId === undefined || record.subagentBatchRunId === result.runId)
+    && (record.subagentTaskId === undefined || record.subagentTaskId === result.taskId);
 }
 
 /**
@@ -653,13 +683,24 @@ export async function persistSubagentMerge(
   const rootDir = getPiwinRoot(deps.options.piwinRoot);
   const indexPath = getPiwinSessionIndexPath(rootDir);
   const record = await getSessionRecord(indexPath, childSessionId);
-  if (!record) return false;
+  if (!record || record.parentSessionId !== parentSessionId || !result.summaryPreview?.trim()) return false;
+  const ownsCurrentChild = ownsChildResult(record, result);
+  const historicalReport = ownsCurrentChild ? undefined
+    : (await deps.subagentRunStore?.loadManifest(result.runId))?.results[result.taskId];
+  await deps.subagentRunStore?.markSummaryReported(result.runId, result.taskId);
+  const storedSummary = result.resultRef && deps.subagentResultService?.get(result.resultRef.resultId);
+  if (storedSummary && storedSummary.summaryStatus !== 'merged' && storedSummary.revision === result.resultRef?.revision) {
+    deps.subagentResultService?.register({ ...storedSummary, summaryStatus: 'merged' });
+  }
+  if (!ownsCurrentChild) return historicalReport?.summaryStatus === 'merged';
   if (record.mergeMessageId) return true;
   record.updatedAt = new Date().toISOString();
   record.mergedAt = new Date().toISOString();
   record.mergeMessageId = messageId;
   record.subagentLifecycle = {
+    ...record.subagentLifecycle,
     executionStatus: record.subagentLifecycle?.executionStatus ?? result.executionStatus,
+    ...(result.taskOutcome ? { taskOutcome: result.taskOutcome } : {}),
     summaryStatus: 'merged',
     integrationStatus: record.subagentLifecycle?.integrationStatus ?? result.integrationStatus,
   };
@@ -684,22 +725,29 @@ export async function preflightSubagentTask(
   let config: import('@piwin/contracts').PiwinConfig;
   try {
     config = await loadPiwinConfig(deps.options.piwinRoot);
-  } catch (error) {
-    throw new Error(
-      `subagent-unavailable-fallback-main: provider configuration could not be loaded (${formatError(error)}). ` +
-        'Complete this subtask in the main session.',
+  } catch {
+    throw new SubagentModelPreflightError(
+      'subagent-model-unavailable',
+      'Subagent provider configuration could not be loaded; check the model configuration before retrying.',
+      'parent-or-default',
     );
   }
 
   const accounts = (await deps.subscriptionAuth?.chatResolveInput()) ?? { accounts: [] };
+  const parentRunId = task.parentRunId ?? deps.runExecutionContext.getStore();
+  const scheme = parentRunId ? deps.runOrchestrationSchemes.get(parentRunId) : undefined;
+  const member = scheme?.members.find((candidate) => candidate.role === task.role);
+  const route = member ? 'role-bound' : 'parent-or-default';
   const resolved = task.model
-    ? resolveChatModel({ providers: config.providers }, task.model, accounts)
+    ? subagentModelPreflightsFor(deps.options).lookup({
+        parentRunId,
+        route,
+        config,
+        accounts,
+        ref: task.model,
+      })
     : undefined;
-  if (task.model && !resolved) {
-    throw new Error(
-      `subagent model "${task.model.providerId}/${task.model.modelId}" is unavailable; choose an enabled chat model`,
-    );
-  }
+  if (task.model && !resolved) throw unavailableSubagentModel(task.model, route);
   const model = resolved?.ref ?? resolveDefaultModelRef(config, accounts);
   const resolvedProviderSecrets: Array<{
     providerId: string;
@@ -716,10 +764,7 @@ export async function preflightSubagentTask(
   }
   const provider = findEnabledProvider(config, model.providerId);
   if (!provider) {
-    throw new Error(
-      `subagent-unavailable-fallback-main: provider "${model.providerId}" is unavailable. ` +
-        'Complete this subtask in the main session.',
-    );
+    throw unavailableSubagentModel(model, route);
   }
 
   try {
@@ -740,9 +785,11 @@ export async function preflightSubagentTask(
       });
     }
   } catch {
-    throw new Error(
-      `subagent-unavailable-fallback-main: credentials for provider "${provider.id}" are unavailable. ` +
-        'Complete this subtask in the main session.',
+    throw new SubagentModelPreflightError(
+      'subagent-credentials-unavailable',
+      `Subagent credentials for provider "${provider.id}" are unavailable; configure its credentials before retrying.`,
+      route,
+      member?.fallback,
     );
   }
   await maybeCaptureCompactionDelegationSecret(config, resolvedProviderSecrets);

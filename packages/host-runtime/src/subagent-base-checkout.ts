@@ -137,6 +137,15 @@ export async function resolveSubagentBaseCommit(input: {
   baseBranch?: string | undefined;
   workingDirectory?: string | undefined;
 }): Promise<string> {
+  return (await resolveSubagentBaseTarget(input)).baseCommit;
+}
+
+export async function resolveSubagentBaseTarget(input: {
+  projectPath: string;
+  baseBranch?: string | undefined;
+  workingDirectory?: string | undefined;
+}): Promise<Pick<SubagentBaseCheckout, 'targetPath' | 'baseCommit'>> {
   const checkout = await resolveSubagentBaseCheckout(input);
-  return checkout?.baseCommit ?? (await readHead(input.projectPath));
+  const targetPath = await canonicalPath(checkout?.targetPath ?? input.projectPath);
+  return { targetPath, baseCommit: checkout?.baseCommit ?? (await readHead(targetPath)) };
 }

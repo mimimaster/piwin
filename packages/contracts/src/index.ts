@@ -140,6 +140,7 @@ export * from './subagent/subagent-writer-slot.js';
 export * from './subagent/subagent-delivery.js';
 export * from './subagent/subagent-review.js';
 export * from './subagent/subagent-result.js';
+export * from './subagent/subagent-task-outcome.js';
 export * from './session/turn-change.js';
 export * from './session/compaction-fileops.js';
 export * from './session/compaction.js';

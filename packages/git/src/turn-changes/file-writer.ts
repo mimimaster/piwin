@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
+import { link, mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { DEFAULT_TURN_CHANGE_MAX_OBJECT_BYTES } from './object-store.js';
@@ -27,6 +27,8 @@ export async function writeTurnChangeFile(input: {
   relativePath: string;
   bytes: Uint8Array;
   store: TurnChangeObjectStore;
+  beforeMutation?: () => Promise<void>;
+  executable?: boolean;
 }): Promise<TurnChangeWriteReceipt> {
   const resolved = await assertWritableTurnChangeFile({
     workspaceRoot: input.workspaceRoot,
@@ -38,13 +40,27 @@ export async function writeTurnChangeFile(input: {
   const parent = dirname(resolved.absolutePath);
   await mkdir(parent, { recursive: true });
   const tempPath = join(parent, `.piwin-tc-${randomUUID()}`);
+  let ownsTemp = false;
   try {
-    await writeTempFile(tempPath, input.bytes, before.mode);
-    await rename(tempPath, resolved.absolutePath);
-  } catch (error) {
-    if (!errorHasCode(error, 'EEXIST')) {
-      await unlink(tempPath).catch(() => undefined);
+    const mode =
+      input.executable === undefined
+        ? before.mode
+        : input.executable
+          ? before.mode | 0o100
+          : before.mode & ~0o111;
+    await writeTempFile(tempPath, input.bytes, mode, () => {
+      ownsTemp = true;
+    });
+    await input.beforeMutation?.();
+    if (input.beforeMutation && !before.exists) {
+      // Publish a new file atomically only if an external writer has not created it.
+      await link(tempPath, resolved.absolutePath);
+      await unlink(tempPath);
+    } else {
+      await rename(tempPath, resolved.absolutePath);
     }
+  } catch (error) {
+    if (ownsTemp) await unlink(tempPath).catch(() => undefined);
     throw error;
   }
 
@@ -63,6 +79,7 @@ export async function deleteTurnChangeFile(input: {
   workspaceRoot: string;
   relativePath: string;
   store: TurnChangeObjectStore;
+  beforeMutation?: () => Promise<void>;
 }): Promise<TurnChangeWriteReceipt> {
   const resolved = await assertWritableTurnChangeFile({
     workspaceRoot: input.workspaceRoot,
@@ -73,6 +90,7 @@ export async function deleteTurnChangeFile(input: {
   }
 
   const before = await backupExistingFile(resolved, input.store);
+  await input.beforeMutation?.();
   await unlink(resolved.absolutePath);
   return {
     relativePath: resolved.relativePath,
@@ -112,9 +130,15 @@ async function backupExistingFile(
   }
 }
 
-async function writeTempFile(tempPath: string, bytes: Uint8Array, mode: number): Promise<void> {
+async function writeTempFile(
+  tempPath: string,
+  bytes: Uint8Array,
+  mode: number,
+  onOpen: () => void,
+): Promise<void> {
   // wx: exclusive create so a colliding symlink is not followed.
   const handle = await open(tempPath, 'wx', mode);
+  onOpen();
   try {
     await handle.writeFile(bytes);
     if (process.platform !== 'win32') {
@@ -141,8 +165,4 @@ function existingFileReadFlags(): string | number {
     return constants.O_RDONLY | constants.O_NOFOLLOW;
   }
   return 'r';
-}
-
-function errorHasCode(error: unknown, code: string): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }

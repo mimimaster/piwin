@@ -13,6 +13,7 @@
  * (standalone use, tests) keep the one-worktree-per-task behavior.
  */
 
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import type {
   SubagentTaskSpec,
@@ -20,13 +21,15 @@ import type {
   SubagentWorktreeDependencySetup,
 } from '@piwin/contracts';
 import {
+  captureWorkspaceSnapshot,
   checkoutWorktreeTree,
-  commitResultSnapshot,
   createWorktree,
   deleteResultSnapshotRef,
   isWorktreeBaseClean,
+  removeWorktree,
+  resetWorktreeToBase,
   runGitCommand,
-  writeWorktreeResultTree,
+  writeWorkspaceSnapshotTree,
 } from '@piwin/git';
 
 import type { SubagentBaseCheckout } from './subagent-base-checkout.js';
@@ -55,6 +58,8 @@ export type SubagentWorkspaceServiceOptions = {
   ) => Promise<'allow' | 'deny'>;
   /** Whether parallel writes are enabled. */
   parallelWritePolicy: 'worktree-only' | 'disabled';
+  /** New writer admissions capture disk content; false rolls back only new tasks. */
+  workspaceBaseline?: boolean;
   /** Product-owned root for isolated worktree checkouts. */
   worktreeStorageRoot?: string;
   /**
@@ -89,13 +94,14 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
     task: SubagentTaskSpec,
     acquireOptions?: { signal?: AbortSignal },
   ): Promise<SubagentWorkspaceLease>;
-  release(lease: SubagentWorkspaceLease): Promise<void>;
+  release(lease: SubagentWorkspaceLease, options?: { resultFrozen?: boolean }): Promise<void>;
 } {
   const { projectPath, parallelWritePolicy } = options;
   const projectLocks = new Map<string, ProjectWriteLock>();
   const leaseUnlocks = new WeakMap<object, () => void>();
 
   function acquireProjectWriteLock(key: string, signal?: AbortSignal): Promise<() => void> {
+    if (signal?.aborted) return Promise.reject(new Error('aborted'));
     let lock = projectLocks.get(key);
     if (!lock) {
       lock = { held: false, waiters: [] };
@@ -126,9 +132,6 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
     if (!lock.held && lock.waiters.length === 0) {
       return Promise.resolve(grant());
     }
-    if (signal?.aborted) {
-      return Promise.reject(new Error('aborted'));
-    }
     return new Promise<() => void>((resolveLock, rejectLock) => {
       const waiter: ProjectWriteWaiter = {
         resolve: () => resolveLock(grant()),
@@ -150,12 +153,13 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
 
   async function holdWorktreeLock(
     taskProjectPath: string,
-    lease: SubagentWorkspaceLease,
+    lease: Extract<SubagentWorkspaceLease, { mode: 'worktree' }>,
     signal?: AbortSignal,
-  ): Promise<SubagentWorkspaceLease> {
+  ): Promise<Extract<SubagentWorkspaceLease, { mode: 'worktree' }>> {
     const unlock = await acquireProjectWriteLock(resolve(taskProjectPath), signal);
-    leaseUnlocks.set(lease, unlock);
-    return lease;
+    const held = { ...lease };
+    leaseUnlocks.set(held, unlock);
+    return held;
   }
 
   /**
@@ -206,11 +210,12 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
   async function acquireSlotForContinuation(input: {
     slot: { pool: WriterSlotPool; storageRoot: string };
     task: SubagentTaskSpec;
+    previousLease: Extract<SubagentWorkspaceLease, { mode: 'worktree' }>;
     taskProjectPath: string;
     signal?: AbortSignal;
   }): Promise<SubagentWorkspaceLease> {
     const restore = input.task.continuationRestore;
-    if (restore === undefined) {
+    if (restore === undefined || restore.baseCommit !== input.previousLease.baseCommit) {
       // The shared slot has been reset for other tasks since this child ran;
       // without its frozen tree the continuation would resume in a clean (or a
       // stranger's) checkout and silently lose the child's own work.
@@ -221,12 +226,18 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
     // Take the project write lock *before* touching the slot: acquiring resets
     // the checkout, and another writer may be running in it right now.
     const unlock = await acquireProjectWriteLock(resolve(input.taskProjectPath), input.signal);
+    let acquired: Awaited<ReturnType<WriterSlotPool['acquire']>> | undefined;
     try {
-      const acquired = await input.slot.pool.acquire({
+      acquired = await input.slot.pool.acquire({
         projectPath: input.taskProjectPath,
         storageRoot: input.slot.storageRoot,
         baseCommit: restore.baseCommit,
+        ...(input.previousLease.parentHeadCommit !== undefined
+          ? { parentHeadCommit: input.previousLease.parentHeadCommit }
+          : {}),
+        ...(input.previousLease.slotId !== undefined ? { slotId: input.previousLease.slotId } : {}),
       });
+      input.signal?.throwIfAborted();
       await checkoutWorktreeTree({ worktreePath: acquired.worktreePath, tree: restore.tree });
       const dependencySetup = await prepareDependencies({
         worktreePath: acquired.worktreePath,
@@ -239,8 +250,10 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
           : {}),
         ...(input.signal ? { signal: input.signal } : {}),
       });
+      input.signal?.throwIfAborted();
+      const { dependencySetup: _previousSetup, ...previousLease } = input.previousLease;
       const lease: SubagentWorkspaceLease = {
-        mode: 'worktree',
+        ...previousLease,
         cwd: acquired.worktreePath,
         parentRepoPath: input.taskProjectPath,
         worktreePath: acquired.worktreePath,
@@ -252,8 +265,58 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
       leaseUnlocks.set(lease, unlock);
       return lease;
     } catch (error) {
+      if (acquired) {
+        // The inherited candidate has a durable frozen ref; there was no new
+        // worker execution in the slot before admission failed.
+        await input.slot.pool
+          .release({
+            projectPath: input.taskProjectPath,
+            storageRoot: input.slot.storageRoot,
+            slotId: acquired.slotId,
+          })
+          .catch(() => undefined);
+      }
       unlock();
       throw error;
+    }
+  }
+
+  type WorkspaceSnapshot = Awaited<ReturnType<typeof captureWorkspaceSnapshot>>;
+
+  async function captureBaseline(
+    task: SubagentTaskSpec,
+    baseRoot: string,
+    signal: AbortSignal | undefined,
+  ): Promise<WorkspaceSnapshot & { snapshotId: string }> {
+    const snapshotId = 'workspace-snapshot-' + task.id + '-' + randomUUID();
+    const snapshot = await captureWorkspaceSnapshot({
+      worktreePath: baseRoot,
+      snapshotId,
+      ...(signal ? { signal } : {}),
+    });
+    return { ...snapshot, snapshotId };
+  }
+
+  async function releaseBaseline(
+    projectPath: string,
+    snapshot: (WorkspaceSnapshot & { snapshotId: string }) | undefined,
+  ): Promise<void> {
+    if (snapshot?.ref) {
+      await deleteResultSnapshotRef({ repoPath: projectPath, resultId: snapshot.snapshotId });
+    }
+  }
+
+  async function removePrivateCopy(
+    projectPath: string,
+    copy: Awaited<ReturnType<typeof createWorktree>> | undefined,
+  ): Promise<void> {
+    if (copy) {
+      await removeWorktree({
+        projectPath,
+        worktreePath: copy.worktreePath,
+        worktreeBranch: copy.branch,
+        force: true,
+      }).catch(() => undefined);
     }
   }
 
@@ -272,54 +335,65 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
     // The tester checks the lead's work, so it snapshots the lead's checkout.
     const snapshotRoot =
       (await options.resolveBaseCheckout?.(task, taskProjectPath))?.targetPath ?? taskProjectPath;
-    const headResult = await runGitCommand({
-      cwd: snapshotRoot,
-      args: ['rev-parse', 'HEAD'],
-    });
-    const headCommit = headResult.stdout.trim();
-    if (!headCommit) {
-      throw new Error('could not determine the parent repository HEAD commit');
-    }
-    const { tree } = await writeWorktreeResultTree({
-      worktreePath: snapshotRoot,
-      baseCommit: headCommit,
-    });
-    const snapshotId = `workspace-snapshot-${task.id}`;
-    const snapshot = await commitResultSnapshot({
-      repoPath: taskProjectPath,
-      tree,
-      baseCommit: headCommit,
-      resultId: snapshotId,
-    });
-    let worktree: Awaited<ReturnType<typeof createWorktree>>;
+    const snapshot = await captureBaseline(task, snapshotRoot, signal);
+    let worktree: Awaited<ReturnType<typeof createWorktree>> | undefined;
     try {
+      signal?.throwIfAborted();
       worktree = await createWorktree({
         projectPath: taskProjectPath,
-        name: `tester-${task.id}-${Date.now().toString(36)}`,
+        name: 'tester-' + task.id + '-' + Date.now().toString(36),
         baseRef: snapshot.commit,
         ...(options.worktreeStorageRoot ? { storageRoot: options.worktreeStorageRoot } : {}),
       });
-    } finally {
-      // The worktree branch keeps the snapshot reachable; the ref was only
-      // needed between commit-tree and branch creation.
-      await deleteResultSnapshotRef({ repoPath: taskProjectPath, resultId: snapshotId });
+      const dependencySetup = await prepareDependencies({
+        worktreePath: worktree.worktreePath,
+        parentRepoPath: taskProjectPath,
+        projectPath: taskProjectPath,
+        baseCommit: snapshot.commit,
+        ...(signal ? { signal } : {}),
+      });
+      signal?.throwIfAborted();
+      // Once the checkout exists, its branch pins the captured commit.
+      await releaseBaseline(taskProjectPath, snapshot);
+      return {
+        mode: 'worktree',
+        cwd: worktree.worktreePath,
+        parentRepoPath: taskProjectPath,
+        worktreePath: worktree.worktreePath,
+        worktreeBranch: worktree.branch,
+        baseCommit: snapshot.commit,
+        ...(dependencySetup ? { dependencySetup } : {}),
+      };
+    } catch (error) {
+      await removePrivateCopy(taskProjectPath, worktree);
+      await releaseBaseline(taskProjectPath, snapshot);
+      throw error;
     }
-    const dependencySetup = await prepareDependencies({
-      worktreePath: worktree.worktreePath,
-      parentRepoPath: taskProjectPath,
-      projectPath: taskProjectPath,
-      baseCommit: snapshot.commit,
-      ...(signal ? { signal } : {}),
-    });
-    return {
-      mode: 'worktree',
-      cwd: worktree.worktreePath,
-      parentRepoPath: taskProjectPath,
-      worktreePath: worktree.worktreePath,
-      worktreeBranch: worktree.branch,
-      baseCommit: snapshot.commit,
-      ...(dependencySetup ? { dependencySetup } : {}),
-    };
+  }
+
+  async function captureWriterBaseline(input: {
+    task: SubagentTaskSpec;
+    baseRoot: string;
+    dirtyConsentPreviouslyGranted: boolean;
+    dirtyBasePolicy: 'ask' | 'bypass';
+    signal: AbortSignal | undefined;
+  }): Promise<WorkspaceSnapshot & { snapshotId: string }> {
+    const { task, baseRoot, signal } = input;
+    let snapshot = await captureBaseline(task, baseRoot, signal);
+    if (
+      input.dirtyBasePolicy === 'ask' &&
+      !input.dirtyConsentPreviouslyGranted &&
+      snapshot.commit !== snapshot.parentHeadCommit
+    ) {
+      // The checkout became dirty between the fast consent check and capture.
+      // Discard the unadmitted snapshot and ask before creating any child copy.
+      await releaseBaseline(baseRoot, snapshot);
+      const decision = await options.requestDirtyBasePermission?.(task, baseRoot);
+      if (decision !== 'allow')
+        throw new Error('dirty-base-denied: workspace changed during admission');
+      snapshot = await captureBaseline(task, baseRoot, signal);
+    }
+    return snapshot;
   }
 
   async function acquire(
@@ -334,15 +408,61 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
       const continuationProjectPath = existing.parentRepoPath;
       // A continuation that inherits a slot must restore before it runs; the
       // copy it inherits has been reset since the child last wrote to it.
-      if (slotContext && existing.slotId !== undefined) {
+      if (existing.slotId !== undefined) {
+        if (!slotContext)
+          throw new Error('shared writer slot is unavailable; cannot safely continue');
         return acquireSlotForContinuation({
           slot: slotContext,
           task,
+          previousLease: existing,
           taskProjectPath: continuationProjectPath,
           ...(acquireOptions.signal ? { signal: acquireOptions.signal } : {}),
         });
       }
-      return holdWorktreeLock(continuationProjectPath, existing, acquireOptions.signal);
+      const held = await holdWorktreeLock(continuationProjectPath, existing, acquireOptions.signal);
+      if (existing.parentHeadCommit === undefined) return held;
+      const restore = task.continuationRestore;
+      try {
+        if (!restore || restore.baseCommit !== existing.baseCommit) {
+          throw new Error(
+            'subagent result snapshot is unavailable or does not match its starting workspace',
+          );
+        }
+        acquireOptions.signal?.throwIfAborted();
+        const current = await writeWorkspaceSnapshotTree({
+          worktreePath: existing.worktreePath,
+          treeBaseCommit: existing.baseCommit,
+          ...(acquireOptions.signal ? { signal: acquireOptions.signal } : {}),
+        });
+        if (current.tree !== restore.tree) {
+          throw new Error('retained subagent checkout has changes beyond the frozen candidate');
+        }
+        await resetWorktreeToBase({
+          worktreePath: existing.worktreePath,
+          baseCommit: existing.baseCommit,
+          worktreeBranch: existing.worktreeBranch,
+        });
+        await checkoutWorktreeTree({ worktreePath: existing.worktreePath, tree: restore.tree });
+        const dependencySetup = await prepareDependencies({
+          worktreePath: existing.worktreePath,
+          parentRepoPath: continuationProjectPath,
+          projectPath: continuationProjectPath,
+          baseCommit: existing.baseCommit,
+          ...(acquireOptions.signal ? { signal: acquireOptions.signal } : {}),
+        });
+        acquireOptions.signal?.throwIfAborted();
+        const { dependencySetup: _previousSetup, ...restoredLease } = held;
+        const lease = { ...restoredLease, ...(dependencySetup ? { dependencySetup } : {}) };
+        const unlock = leaseUnlocks.get(held);
+        if (unlock) {
+          leaseUnlocks.delete(held);
+          leaseUnlocks.set(lease, unlock);
+        }
+        return lease;
+      } catch (error) {
+        await release(held);
+        throw error;
+      }
     }
 
     const taskProjectPath = (await options.resolveProjectPath?.(task)) ?? projectPath;
@@ -366,6 +486,9 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
     }
 
     const unlock = await acquireProjectWriteLock(resolve(taskProjectPath), acquireOptions.signal);
+    let snapshot: (WorkspaceSnapshot & { snapshotId: string }) | undefined;
+    let freshPrivateCopy: Awaited<ReturnType<typeof createWorktree>> | undefined;
+    let slotId: string | undefined;
     try {
       // The lock and the slot stay keyed by the project; only the base commit,
       // the dirty-base check and the apply target follow the lead's checkout.
@@ -377,22 +500,29 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
         typeof options.dirtyBasePolicy === 'function'
           ? await options.dirtyBasePolicy()
           : options.dirtyBasePolicy;
+      let dirtyConsentPreviouslyGranted = false;
       if (!baseIsClean && dirtyBasePolicy === 'ask') {
         const decision = await options.requestDirtyBasePermission?.(task, baseRoot);
         if (decision !== 'allow') {
-          throw new Error('dirty-base-denied: prepare or stash the repository before continuing');
+          throw new Error('dirty-base-denied: authorize the current workspace before continuing');
         }
+        dirtyConsentPreviouslyGranted = true;
       }
-      if (!baseIsClean && dirtyBasePolicy !== 'bypass' && !options.requestDirtyBasePermission) {
-        throw new Error('dirty-base-denied: no permission flow is available');
+      acquireOptions.signal?.throwIfAborted();
+      if (options.workspaceBaseline === true) {
+        snapshot = await captureWriterBaseline({
+          task,
+          baseRoot,
+          dirtyConsentPreviouslyGranted,
+          dirtyBasePolicy,
+          signal: acquireOptions.signal,
+        });
       }
-      // Capture the exact parent tip immediately before checkout creation so the
-      // lease records the commit that the child was actually based on.
-      const headResult = await runGitCommand({
-        cwd: baseRoot,
-        args: ['rev-parse', 'HEAD'],
-      });
-      const baseCommit = headResult.stdout.trim();
+      const baseCommit =
+        snapshot?.commit ??
+        (await runGitCommand({ cwd: baseRoot, args: ['rev-parse', 'HEAD'] })).stdout.trim();
+      const baselineFields = snapshot ? { parentHeadCommit: snapshot.parentHeadCommit } : {};
+      acquireOptions.signal?.throwIfAborted();
       if (!baseCommit) {
         throw new Error('could not determine the parent repository HEAD commit');
       }
@@ -402,7 +532,10 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
           projectPath: taskProjectPath,
           storageRoot: slotContext.storageRoot,
           baseCommit,
+          ...baselineFields,
         });
+        slotId = acquired.slotId;
+        acquireOptions.signal?.throwIfAborted();
         const dependencySetup = await prepareDependencies({
           worktreePath: acquired.worktreePath,
           parentRepoPath: taskProjectPath,
@@ -422,9 +555,13 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
           worktreeBranch: acquired.worktreeBranch,
           baseCommit,
           slotId: acquired.slotId,
+          ...baselineFields,
           ...targetFields,
           ...(dependencySetup ? { dependencySetup } : {}),
         };
+        await releaseBaseline(taskProjectPath, snapshot);
+        snapshot = undefined;
+        acquireOptions.signal?.throwIfAborted();
         leaseUnlocks.set(lease, unlock);
         return lease;
       }
@@ -435,6 +572,8 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
         baseRef: baseCommit,
         ...(options.worktreeStorageRoot ? { storageRoot: options.worktreeStorageRoot } : {}),
       });
+      freshPrivateCopy = worktree;
+      acquireOptions.signal?.throwIfAborted();
 
       const dependencySetup = await prepareDependencies({
         worktreePath: worktree.worktreePath,
@@ -451,36 +590,63 @@ export function createSubagentWorkspaceService(options: SubagentWorkspaceService
         worktreePath: worktree.worktreePath,
         worktreeBranch: worktree.branch,
         baseCommit,
+        ...baselineFields,
         ...targetFields,
         ...(dependencySetup ? { dependencySetup } : {}),
       };
+      await releaseBaseline(taskProjectPath, snapshot);
+      snapshot = undefined;
+      acquireOptions.signal?.throwIfAborted();
       leaseUnlocks.set(lease, unlock);
       return lease;
     } catch (error) {
-      unlock();
+      if (slotId && slotContext) {
+        await slotContext.pool
+          .release({
+            projectPath: taskProjectPath,
+            storageRoot: slotContext.storageRoot,
+            slotId,
+          })
+          .catch(() => undefined);
+      }
+      await removePrivateCopy(taskProjectPath, freshPrivateCopy);
+      // The ref protects S0 only until the branch pins it, or until
+      // admission fails. A frozen result subsequently retains S0 itself.
+      try {
+        await releaseBaseline(taskProjectPath, snapshot);
+      } finally {
+        unlock();
+      }
       throw error;
     }
   }
 
-  async function release(lease: SubagentWorkspaceLease): Promise<void> {
+  async function release(
+    lease: SubagentWorkspaceLease,
+    releaseOptions: { resultFrozen?: boolean } = {},
+  ): Promise<void> {
     const unlock = leaseUnlocks.get(lease);
-    if (unlock) {
-      leaseUnlocks.delete(lease);
+    if (!unlock) return; // Detached tester, read-only, or a repeated release.
+    leaseUnlocks.delete(lease);
+    try {
+      // On cancellation or freeze failure keep a still-leased record. The
+      // next acquisition preserves its unfrozen work before recycling it.
+      if (
+        lease.mode === 'worktree' &&
+        lease.slotId !== undefined &&
+        slotContext &&
+        (releaseOptions.resultFrozen !== false || lease.parentHeadCommit === undefined)
+      ) {
+        await slotContext.pool
+          .release({
+            projectPath: lease.parentRepoPath,
+            storageRoot: slotContext.storageRoot,
+            slotId: lease.slotId,
+          })
+          .catch(() => undefined);
+      }
+    } finally {
       unlock();
-    }
-    // Readonly leases have nothing else to release.
-    if (lease.mode === 'readonly') return;
-    // A slot lease returns to the pool once the task has frozen its result:
-    // the next task resets it in place. Task copies keep the old behavior and
-    // leave cleanup to integration, which knows whether the result applied.
-    if (lease.slotId !== undefined && slotContext) {
-      await slotContext.pool
-        .release({
-          projectPath: lease.parentRepoPath,
-          storageRoot: slotContext.storageRoot,
-          slotId: lease.slotId,
-        })
-        .catch(() => undefined);
     }
   }
 

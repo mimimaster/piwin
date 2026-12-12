@@ -10,6 +10,7 @@ import type {
 } from '@piwin/contracts';
 import {
   formatError,
+  isSubagentTaskBlocked,
   isSessionPlanVersion,
   isSessionPlanWriteExpectation,
 } from '@piwin/contracts';
@@ -40,6 +41,7 @@ import {
   recoverPlanAfterExecutionFailure,
   selectSubagentSteps,
 } from '../plan-execution-coordinator.js';
+import { recordPlanStepActor, selectPlanExecutionMode } from '../plan-execution-selection.js';
 import { sessionBusyResponse } from '../session-body-gate.js';
 import { startWalkthroughGeneration } from './walkthrough-commands.js';
 import { resolveConfiguredDefaultModelRef, findEnabledProvider } from '../provider-helpers.js';
@@ -53,6 +55,7 @@ const TYPES = new Set<HostCommand['type']>([
   'plan/update-step',
   'plan/set-status',
   'plan/execute',
+  'plan/select-mode',
   'plan/abort',
 ]);
 
@@ -249,6 +252,13 @@ export async function handlePlanCommand(
           if (!result.ok) {
             throw new PlanMutationError(result.error);
           }
+          if (plan.execution?.mode === 'inline' && (command.status === 'active' || command.status === 'done')) {
+            return recordPlanStepActor(result.plan, {
+              stepId: command.stepId,
+              actor: 'inline',
+              ...(plan.execution.runId ? { runId: plan.execution.runId } : {}),
+            });
+          }
           return result.plan;
         },
       );
@@ -285,6 +295,22 @@ export async function handlePlanCommand(
       if (!mutated.ok) return mutated.response;
       context.push({ type: 'plan/updated', sessionId: command.sessionId, plan: mutated.plan });
       return ok(requestId, 'plan/set-status', { plan: mutated.plan });
+    }
+    case 'plan/select-mode': {
+      const { request } = command;
+      try {
+        const plan = await selectPlanExecutionMode({
+          planPath: getPiwinSessionPlanPath(getPiwinRoot(context.piwinRoot), request.sessionId),
+          selection: request,
+          blocker: () => context.isSessionBodyReserved?.(request.sessionId) === true
+            ? 'Wait for the session operation before switching plan modes.'
+            : context.getPlanModeSwitchBlocker?.(request.sessionId),
+        });
+        context.push({ type: 'plan/updated', sessionId: request.sessionId, plan });
+        return ok(requestId, 'plan/select-mode', { plan });
+      } catch (error) {
+        return fail(requestId, 'plan/select-mode', formatError(error));
+      }
     }
     case 'plan/execute': {
       return handlePlanExecute(command, requestId, context);
@@ -357,6 +383,13 @@ async function handlePlanExecute(
     );
   }
 
+  if (plan.execution && plan.execution.mode !== command.request.mode) {
+    if (command.request.expectedRevision === undefined) {
+      return fail(requestId, 'plan/execute', 'Changing execution mode requires the current plan revision.');
+    }
+    const blocker = context.getPlanModeSwitchBlocker?.(command.request.sessionId);
+    if (blocker) return fail(requestId, 'plan/execute', blocker);
+  }
   const planRun = seam.startPlanRun?.(command.request.sessionId, plan.id);
   if (!planRun) {
     return fail(requestId, 'plan/execute', 'plan execution Run authority is unavailable');
@@ -375,13 +408,14 @@ async function handlePlanExecute(
           `plan id mismatch: requested ${command.request.planId} but session has ${current.id}`,
         );
       }
-      if (
-        command.request.expectedRevision !== undefined &&
-        current.revision !== command.request.expectedRevision
-      ) {
+      if (current.revision !== plan.revision) {
         throw new PlanRevisionConflictError(
-          `plan revision mismatch: requested ${command.request.expectedRevision} but session has ${current.revision}`,
+          `plan revision mismatch: requested ${plan.revision} but session has ${current.revision}`,
         );
+      }
+      if (current.execution && current.execution.mode !== command.request.mode) {
+        const blocker = context.getPlanModeSwitchBlocker?.(current.sessionId, planRun.runId);
+        if (blocker) throw new PlanMutationError(blocker);
       }
       const canApproveDraft = current.status === 'draft' && command.request.approveDraft === true;
       if (current.status !== 'approved' && current.status !== 'executing' && !canApproveDraft) {
@@ -427,7 +461,7 @@ async function handlePlanExecute(
   void runPlanExecution(
     command.request.sessionId,
     executingPlan,
-    command.request.mode,
+    state.mode,
     seam,
     context,
     planRun.runId,
@@ -445,7 +479,7 @@ async function handlePlanExecute(
   return ok(requestId, 'plan/execute', {
     sessionId: command.request.sessionId,
     planId: plan.id,
-    mode: command.request.mode,
+    mode: state.mode,
     status: state.status,
     runId: planRun.runId,
   });
@@ -663,10 +697,21 @@ async function runPlanExecution(
         executionAlreadyClosed = true;
         return null;
       }
+      const actorPlan = batchResult.results.reduce(
+        (plan, result) => result.childSessionId
+          ? recordPlanStepActor(plan, {
+            stepId: result.taskId,
+            actor: 'subagent',
+            runId: result.runId,
+            childSessionId: result.childSessionId,
+          })
+          : plan,
+        admitted.plan,
+      );
       return {
-        ...admitted.plan,
+        ...actorPlan,
         execution: {
-          ...currentExecution,
+          ...actorPlan.execution!,
           childSessionIds: [...new Set([...currentExecution.childSessionIds, ...childIds])],
         },
         updatedAt: new Date().toISOString(),
@@ -688,9 +733,14 @@ async function runPlanExecution(
       return;
     }
 
+    if (batchResult.results.some((result) => isSubagentTaskBlocked(result.taskOutcome))) {
+      await markFailed('A plan subagent reported blocked or escalated; resolve the result before resuming.');
+      return;
+    }
+
     // Parent runs final verification and posts the walkthrough.
     await markRunning();
-    const verifyDirective = buildSubagentVerificationDirective(plan, batchResult.results);
+    const verifyDirective = buildSubagentVerificationDirective(updated ?? plan, batchResult.results);
     const completion = await seam.promptSession(sessionId, verifyDirective.promptText, planRunId);
     await settleByStepTerminals(
       completion.finalAssistantMessageId,

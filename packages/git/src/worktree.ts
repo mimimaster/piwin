@@ -185,12 +185,7 @@ export type ResetWorktreeInput = {
 };
 
 /** Paths preserved across a slot reset: reinstalling them is the cost we avoid. */
-const WORKTREE_RESET_PRESERVED_PATHS = [
-  'node_modules',
-  '.pnpm-store',
-  '.yarn',
-  '.venv',
-] as const;
+const WORKTREE_RESET_PRESERVED_PATHS = ['node_modules', '.pnpm-store', '.yarn', '.venv'] as const;
 
 /**
  * Return a reusable worktree to a commit before the next task uses it.
@@ -209,9 +204,24 @@ export async function resetWorktreeToBase(input: ResetWorktreeInput): Promise<vo
   if (!(await isWorktreeUsable(worktreePath))) {
     throw new Error(`refusing to reset: ${worktreePath} is not its own git checkout`);
   }
+  const branch =
+    input.worktreeBranch === undefined ? undefined : assertSafeBranchName(input.worktreeBranch);
+  if (branch !== undefined && !branch.startsWith('piwin/subagent/')) {
+    throw new Error('refusing to reset a non-Piwin branch');
+  }
+  const gitDirs = await runGitCommand({
+    cwd: worktreePath,
+    args: ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'],
+  });
+  const [gitDir, commonDir] = gitDirs.stdout.trim().split('\n');
+  if (!gitDir || !commonDir || gitDir === commonDir) {
+    throw new Error('refusing to reset a primary checkout');
+  }
+  // The previous task may have checked out a user-created branch. Detaching
+  // before replacing files prevents reset from moving any such branch tip.
   await runGitCommand({
     cwd: worktreePath,
-    args: ['reset', '--hard', baseCommit],
+    args: ['checkout', '--detach', '--force', baseCommit],
   });
   const cleanArgs = ['clean', '-ffdx'];
   for (const preserved of WORKTREE_RESET_PRESERVED_PATHS) {
@@ -222,8 +232,7 @@ export async function resetWorktreeToBase(input: ResetWorktreeInput): Promise<vo
     args: cleanArgs,
     timeoutMs: 120_000,
   });
-  if (input.worktreeBranch) {
-    const branch = assertSafeBranchName(input.worktreeBranch);
+  if (branch !== undefined) {
     await runGitCommand({
       cwd: worktreePath,
       args: ['checkout', '-B', branch, baseCommit],

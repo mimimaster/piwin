@@ -26,6 +26,8 @@ export type RuntimeReplacementRequest = {
    * receive that row both as seeded history and as the live prompt.
    */
   excludeSeedMessageId?: string;
+  /** The admitted, not-yet-bound prompt whose tool policy the candidate inherits. */
+  delegationRunId?: string;
   when: RuntimeReplacementWhen;
 };
 
@@ -33,6 +35,7 @@ export type RuntimeReplacementCandidate = {
   generationId: string;
   settingsRevision: string;
   extensionSetRevision?: string;
+  delegationMode?: 'auto' | 'disabled';
 };
 
 export type RuntimeReplacementResult = {
@@ -43,16 +46,18 @@ export type SessionRuntimeReplacementOptions = {
   controller: SessionRuntimeController;
   createGenerationId?: () => string;
   getActiveGenerationId: (sessionId: string) => string | undefined;
-  getRunIds: (sessionId: string, generationId: string) => string[];
+  getRunIds: (sessionId: string, generationId: string, delegationRunId?: string) => string[];
   waitForRuns: (runIds: readonly string[]) => Promise<void>;
   compileCandidate: (
     sessionId: string,
     generationId: string,
     settingsRevision: string,
     excludeSeedMessageId?: string,
+    delegationRunId?: string,
   ) => Promise<RuntimeReplacementCandidate>;
   disposeGeneration: (sessionId: string, generationId: string) => Promise<void>;
   createGeneration: (sessionId: string, candidate: RuntimeReplacementCandidate) => Promise<void>;
+  onPublished?: (sessionId: string, candidate: RuntimeReplacementCandidate) => void;
   /** Roll back a candidate that was created but not published. */
   rollbackGeneration?: (sessionId: string, generationId: string) => Promise<void>;
   /** Abort and clean a candidate that never reached commit. */
@@ -92,6 +97,9 @@ export class SessionRuntimeReplacementEngine {
         ...(request.excludeSeedMessageId === undefined &&
         pending.latestRequest.excludeSeedMessageId !== undefined
           ? { excludeSeedMessageId: pending.latestRequest.excludeSeedMessageId }
+          : {}),
+        ...(request.delegationRunId === undefined && pending.latestRequest.delegationRunId !== undefined
+          ? { delegationRunId: pending.latestRequest.delegationRunId }
           : {}),
       };
       return pending.promise;
@@ -199,9 +207,10 @@ export class SessionRuntimeReplacementEngine {
           generationId,
           targetSettingsRevision,
           request.excludeSeedMessageId,
+          ...(request.delegationRunId === undefined ? [] : [request.delegationRunId]),
         );
         this.assertNotCancelled(sessionId, pending);
-        if (!this.isTargetCurrent(sessionId, pending, targetSettingsRevision)) {
+        if (!this.isTargetCurrent(sessionId, pending, targetSettingsRevision, request)) {
           await this.cleanupCandidate(sessionId, generationId, created);
           continue;
         }
@@ -211,12 +220,15 @@ export class SessionRuntimeReplacementEngine {
           // A descendant can be admitted while another descendant is settling;
           // drain until the generation has no active Runs rather than trusting
           // one snapshot of the RunRegistry.
+          const getOldRuns = () => request.delegationRunId === undefined
+            ? this.options.getRunIds(sessionId, oldGenerationId)
+            : this.options.getRunIds(sessionId, oldGenerationId, request.delegationRunId);
           while (true) {
-            const runIds = this.options.getRunIds(sessionId, oldGenerationId);
+            const runIds = getOldRuns();
             if (runIds.length === 0) break;
             await this.options.waitForRuns(runIds);
             this.assertNotCancelled(sessionId, pending);
-            const remainingRunIds = this.options.getRunIds(sessionId, oldGenerationId);
+            const remainingRunIds = getOldRuns();
             // `waitForRuns` owns the authoritative join. If the provider still
             // reports exactly the same IDs, they were joined successfully and
             // no newly admitted descendant appeared; avoid spinning forever on
@@ -231,7 +243,7 @@ export class SessionRuntimeReplacementEngine {
           }
         }
         this.assertNotCancelled(sessionId, pending);
-        if (!this.isTargetCurrent(sessionId, pending, targetSettingsRevision)) {
+        if (!this.isTargetCurrent(sessionId, pending, targetSettingsRevision, request)) {
           await this.cleanupCandidate(sessionId, generationId, created);
           continue;
         }
@@ -242,7 +254,7 @@ export class SessionRuntimeReplacementEngine {
         if (!candidate.settingsRevision) {
           throw new Error('runtime-reload-candidate-missing-settings-revision');
         }
-        if (!this.isTargetCurrent(sessionId, pending, targetSettingsRevision)) {
+        if (!this.isTargetCurrent(sessionId, pending, targetSettingsRevision, request)) {
           await this.cleanupCandidate(sessionId, generationId, created);
           continue;
         }
@@ -256,6 +268,7 @@ export class SessionRuntimeReplacementEngine {
           throw new Error('runtime-reload-published-candidate-missing-settings-revision');
         }
         committed = true;
+        this.options.onPublished?.(sessionId, candidate);
         if (oldGenerationId) {
           await this.options.disposeGeneration(sessionId, oldGenerationId);
         }
@@ -263,7 +276,7 @@ export class SessionRuntimeReplacementEngine {
           candidate: { ...published, settingsRevision: published.settingsRevision },
         };
       } catch (error) {
-        const superseded = !this.isTargetCurrent(sessionId, pending, targetSettingsRevision);
+        const superseded = !this.isTargetCurrent(sessionId, pending, targetSettingsRevision, request);
         if (!committed) {
           await this.cleanupCandidate(sessionId, generationId, created);
         }
@@ -294,7 +307,10 @@ export class SessionRuntimeReplacementEngine {
     sessionId: string,
     pending: PendingReplacement,
     targetSettingsRevision: string,
+    request: RuntimeReplacementRequest,
   ): boolean {
+    if (request.delegationRunId !== pending.latestRequest.delegationRunId ||
+        request.excludeSeedMessageId !== pending.latestRequest.excludeSeedMessageId) return false;
     const desired = this.options.controller.getDesiredSettingsRevision(sessionId);
     if (desired !== undefined) {
       return desired === targetSettingsRevision;

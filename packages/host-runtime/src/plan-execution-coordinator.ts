@@ -29,6 +29,7 @@ export type InlineDirective = {
  */
 export function buildInlineDirective(plan: SessionPlan): InlineDirective {
   const stepList = plan.steps
+    .filter((step) => step.status === 'pending' || step.status === 'active')
     .map((step) => `- [${step.id}] ${step.title}${step.detail ? ` — ${step.detail}` : ''}`)
     .join('\n');
   return {
@@ -130,9 +131,15 @@ export function buildPlanSubagentTasks(
   plan: SessionPlan,
   stepIds: readonly string[],
 ): SubagentTaskSpec[] {
+  const settled = new Set(plan.steps
+    .filter((step) => step.status === 'done' || step.status === 'skipped')
+    .map((step) => step.id));
   const tasks = stepIds
     .map((stepId) => buildPlanSubagentTask(plan, stepId))
-    .filter((task): task is SubagentTaskSpec => task !== null);
+    .filter((task): task is SubagentTaskSpec => task !== null)
+    .map((task) => task.dependsOn === undefined
+      ? task
+      : { ...task, dependsOn: task.dependsOn.filter((stepId) => !settled.has(stepId)) });
   return chainPlanWriteTaskDependencies(tasks);
 }
 
@@ -145,7 +152,9 @@ export function buildSubagentVerificationDirective(
   results: readonly SubagentTaskResult[] = [],
 ): InlineDirective {
   const independentStepIds = new Set(plan.independentSteps ?? []);
-  const parentSteps = plan.steps.filter((step) => !independentStepIds.has(step.id));
+  const parentSteps = plan.steps.filter((step) =>
+    !independentStepIds.has(step.id) && (step.status === 'pending' || step.status === 'active'),
+  );
   const parentStepBlock = parentSteps.length
     ? [
         '',
@@ -197,9 +206,11 @@ export function createExecutionState(
   return {
     sessionId: plan.sessionId,
     planId: plan.id,
-    mode,
+    requestedMode: plan.execution?.requestedMode ?? plan.execution?.mode ?? mode,
+    mode: mode === 'subagent-driven' && selectSubagentSteps(plan).length === 0 ? 'inline' : mode,
     status: 'queued',
-    childSessionIds: [],
+    childSessionIds: plan.execution?.childSessionIds ?? [],
+    ...(plan.execution?.stepActors ? { stepActors: plan.execution.stepActors } : {}),
   };
 }
 
@@ -287,6 +298,6 @@ export function buildPlanSummary(input: WalkthroughInput): PlanExecutionSummary 
  */
 export function selectSubagentSteps(plan: SessionPlan): string[] {
   const ids = plan.independentSteps ?? [];
-  const known = new Set(plan.steps.map((step) => step.id));
+  const known = new Set(plan.steps.filter((step) => step.status === 'pending' || step.status === 'active').map((step) => step.id));
   return ids.filter((id) => known.has(id));
 }

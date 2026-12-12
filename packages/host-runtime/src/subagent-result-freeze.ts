@@ -22,6 +22,7 @@ import {
   commitResultSnapshot,
   freezeWorktreeAgainstBase,
   runGitCommand,
+  writeWorkspaceSnapshotTree,
   writeWorktreeResultTree,
   type TurnChangeStore,
 } from '@piwin/git';
@@ -92,10 +93,16 @@ export async function freezeSubagentChildResult(input: {
   };
 
   try {
-    const { tree } = await writeWorktreeResultTree({
-      worktreePath: input.lease.worktreePath,
-      baseCommit: input.lease.baseCommit,
-    });
+    const { tree } =
+      input.lease.parentHeadCommit === undefined
+        ? await writeWorktreeResultTree({
+            worktreePath: input.lease.worktreePath,
+            baseCommit: input.lease.baseCommit,
+          })
+        : await writeWorkspaceSnapshotTree({
+            worktreePath: input.lease.worktreePath,
+            treeBaseCommit: input.lease.baseCommit,
+          });
     const snapshot = await commitResultSnapshot({
       repoPath: input.lease.parentRepoPath,
       tree,

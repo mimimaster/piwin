@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { resolveExplicitPlanExecutionMode } from './plan-execution-intent.js';
 
 describe('resolveExplicitPlanExecutionMode', () => {
-  it.each(['inline', 'in line', '请用 inline 执行', '我选择当前会话直接执行', '当前会话执行'])(
+  it.each(['inline', 'in line', '请用 inline 执行', '我选择当前会话直接执行', '当前会话执行', '改为当前会话执行'])(
     'resolves inline: %s',
     (text) => {
       expect(resolveExplicitPlanExecutionMode(text)).toBe('inline');
     },
   );
 
-  it('keeps the generated inline handoff explicit when its instruction mentions the current session twice', () => {
+  it('does not infer the mode from generated plan prose', () => {
     expect(
       resolveExplicitPlanExecutionMode(
         '请读取计划，按照该计划在当前会话直接执行。不要再次询问执行方式；保持实施工作在当前会话完成。',
       ),
-    ).toBe('inline');
+    ).toBeUndefined();
   });
 
   it.each(['subagent', 'sub agent', '请用子代理执行', '选择委派方式', '使用子代理执行'])(
@@ -41,6 +41,9 @@ describe('resolveExplicitPlanExecutionMode', () => {
     'lgtm',
     '取消计划',
     '先不做这个计划',
+    '问卷结果：当前会话执行',
+    '我收到的回复是：使用子代理执行',
+    'Execution mode: inline',
   ])('leaves non-selection text alone: %s', (text) => {
     expect(resolveExplicitPlanExecutionMode(text)).toBeUndefined();
   });

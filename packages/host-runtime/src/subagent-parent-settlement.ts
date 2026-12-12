@@ -195,7 +195,12 @@ async function observeJoinedBatch(
     batchStatus: result.status,
     executionStatus: taskResult?.executionStatus ?? 'failed',
     integrationStatus: taskResult?.integrationStatus ?? 'not-requested',
-    ...(taskResult?.summaryStatus ? { summaryStatus: taskResult.summaryStatus } : {}),
+    ...(alreadyMerged && summaryPreview
+      ? { summaryStatus: 'merged' as const }
+      : taskResult?.summaryStatus ? { summaryStatus: taskResult.summaryStatus } : {}),
+    ...(taskResult?.taskOutcome ? { taskOutcome: taskResult.taskOutcome } : {}),
+    ...(taskResult?.noChanges ? { noChanges: true } : {}),
+    ...(taskResult?.deliveryVerification ? { verificationStatus: taskResult.deliveryVerification.status } : {}),
     ...(taskResult?.error ? { error: taskResult.error } : {}),
     ...(taskResult?.resultRef ? { resultRef: taskResult.resultRef } : {}),
   };
@@ -282,6 +287,8 @@ function boundWaitObservation(run: SubagentWaitRunObservation): SubagentWaitRunO
     ...(run.childSessionId ? { childSessionId: run.childSessionId } : {}),
     ...(run.summaryPreview ? { summaryPreview: run.summaryPreview } : {}),
     ...(run.summaryStatus ? { summaryStatus: run.summaryStatus } : {}),
+    ...(run.taskOutcome ? { taskOutcome: run.taskOutcome } : {}),
+    ...(run.noChanges ? { noChanges: true } : {}),
     ...(run.integrationStatus ? { integrationStatus: run.integrationStatus } : {}),
   });
   return {

@@ -812,7 +812,7 @@ describe('async subagent start/wait/cancel', () => {
     };
     const tool = createSubagentRunTool({ sessionId: SESSION_ID, seam });
     const result = await executeTool(tool, { task: 'explore the auth module' });
-    expect(messageOf(result)).toContain('subagent completed');
+    expect(messageOf(result)).toContain('subagent run finished');
     expect(messageOf(result)).toContain('did the thing');
   });
 

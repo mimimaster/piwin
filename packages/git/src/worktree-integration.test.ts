@@ -1,9 +1,11 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runGitCommand } from './git-command-runner.js';
-import { integrateWorktreeChanges } from './worktree-integration.js';
+import { integrateSnapshotChanges, integrateWorktreeChanges } from './worktree-integration.js';
+
+import { captureWorkspaceSnapshot, writeWorktreeResultTree } from './turn-changes/git-snapshot.js';
 
 const temporaryRepositories: string[] = [];
 
@@ -208,6 +210,134 @@ describe('integrateWorktreeChanges', () => {
     await expect(readFile(join(projectPath, 'shared.txt'), 'utf8')).resolves.toBe('parent\n');
     expect(await runGit(projectPath, ['diff', '--name-only', '--diff-filter=U'])).toBe('');
   });
+
+  it('writes only S0→S1 and merges a disjoint live edit without touching HEAD or partial staging', async () => {
+    const projectPath = await createRepository();
+    const path = join(projectPath, 'shared.txt');
+    const original = 'header\n1\n2\n3\n4\n5\nbase ending\n';
+    await writeFile(path, original);
+    const head = await commitAll(projectPath, 'base');
+    await writeFile(path, original.replace('header', 'staged header'));
+    await runGit(projectPath, ['add', 'shared.txt']);
+    await writeFile(path, original.replace('header', 'unstaged header'));
+    await writeFile(join(projectPath, 'existing.ts'), 'parent draft');
+    const index = await runGit(projectPath, ['write-tree']);
+    const indexBytes = await readFile(join(projectPath, '.git', 'index'));
+    const s0 = await captureWorkspaceSnapshot({
+      worktreePath: projectPath,
+      snapshotId: 'live-base',
+    });
+    const worktreePath = join(projectPath, '.child-worktree');
+    await runGit(projectPath, ['worktree', 'add', '-b', 'child', worktreePath, s0.commit]);
+    await expect(readFile(join(worktreePath, 'existing.ts'), 'utf8')).resolves.toBe('parent draft');
+    await writeFile(
+      join(worktreePath, 'shared.txt'),
+      original.replace('header', 'unstaged header').replace('base ending', 'child ending'),
+    );
+    await writeFile(path, original.replace('header', 'later user header'));
+    const { tree } = await writeWorktreeResultTree({ worktreePath, baseCommit: s0.commit });
+    const integration = {
+      projectPath,
+      baseCommit: s0.commit,
+      childTree: tree,
+      liveWorkspace: true,
+    };
+
+    expect(await integrateSnapshotChanges(integration)).toMatchObject({
+      status: 'applied',
+      integratedFiles: ['shared.txt'],
+    });
+    await expect(readFile(path, 'utf8')).resolves.toBe(
+      original.replace('header', 'later user header').replace('base ending', 'child ending'),
+    );
+    await expect(readFile(join(projectPath, 'existing.ts'), 'utf8')).resolves.toBe('parent draft');
+    await expect(readFile(join(projectPath, '.git', 'index'))).resolves.toEqual(indexBytes);
+    expect(await runGit(projectPath, ['write-tree'])).toBe(index);
+    expect(await runGit(projectPath, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await integrateSnapshotChanges(integration)).toMatchObject({
+      status: 'applied',
+      integratedFiles: [],
+    });
+  });
+
+  it('rejects a late collision on an untracked file before writing another target', async () => {
+    const projectPath = await createRepository();
+    await writeFile(join(projectPath, 'tracked.txt'), 'base\n');
+    const baseCommit = await commitAll(projectPath, 'base');
+    const worktreePath = join(projectPath, '.child-worktree');
+    await runGit(projectPath, ['worktree', 'add', '-b', 'child', worktreePath, baseCommit]);
+    await writeFile(join(worktreePath, 'tracked.txt'), 'child\n');
+    await writeFile(join(worktreePath, 'new.txt'), 'child new\n');
+    await writeFile(join(projectPath, 'new.txt'), 'user new\n');
+    const result = await integrateWorktreeChanges({
+      projectPath,
+      worktreePath,
+      worktreeBranch: 'child',
+      baseCommit,
+      liveWorkspace: true,
+    });
+    expect(result.status).toBe('conflict');
+    await expect(readFile(join(projectPath, 'tracked.txt'), 'utf8')).resolves.toBe('base\n');
+    await expect(readFile(join(projectPath, 'new.txt'), 'utf8')).resolves.toBe('user new\n');
+  });
+
+  it('writes binary, deletion and both rename paths, and replay does not rewrite', async () => {
+    const projectPath = await createRepository();
+    const binaryBefore = Buffer.from([0, 0xff, 0x10]);
+    const binaryAfter = Buffer.from([0, 0x81, 0x20]);
+    await writeFile(join(projectPath, 'binary'), binaryBefore);
+    await writeFile(join(projectPath, 'remove'), 'delete\n');
+    await writeFile(join(projectPath, 'original'), 'rename\n');
+    const baseCommit = await commitAll(projectPath, 'base');
+    const worktreePath = join(projectPath, '.child-worktree');
+    await runGit(projectPath, ['worktree', 'add', '-b', 'child', worktreePath, baseCommit]);
+    await writeFile(join(worktreePath, 'binary'), binaryAfter);
+    await unlink(join(worktreePath, 'remove'));
+    await rename(join(worktreePath, 'original'), join(worktreePath, 'renamed'));
+    const input = {
+      projectPath,
+      worktreePath,
+      worktreeBranch: 'child',
+      baseCommit,
+      liveWorkspace: true,
+    };
+    expect(await integrateWorktreeChanges(input)).toMatchObject({
+      status: 'applied',
+      integratedFiles: ['binary', 'original', 'remove', 'renamed'],
+    });
+    await expect(readFile(join(projectPath, 'binary'))).resolves.toEqual(binaryAfter);
+    await expect(readFile(join(projectPath, 'original'))).rejects.toThrow();
+    await expect(readFile(join(projectPath, 'remove'))).rejects.toThrow();
+    await expect(readFile(join(projectPath, 'renamed'), 'utf8')).resolves.toBe('rename\n');
+    expect(await integrateWorktreeChanges(input)).toMatchObject({
+      status: 'applied',
+      integratedFiles: [],
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'validates every output before touching an earlier file when a symlink is unsupported',
+    async () => {
+      const projectPath = await createRepository();
+      await writeFile(join(projectPath, 'a.txt'), 'base\n');
+      await writeFile(join(projectPath, 'target.txt'), 'target\n');
+      const baseCommit = await commitAll(projectPath, 'base');
+      const worktreePath = join(projectPath, '.child-worktree');
+      await runGit(projectPath, ['worktree', 'add', '-b', 'child', worktreePath, baseCommit]);
+      await writeFile(join(worktreePath, 'a.txt'), 'child\n');
+      await symlink('target.txt', join(worktreePath, 'z.txt'));
+      const result = await integrateWorktreeChanges({
+        projectPath,
+        worktreePath,
+        worktreeBranch: 'child',
+        baseCommit,
+        liveWorkspace: true,
+      });
+      expect(result).toMatchObject({ status: 'conflict', integratedFiles: [] });
+      await expect(readFile(join(projectPath, 'a.txt'), 'utf8')).resolves.toBe('base\n');
+      await expect(readFile(join(projectPath, 'z.txt'))).rejects.toThrow();
+    },
+  );
 
   it('round-trips paths containing tabs through the nul-delimited parser', async () => {
     const projectPath = await createRepository();

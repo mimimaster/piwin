@@ -38,6 +38,7 @@ import {
   cacheBatchResults,
   observeAcceptedBatch,
 } from './subagent-accepted-batch.js';
+import { isSubagentPreflightCode, SubagentModelPreflightError } from './subagent-model-preflight.js';
 import { resolveFusionStartTaskPatch } from './fusion-sidekick-lane.js';
 import { resolveSchemeDeliveryLock } from './scheme-delivery-lock.js';
 import type { PreparedSubagentContinuation } from './subagent-continuation-prep.js';
@@ -315,7 +316,18 @@ async function prepareAndStartSubagent(
         maxConcurrency: 1,
       },
       activeScheme ? 'model-tool' : 'model-tool-freehand',
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof SubagentModelPreflightError && error.route === 'role-bound') {
+        const member = activeScheme?.members.find((candidate) => candidate.role === schemeSpawn.role);
+        // A caller-supplied model on an unbound role is explicit, not a
+        // license to replace it with the role's fallback model.
+        if (member && (member.model || !activeScheme?.exposeSpawnMetadata || !input.model)) {
+          throw new SubagentModelPreflightError(error.code, error.message, error.route, member.fallback);
+        }
+      }
+      throw error;
+    });
+    if (input.signal?.aborted) throw new Error('aborted before subagent spawn');
     const preparedTask = preparedRequest.tasks[0];
     const forcedRequest =
       fusionPatch && preparedTask
@@ -402,9 +414,18 @@ function spawnResultFromBatch(result: SubagentBatchResult): SubagentSpawnResult 
       batchStatus: result.status,
       executionStatus: taskResult.executionStatus,
       integrationStatus: taskResult.integrationStatus,
+      ...(taskResult.taskOutcome ? { taskOutcome: taskResult.taskOutcome } : {}),
+      ...(taskResult.noChanges ? { noChanges: true } : {}),
       ...(taskResult.error ? { error: taskResult.error } : {}),
       ...(taskResult.worktreePath ? { worktreePath: taskResult.worktreePath } : {}),
     };
+  }
+  if (taskResult?.failure && isSubagentPreflightCode(taskResult.failure.code)) {
+    throw new SubagentModelPreflightError(
+      taskResult.failure.code,
+      taskResult.failure.message,
+      taskResult.role ? 'role-bound' : 'parent-or-default',
+    );
   }
   if (taskResult?.error) {
     throw new Error(taskResult.error);
@@ -527,10 +548,16 @@ async function waitForSubagentRuns(
       batchStatus: result.status,
       executionStatus: taskResult?.executionStatus ?? 'failed',
       integrationStatus: taskResult?.integrationStatus ?? 'not-requested',
-      ...(taskResult?.summaryStatus ? { summaryStatus: taskResult.summaryStatus } : {}),
+      ...(summaryPreview && alreadyMerged !== undefined
+        ? { summaryStatus: 'merged' as const }
+        : taskResult?.summaryStatus ? { summaryStatus: taskResult.summaryStatus } : {}),
+      ...(taskResult?.taskOutcome ? { taskOutcome: taskResult.taskOutcome } : {}),
+      ...(taskResult?.noChanges ? { noChanges: true } : {}),
+      ...(taskResult?.deliveryVerification ? { verificationStatus: taskResult.deliveryVerification.status } : {}),
       ...(taskResult?.error ? { error: taskResult.error } : {}),
+      ...(taskResult?.failure ? { failure: taskResult.failure } : {}),
       ...(taskResult?.resultRef ? { resultRef: taskResult.resultRef } : {}),
-      ...(taskResult?.childChanges ? { childChanges: taskResult.childChanges } : {}),
+      ...(taskResult?.childChanges && !taskResult.noChanges ? { childChanges: taskResult.childChanges } : {}),
       ...(persistedReview
         ? {
             reviewRef: persistedReview.reviewRef,
@@ -652,6 +679,10 @@ export function formatWaitToolResult(result: SubagentWaitResult): {
       ...(run.childSessionId ? { childSessionId: run.childSessionId } : {}),
       ...(run.summaryPreview ? { summaryPreview: run.summaryPreview } : {}),
       ...(run.summaryStatus ? { summaryStatus: run.summaryStatus } : {}),
+      ...(run.taskOutcome ? { taskOutcome: run.taskOutcome } : {}),
+      ...(run.noChanges ? { noChanges: true } : {}),
+      ...(run.reviewDecision ? { reviewDecision: run.reviewDecision } : {}),
+      ...(run.verificationStatus ? { verificationStatus: run.verificationStatus } : {}),
       ...(run.integrationStatus ? { integrationStatus: run.integrationStatus } : {}),
     }),
   );
@@ -675,7 +706,13 @@ export function formatWaitToolResult(result: SubagentWaitResult): {
       (run) =>
         `${run.runId}:${run.executionStatus}` +
         (run.integrationStatus ? `/${run.integrationStatus}` : '') +
+        (run.summaryStatus === 'merged' ? ' summary=reported' : '') +
+        (run.taskOutcome ? ` task=${run.taskOutcome.status}` : '') +
+        (run.taskOutcome?.reason ? ` taskReason=${run.taskOutcome.reason}` : '') +
+        (run.noChanges ? ' noChanges=true' : '') +
+        (run.verificationStatus ? ` verification=${run.verificationStatus}` : '') +
         formatWaitRunRefs(run) +
+        (isSubagentPreflightCode(run.failure?.code) ? ` code=${run.failure?.code} retryable=false` : '') +
         (run.executionStatus !== 'completed' && run.error
           ? ` reason=${run.error.slice(0, 240)}`
           : '') +

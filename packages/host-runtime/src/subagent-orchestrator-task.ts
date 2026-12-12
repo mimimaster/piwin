@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
+  isSubagentTaskBlocked,
   pickSubagentLineageRefs,
   type SubagentTaskResult,
   type SubagentTaskRunInput,
   type SubagentTaskSpec,
   type SubagentWorkspaceLease,
 } from '@piwin/contracts';
+import { SubagentModelPreflightError } from './subagent-model-preflight.js';
 import type { SubagentIntegrationControl } from './subagent-integration-coordinator.js';
 import { createPersistedFailure, redactPersistedMessage } from './persisted-error-redaction.js';
 import { markTaskSettled, type SchedulerState } from './subagent-scheduler.js';
@@ -14,6 +16,7 @@ import {
   type BatchState,
   type SubagentOrchestratorContext,
 } from './subagent-orchestrator-batch.js';
+import { normalizeSubagentTaskOutcome } from './subagent-task-outcome.js';
 import { recordTaskResult, updateInvocation } from './subagent-orchestrator-invocation.js';
 
 function admittedResultFacts(task: SubagentTaskSpec): Partial<SubagentTaskResult> {
@@ -180,7 +183,9 @@ export async function dispatchTask(
       return;
     }
 
+    const taskOutcome = normalizeSubagentTaskOutcome(task, output);
     let result: SubagentTaskResult = {
+      ...(taskOutcome ? { taskOutcome } : {}),
       runId,
       taskId: task.id,
       childSessionId: output.childSessionId ?? childSessionId,
@@ -221,14 +226,18 @@ export async function dispatchTask(
       (result.integrationStatus === 'pending' || result.integrationStatus === 'not-requested')
     ) {
       const applyPolicy = task.applyPolicy ?? 'auto';
+      const outcomeNeedsDecision = isSubagentTaskBlocked(result.taskOutcome);
       const shouldIntegrate =
+        !outcomeNeedsDecision &&
         applyPolicy === 'auto' &&
         task.deliveryIntent !== 'candidate' &&
         task.deliveryIntent !== 'report';
-      if (
+      if (result.noChanges === true && result.gitSnapshot && deps.integrationCoordinator.settleUnchanged) {
+        result = await deps.integrationCoordinator.settleUnchanged(result, lease, task.retainWorktree === true);
+        worktreeHandled = true;
+      } else if (
         result.noChanges === true &&
-        lease.slotId !== undefined &&
-        task.retainWorktree !== true
+        ((lease.slotId !== undefined && task.retainWorktree !== true) || outcomeNeedsDecision)
       ) {
         // The shared slot is returned to the pool on release and the frozen
         // tree equals the base, so there is nothing to apply, review or
@@ -249,7 +258,9 @@ export async function dispatchTask(
       } else {
         await deps.integrationCoordinator.retain(
           lease.worktreePath,
-          applyPolicy === 'explicit'
+          outcomeNeedsDecision
+            ? 'task reported blocked or escalation; candidate awaits a human decision'
+            : applyPolicy === 'explicit'
             ? 'explicit integration policy; awaiting user-selected merge'
             : 'apply policy none; worktree retained by request',
         );
@@ -267,7 +278,7 @@ export async function dispatchTask(
     markTaskSettled(
       state,
       task.id,
-      result.executionStatus === 'completed'
+      result.executionStatus === 'completed' && !isSubagentTaskBlocked(result.taskOutcome)
         ? 'completed'
         : result.executionStatus === 'cancelled'
           ? 'cancelled'
@@ -310,8 +321,8 @@ export async function dispatchTask(
       ...(task.model ? { model: task.model } : {}),
       error: redactPersistedMessage(message),
       failure: createPersistedFailure(error, {
-        kind: 'internal',
-        code: 'subagent-task-failed',
+        kind: error instanceof SubagentModelPreflightError ? 'provider' : 'internal',
+        code: error instanceof SubagentModelPreflightError ? error.code : 'subagent-task-failed',
         phase: 'execution',
         retryable: false,
       }),
@@ -384,7 +395,9 @@ export async function dispatchTask(
     // Drop the project worktree lock as soon as this task ends so the next
     // write child can acquire. Batch finalize still calls release (idempotent).
     if (lease) {
-      await deps.workspaceService.release(lease);
+      await deps.workspaceService.release(lease, {
+        resultFrozen: batchState.results.get(task.id)?.gitSnapshot !== undefined,
+      });
     }
     // Release resource lease.
     if (resourceLease && deps.resourceCoordinator) {

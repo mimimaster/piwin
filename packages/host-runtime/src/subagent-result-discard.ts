@@ -85,6 +85,7 @@ export function evaluateDiscardInvariants(input: {
   // Nothing pending: repeating a discard, or discarding a result that never had
   // anything to apply, is a no-op rather than an error the model must untangle.
   if (
+    summary.noChanges === true ||
     summary.integrationStatus === 'discarded' ||
     summary.integrationStatus === 'not-requested'
   ) {

@@ -11,13 +11,14 @@ import {
   resolvePermissionPreset,
   resolvePromptPermissionMode,
 } from '@piwin/contracts';
-import { getSessionRecord, PlanMutationError, loadSessionPlan, updateSessionPlan } from '@piwin/session';
+import { getSessionRecord, loadSessionPlan } from '@piwin/session';
+import { selectPlanExecutionMode } from '../plan-execution-selection.js';
 import { formatPlanForModelContext } from '../format-plan-context.js';
 import type { ModelPromptAssembly } from '../model-context-assembly.js';
 import { getPiwinRoot, getPiwinSessionIndexPath, getPiwinSessionPlanPath } from '../paths.js';
 import { listKnownChatModelKeys } from '../provider-helpers.js';
 import { resolveBuiltinSystemPrompt } from '../system-prompts-compile.js';
-import { resolveExplicitPlanExecutionMode } from './plan-execution-intent.js';
+import { resolveUserPlanModeIntent } from './plan-execution-intent.js';
 import { throwIfPromptPreparationAborted } from './prompt-preparation-abort.js';
 import type { SessionLiveContext } from './session-live-context.js';
 
@@ -195,10 +196,54 @@ export async function applyAgentPromptContext(
     }
   }
 
+  const planPath = getPiwinSessionPlanPath(getPiwinRoot(context.piwinRoot), command.sessionId);
+  let activePlan: Awaited<ReturnType<typeof loadSessionPlan>> = null;
+  try {
+    activePlan = await loadSessionPlan(planPath);
+  } catch (error) {
+    context.push({
+      type: 'host/log',
+      level: 'warn',
+      message: `session plan load failed: ${formatError(error)}`,
+    });
+  }
+  throwIfPromptPreparationAborted(context, run.runId);
+
+  // Replays, resumes and internal recovery are not fresh user choices.
+  const explicitPlanMode = resolveUserPlanModeIntent(command.input, promptText);
+  if (activePlan && explicitPlanMode && (
+    activePlan.status === 'draft' || activePlan.status === 'approved' ||
+    activePlan.status === 'executing'
+  )) {
+    if (activePlan.status === 'draft' || activePlan.execution?.mode !== explicitPlanMode ||
+        activePlan.execution.status === 'failed' || activePlan.execution.status === 'aborted') {
+      activePlan = await selectPlanExecutionMode({
+        planPath,
+        selection: {
+          sessionId: command.sessionId,
+          planId: activePlan.id,
+          expectedRevision: activePlan.revision,
+          mode: explicitPlanMode,
+        },
+        blocker: () => context.getPlanModeSwitchBlocker?.(command.sessionId, run.runId),
+      });
+      context.push({ type: 'plan/updated', sessionId: command.sessionId, plan: activePlan });
+    }
+  }
+  const selectedPlanMode = activePlan?.status === 'approved' || activePlan?.status === 'executing'
+    ? activePlan.execution?.mode
+    : undefined;
+  if (selectedPlanMode === 'inline') {
+    promptInput.delegationMode = 'disabled';
+    if (command.input.delegationMode !== 'disabled') {
+      context.setRunDelegationMode?.(run.runId, 'disabled');
+    }
+  }
+
   // ORCH: per-send orchestration scheme — inject model-facing preamble only.
   // Transcript already recorded original command.input (user text only).
   const schemeIdRaw = command.input.orchestrationSchemeId;
-  if (schemeIdRaw && schemeIdRaw.trim() && schemeIdRaw.trim() !== 'off') {
+  if (selectedPlanMode !== 'inline' && schemeIdRaw && schemeIdRaw.trim() && schemeIdRaw.trim() !== 'off') {
     const config = await context.loadConfig();
     const knownProfileIds = await context.listKnownSubagentProfileIds();
     const subagents = config.subagents;
@@ -246,73 +291,6 @@ export async function applyAgentPromptContext(
     }
   } else {
     context.setRunOrchestrationScheme(run.runId, undefined);
-  }
-
-  const planPath = getPiwinSessionPlanPath(getPiwinRoot(context.piwinRoot), command.sessionId);
-  let activePlan: Awaited<ReturnType<typeof loadSessionPlan>> = null;
-  try {
-    activePlan = await loadSessionPlan(planPath);
-  } catch (error) {
-    context.push({
-      type: 'host/log',
-      level: 'warn',
-      message: `session plan load failed: ${formatError(error)}`,
-    });
-  }
-  throwIfPromptPreparationAborted(context, run.runId);
-
-  // A mode is an optional hint, never a precondition. An explicit one-mode
-  // reply (inline / subagent / 当前会话执行 / 使用子代理执行) is recorded here
-  // and reused by later turns. Any other go-ahead ("执行一下", "只做前两步")
-  // runs however the user described; the first piwin_plan_set_step approves
-  // the draft.
-  const explicitPlanMode = resolveExplicitPlanExecutionMode(promptText);
-  const selectedPlanMode =
-    explicitPlanMode ??
-    (activePlan && (activePlan.status === 'approved' || activePlan.status === 'executing')
-      ? activePlan.execution?.mode
-      : undefined);
-
-  if (activePlan?.status === 'draft' && explicitPlanMode !== undefined) {
-    const draftPlanId = activePlan.id;
-    let approvedHere = false;
-    try {
-      const selectedPlan = await updateSessionPlan(planPath, (current) => {
-        if (current === null || current.id !== draftPlanId || current.status !== 'draft') {
-          return current;
-        }
-        approvedHere = true;
-        return {
-          ...current,
-          status: 'approved' as const,
-          updatedAt: new Date().toISOString(),
-          execution: {
-            ...(current.execution ?? {
-              sessionId: command.sessionId,
-              planId: current.id,
-              status: 'idle' as const,
-              childSessionIds: [],
-            }),
-            sessionId: command.sessionId,
-            planId: current.id,
-            mode: explicitPlanMode,
-          },
-        };
-      });
-      if (selectedPlan?.id === draftPlanId && selectedPlan.status === 'approved') {
-        activePlan = selectedPlan;
-        if (approvedHere) {
-          context.push({ type: 'plan/updated', sessionId: command.sessionId, plan: selectedPlan });
-        }
-      }
-    } catch (error) {
-      const message = error instanceof PlanMutationError ? error.message : formatError(error);
-      context.push({
-        type: 'host/log',
-        level: 'warn',
-        message: `explicit plan mode approval failed: ${message}`,
-      });
-    }
   }
 
   if (activePlan && (activePlan.status === 'approved' || activePlan.status === 'executing')) {

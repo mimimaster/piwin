@@ -9,6 +9,7 @@ import type {
   PlanSource,
   PlanStatus,
   PlanStep,
+  PlanStepActor,
   PlanStepStatus,
   SessionPlan,
 } from '@piwin/contracts';
@@ -314,6 +315,33 @@ function validateExecutionState(value: unknown): ExecutionValidationResult {
   if (typeof mode !== 'string' || !EXECUTION_MODES.has(mode as PlanExecutionState['mode'])) {
     issues.push({ path: 'mode', message: 'invalid execution mode' });
   }
+  const requestedMode = record.requestedMode;
+  if (requestedMode !== undefined && !EXECUTION_MODES.has(requestedMode as PlanExecutionState['mode'])) {
+    issues.push({ path: 'requestedMode', message: 'invalid requested execution mode' });
+  }
+  let stepActors: PlanStepActor[] | undefined;
+  if (record.stepActors !== undefined) {
+    const actors = record.stepActors;
+    if (!Array.isArray(actors) || actors.length > MAX_PLAN_STEPS) {
+      issues.push({ path: 'stepActors', message: 'invalid plan step actor list' });
+    } else {
+      const seen = new Set<string>();
+      stepActors = [];
+      for (const [index, entry] of actors.entries()) {
+        const stepId = asNonEmptyString(entry?.stepId);
+        const actor = entry?.actor;
+        const runId = asNonEmptyString(entry?.runId);
+        const childSessionId = asNonEmptyString(entry?.childSessionId);
+        if (!stepId || seen.has(stepId) || (actor !== 'inline' && actor !== 'subagent') ||
+          (entry.runId !== undefined && !runId) || (entry.childSessionId !== undefined && !childSessionId)) {
+          issues.push({ path: `stepActors[${index}]`, message: 'invalid or duplicate plan step actor' });
+          continue;
+        }
+        seen.add(stepId);
+        stepActors.push({ stepId, actor, ...(runId ? { runId } : {}), ...(childSessionId ? { childSessionId } : {}) });
+      }
+    }
+  }
   const status = record.status;
   if (typeof status !== 'string' || !EXECUTION_STATUSES.has(status as PlanExecutionStatus)) {
     issues.push({ path: 'status', message: 'invalid execution status' });
@@ -349,6 +377,8 @@ function validateExecutionState(value: unknown): ExecutionValidationResult {
     status: status as PlanExecutionStatus,
     childSessionIds,
   };
+  if (requestedMode !== undefined) state.requestedMode = requestedMode as PlanExecutionState['mode'];
+  if (stepActors !== undefined) state.stepActors = stepActors;
   if (runId) state.runId = runId;
   if (currentStepId) state.currentStepId = currentStepId;
   if (error) state.error = error;

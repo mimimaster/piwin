@@ -2,13 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSubagentWorkspaceService } from './subagent-workspace-service.js';
 import type { SubagentTaskSpec } from '@piwin/contracts';
 import {
+  captureWorkspaceSnapshot,
   checkoutWorktreeTree,
-  commitResultSnapshot,
   createWorktree,
   deleteResultSnapshotRef,
   isWorktreeBaseClean,
   runGitCommand,
-  writeWorktreeResultTree,
 } from '@piwin/git';
 import type { WriterSlotPool } from './subagent-writer-slots.js';
 
@@ -17,8 +16,9 @@ vi.mock('@piwin/git', () => ({
   isWorktreeBaseClean: vi.fn(),
   runGitCommand: vi.fn(),
   checkoutWorktreeTree: vi.fn(),
-  writeWorktreeResultTree: vi.fn(),
-  commitResultSnapshot: vi.fn(),
+  captureWorkspaceSnapshot: vi.fn(),
+  removeWorktree: vi.fn(),
+  resetWorktreeToBase: vi.fn(),
   deleteResultSnapshotRef: vi.fn(),
 }));
 
@@ -253,9 +253,9 @@ describe('SubagentWorkspaceService', () => {
       }),
     });
 
-    await expect(
-      service.acquire(makeTask({ isolationOverride: 'worktree' })),
-    ).rejects.toThrow(/dirty-base-denied/);
+    await expect(service.acquire(makeTask({ isolationOverride: 'worktree' }))).rejects.toThrow(
+      /dirty-base-denied/,
+    );
     expect(requestDirtyBasePermission).toHaveBeenCalledWith(
       expect.anything(),
       '/tmp/project/.worktrees/feature',
@@ -385,7 +385,6 @@ describe('SubagentWorkspaceService', () => {
     expect(second.worktreePath).toBe('/tmp/worktrees/task-2');
     await service.release(second);
   });
-
 });
 
 describe('workspace snapshot worktree (detached tester)', () => {
@@ -394,11 +393,10 @@ describe('workspace snapshot worktree (detached tester)', () => {
   });
 
   it('bases the worktree on a snapshot of the parent workspace and never takes the write lock', async () => {
-    vi.mocked(runGitCommand).mockResolvedValue({ stdout: 'head111\n', stderr: '' } as never);
-    vi.mocked(writeWorktreeResultTree).mockResolvedValue({ tree: 'tree222' });
-    vi.mocked(commitResultSnapshot).mockResolvedValue({
+    vi.mocked(captureWorkspaceSnapshot).mockResolvedValue({
       tree: 'tree222',
       commit: 'snap333',
+      parentHeadCommit: 'head111',
       ref: 'refs/piwin/results/workspace-snapshot-task-1',
     });
     vi.mocked(createWorktree).mockResolvedValue({
@@ -420,25 +418,29 @@ describe('workspace snapshot worktree (detached tester)', () => {
 
     // Dirty parent is fine: the snapshot includes it, so no consent prompt.
     expect(isWorktreeBaseClean).not.toHaveBeenCalled();
-    expect(writeWorktreeResultTree).toHaveBeenCalledWith({
+    expect(captureWorkspaceSnapshot).toHaveBeenCalledWith({
       worktreePath: '/tmp/project',
-      baseCommit: 'head111',
+      snapshotId: expect.stringMatching(/^workspace-snapshot-task-1-/),
     });
-    expect(commitResultSnapshot).toHaveBeenCalledWith(
-      expect.objectContaining({ repoPath: '/tmp/project', tree: 'tree222', baseCommit: 'head111' }),
-    );
     expect(createWorktree).toHaveBeenCalledWith(
       expect.objectContaining({ baseRef: 'snap333', projectPath: '/tmp/project' }),
     );
     expect(deleteResultSnapshotRef).toHaveBeenCalled();
-    expect(first).toMatchObject({ mode: 'worktree', baseCommit: 'snap333', worktreePath: '/tmp/wt/tester' });
+    expect(first).toMatchObject({
+      mode: 'worktree',
+      baseCommit: 'snap333',
+      worktreePath: '/tmp/wt/tester',
+    });
     expect(second.mode).toBe('worktree');
   });
 
   it('drops the snapshot ref even when the worktree cannot be created', async () => {
-    vi.mocked(runGitCommand).mockResolvedValue({ stdout: 'head111\n', stderr: '' } as never);
-    vi.mocked(writeWorktreeResultTree).mockResolvedValue({ tree: 'tree222' });
-    vi.mocked(commitResultSnapshot).mockResolvedValue({ tree: 'tree222', commit: 'snap333', ref: 'r' });
+    vi.mocked(captureWorkspaceSnapshot).mockResolvedValue({
+      tree: 'tree222',
+      commit: 'snap333',
+      parentHeadCommit: 'head111',
+      ref: 'r',
+    });
     vi.mocked(createWorktree).mockRejectedValue(new Error('disk full'));
     const service = createSubagentWorkspaceService({
       projectPath: '/tmp/project',
@@ -466,6 +468,33 @@ describe('shared writer slot', () => {
     vi.mocked(checkoutWorktreeTree).mockResolvedValue(undefined);
   });
 
+  it('never releases another slot owner through a repeated old release', async () => {
+    const slotPool = createFakeSlotPool();
+    const service = createSubagentWorkspaceService({
+      projectPath: '/tmp/project',
+      worktreeStorageRoot: '/tmp/slots',
+      writerSlotPool: slotPool,
+      dirtyBasePolicy: 'bypass',
+      parallelWritePolicy: 'worktree-only',
+      workspaceBaseline: true,
+    });
+    vi.mocked(captureWorkspaceSnapshot).mockResolvedValue({
+      tree: 'tree',
+      commit: 'S0',
+      parentHeadCommit: 'HEAD',
+      ref: null,
+    });
+    const first = await service.acquire(makeTask({ id: 'first', isolationOverride: 'worktree' }));
+    await service.release(first);
+    const second = await service.acquire(makeTask({ id: 'second', isolationOverride: 'worktree' }));
+    await service.release(first);
+    expect(slotPool.release).toHaveBeenCalledTimes(1);
+    // An unfrozen/cancelled task is preserved before the next recycle,
+    // rather than marked idle (which would bypass recovery).
+    await service.release(second, { resultFrozen: false });
+    expect(slotPool.release).toHaveBeenCalledTimes(1);
+  });
+
   it('reuses one slot across consecutive write tasks and reuses the install', async () => {
     const slotPool = createFakeSlotPool();
     const prepareWorktreeDependencies = vi.fn(async () => ({
@@ -488,7 +517,8 @@ describe('shared writer slot', () => {
 
     expect(first.mode).toBe('worktree');
     expect(second.mode).toBe('worktree');
-    if (first.mode !== 'worktree' || second.mode !== 'worktree') throw new Error('expected worktree');
+    if (first.mode !== 'worktree' || second.mode !== 'worktree')
+      throw new Error('expected worktree');
     // One checkout for both tasks: that is the whole point of the slot.
     expect(second.worktreePath).toBe(first.worktreePath);
     expect(second.slotId).toBe('slot-0');
@@ -496,7 +526,10 @@ describe('shared writer slot', () => {
     expect(slotPool.acquire).toHaveBeenCalledTimes(2);
     // The second task sees the install the first task recorded.
     expect(prepareWorktreeDependencies).toHaveBeenLastCalledWith(
-      expect.objectContaining({ worktreePath: '/tmp/slots/repo-key/slot-0', previousFingerprint: 'fp-1' }),
+      expect.objectContaining({
+        worktreePath: '/tmp/slots/repo-key/slot-0',
+        previousFingerprint: 'fp-1',
+      }),
     );
     expect(slotPool.recordDependencyFingerprint).toHaveBeenLastCalledWith(
       expect.objectContaining({ slotId: 'slot-0', fingerprint: 'fp-1' }),
@@ -519,7 +552,8 @@ describe('shared writer slot', () => {
     await service.release(first);
     const second = await service.acquire(makeTask({ id: 'task-2', isolationOverride: 'worktree' }));
 
-    if (first.mode !== 'worktree' || second.mode !== 'worktree') throw new Error('expected worktree');
+    if (first.mode !== 'worktree' || second.mode !== 'worktree')
+      throw new Error('expected worktree');
     expect(second.worktreePath).not.toBe(first.worktreePath);
     expect(first.slotId).toBeUndefined();
     expect(vi.mocked(createWorktree)).toHaveBeenCalledTimes(2);
@@ -544,7 +578,7 @@ describe('shared writer slot', () => {
     });
   });
 
-  it('restores the child\'s frozen tree into the slot for a continuation', async () => {
+  it("restores the child's frozen tree into the slot for a continuation", async () => {
     const slotPool = createFakeSlotPool();
     // The predecessor's own base, not the parent's current HEAD.
     const predecessorBase = '9999999999999999999999999999999999999999';
@@ -615,7 +649,9 @@ describe('shared writer slot', () => {
       parallelWritePolicy: 'worktree-only',
     });
 
-    const running = await service.acquire(makeTask({ id: 'writer', isolationOverride: 'worktree' }));
+    const running = await service.acquire(
+      makeTask({ id: 'writer', isolationOverride: 'worktree' }),
+    );
     const continuation = service.acquire(slotContinuationTask());
     await new Promise((resolve) => setTimeout(resolve, 0));
     // The writer still holds the project lock: the slot must not be reset under it.

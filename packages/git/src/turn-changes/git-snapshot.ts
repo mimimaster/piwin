@@ -22,6 +22,13 @@ import { join } from 'node:path';
 
 import { runGitCommand } from '../git-command-runner.js';
 import { assertSafeRef } from '../path-safety.js';
+import {
+  writeWorkspaceSnapshotTree,
+  type WorkspaceSnapshotTree,
+} from './git-snapshot-workspace.js';
+
+export { writeWorkspaceSnapshotTree } from './git-snapshot-workspace.js';
+export type { WorkspaceSnapshotInput, WorkspaceSnapshotTree } from './git-snapshot-workspace.js';
 
 const SNAPSHOT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const SNAPSHOT_TIMEOUT_MS = 60_000;
@@ -101,6 +108,8 @@ export async function commitResultSnapshot(input: {
   tree: string;
   baseCommit: string;
   resultId: string;
+  /** An admission snapshot must never replace a previous task's anchor. */
+  createOnly?: boolean;
 }): Promise<{ tree: string; commit: string; ref: string }> {
   const tree = assertSafeRef(input.tree);
   const baseCommit = assertSafeRef(input.baseCommit);
@@ -108,14 +117,7 @@ export async function commitResultSnapshot(input: {
   assertSafeRef(ref);
   const created = await runGitCommand({
     cwd: input.repoPath,
-    args: [
-      'commit-tree',
-      tree,
-      '-p',
-      baseCommit,
-      '-m',
-      `piwin subagent result ${input.resultId}`,
-    ],
+    args: ['commit-tree', tree, '-p', baseCommit, '-m', `piwin subagent result ${input.resultId}`],
     env: SNAPSHOT_IDENTITY,
     maxBufferBytes: SNAPSHOT_MAX_BUFFER_BYTES,
   });
@@ -125,9 +127,49 @@ export async function commitResultSnapshot(input: {
   }
   await runGitCommand({
     cwd: input.repoPath,
-    args: ['update-ref', ref, commit],
+    args: ['update-ref', ref, commit, ...(input.createOnly ? ['0'.repeat(commit.length)] : [])],
   });
   return { tree, commit: assertSafeRef(commit), ref };
+}
+
+export type WorkspaceSnapshot = WorkspaceSnapshotTree & {
+  commit: string;
+  /** Null when the exact disk tree was already reachable from HEAD. */
+  ref: string | null;
+};
+
+/** Pin a dirty admission baseline until the worktree or another ref owns it. */
+export async function captureWorkspaceSnapshot(input: {
+  worktreePath: string;
+  snapshotId: string;
+  signal?: AbortSignal;
+}): Promise<WorkspaceSnapshot> {
+  const snapshot = await writeWorkspaceSnapshotTree(input);
+  const headTree = await runGitCommand({
+    cwd: input.worktreePath,
+    args: ['rev-parse', '--verify', `${snapshot.parentHeadCommit}^{tree}`],
+    env: { GIT_OPTIONAL_LOCKS: '0' },
+  });
+  input.signal?.throwIfAborted();
+  if (snapshot.tree === headTree.stdout.trim()) {
+    return { ...snapshot, commit: snapshot.parentHeadCommit, ref: null };
+  }
+  const committed = await commitResultSnapshot({
+    repoPath: input.worktreePath,
+    tree: snapshot.tree,
+    baseCommit: snapshot.parentHeadCommit,
+    resultId: input.snapshotId,
+    createOnly: true,
+  });
+  if (input.signal?.aborted) {
+    // Compare-and-delete only the anchor this capture owns.
+    await runGitCommand({
+      cwd: input.worktreePath,
+      args: ['update-ref', '-d', committed.ref, committed.commit],
+    });
+    input.signal.throwIfAborted();
+  }
+  return { ...snapshot, commit: committed.commit, ref: committed.ref };
 }
 
 /** Drop one result ref. Objects may then be pruned by a later gc. */

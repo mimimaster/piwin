@@ -126,6 +126,7 @@ export type TerminateHostRunOptions = {
 };
 
 export type SessionLiveContext = {
+  getPlanModeSwitchBlocker?: import('../plan-execution-selection.js').PlanModeSwitchBlocker;
   piwinRoot?: string;
   host: AgentHost;
   /** Loads the full piwin config from disk. Used by preparePromptInput for walkthrough config. */
@@ -142,8 +143,13 @@ export type SessionLiveContext = {
   /** Turn choices a run was admitted with; a pause copies them into its checkpoint. */
   setRunTurnPolicy?: (runId: string, policy: SessionPauseTurnPolicy | undefined) => void;
   getRunTurnPolicy?: (runId: string) => SessionPauseTurnPolicy | undefined;
+  getResidentDelegationMode?: (sessionId: string) => 'auto' | 'disabled' | undefined;
   /** Rebuild a warm generation when its frozen delegation surface differs. */
-  prepareDelegationRuntime?: (sessionId: string, mode: 'auto' | 'disabled') => Promise<void>;
+  prepareDelegationRuntime?: (
+    sessionId: string,
+    mode: 'auto' | 'disabled',
+    excludeSeedMessageId?: string,
+  ) => Promise<void | boolean>;
   /**
    * CHT-301: durable, Host-owned pure-chat classification for the prompt
    * path. Optional so control-only test contexts keep the agent path; the

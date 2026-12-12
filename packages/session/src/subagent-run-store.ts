@@ -226,6 +226,7 @@ function mergePersistedTaskResult(
   return {
     ...previous,
     ...next,
+    ...(previous.summaryStatus === 'merged' ? { summaryStatus: 'merged' as const } : {}),
     ...(next.appliedChanges ?? previous.appliedChanges
       ? { appliedChanges: next.appliedChanges ?? previous.appliedChanges }
       : {}),
@@ -468,6 +469,14 @@ export function createSubagentRunStore(options: SubagentRunStoreOptions) {
   ): Promise<void> {
     await mutateManifest(runId, (manifest) => {
       manifest.results[taskId] = mergePersistedTaskResult(manifest.results[taskId], result);
+    });
+  }
+
+  async function markSummaryReported(runId: string, taskId: string): Promise<void> {
+    await mutateManifest(runId, (manifest) => {
+      const result = manifest.results[taskId];
+      if (!result || result.summaryStatus === 'merged') return false;
+      manifest.results[taskId] = { ...result, summaryStatus: 'merged' };
     });
   }
 
@@ -792,6 +801,7 @@ export function createSubagentRunStore(options: SubagentRunStoreOptions) {
     recordSnapshot,
     recordLease,
     recordResult,
+    markSummaryReported,
     recordInvocation,
     persistReviewerDecision,
     persistDeliveryVerification,

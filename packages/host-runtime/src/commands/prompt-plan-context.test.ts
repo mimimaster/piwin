@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { PromptInput } from '@piwin/contracts';
+import type { PromptInput, SessionRunAcceptedData } from '@piwin/contracts';
 import { loadSessionPlan, saveSessionPlan } from '@piwin/session';
 import { getPiwinSessionPlanPath } from '../paths.js';
 import { createDelayedSessionHandle } from '../delayed-session-fixture.js';
@@ -220,4 +220,76 @@ describe('prompt plan context degradation', () => {
       execution: { mode: 'subagent-driven' },
     });
   });
+
+  it('switches a failed plan to inline and reloads only unfinished work with delegation disabled', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'piwin-prompt-plan-switch-'));
+    try {
+      const session = createDelayedSessionHandle();
+      const { context } = createPromptContext(session);
+      context.piwinRoot = rootDir;
+      context.resolveIsConversationChat = async () => false;
+      const prepareDelegationRuntime = vi.fn(async () => undefined);
+      context.prepareDelegationRuntime = prepareDelegationRuntime;
+      const originalPrompt = session.prompt.bind(session);
+      const received: PromptInput[] = [];
+      session.prompt = async (input) => {
+        received.push(input);
+        return originalPrompt(input);
+      };
+      const planPath = getPiwinSessionPlanPath(rootDir, session.id);
+      const now = new Date().toISOString();
+      await saveSessionPlan(planPath, {
+        id: 'failed-plan', sessionId: session.id, projectPath: '/tmp/project',
+        title: 'Resume plan', goal: 'Finish only remaining work',
+        source: 'assistant', status: 'approved', revision: 0, createdAt: now, updatedAt: now,
+        steps: [
+          { id: '1', title: 'Already accepted child work', status: 'done' },
+          { id: '2', title: 'Remaining verification', status: 'active' },
+        ],
+        execution: {
+          sessionId: session.id, planId: 'failed-plan', mode: 'subagent-driven',
+          status: 'failed', error: '429', childSessionIds: ['child-1'],
+          stepActors: [{ stepId: '1', actor: 'subagent', childSessionId: 'child-1' }],
+        },
+      });
+      const switched = await handleSessionLiveCommand({
+        type: 'session/prompt', sessionId: session.id, input: { text: '改为当前会话执行', source: 'user' },
+      }, undefined, context);
+      if (!switched?.success) throw new Error('switch prompt was not accepted');
+      expect(await context.joinRun((switched.data as SessionRunAcceptedData).runId)).toMatchObject({ status: 'completed' });
+      expect(await loadSessionPlan(planPath)).toMatchObject({
+        execution: { mode: 'inline', requestedMode: 'subagent-driven', childSessionIds: ['child-1'] },
+      });
+
+      // A new context (restart/model generation replacement) has no in-memory selection.
+      const restarted = createDelayedSessionHandle({ sessionId: session.id });
+      expect(restarted.id).toBe(session.id);
+      const fresh = createPromptContext(restarted).context;
+      fresh.piwinRoot = rootDir;
+      fresh.resolveIsConversationChat = async () => false;
+      fresh.prepareDelegationRuntime = prepareDelegationRuntime;
+      const restartPrompt = restarted.prompt.bind(restarted);
+      restarted.prompt = async (input) => {
+        received.push(input);
+        return restartPrompt(input);
+      };
+      const resumed = await handleSessionLiveCommand({
+        type: 'session/prompt', sessionId: restarted.id, input: { text: '继续' },
+      }, undefined, fresh);
+      if (!resumed?.success) throw new Error('resume prompt was not accepted');
+      expect(await fresh.joinRun((resumed.data as SessionRunAcceptedData).runId)).toMatchObject({ status: 'completed' });
+      expect(received).toHaveLength(2);
+      for (const input of received) {
+        expect(input.text).toContain('Remaining verification');
+        expect(input.text).not.toContain('Already accepted child work');
+        expect(input.delegationMode).toBe('disabled');
+      }
+      expect(prepareDelegationRuntime.mock.calls).toEqual([
+        [session.id, 'disabled', expect.any(String)], [restarted.id, 'disabled', expect.any(String)],
+      ]);
+    } finally {
+      await rm(rootDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
 });

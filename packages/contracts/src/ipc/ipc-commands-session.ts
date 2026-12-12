@@ -14,7 +14,7 @@ import type {
   SessionPlanVersion,
   SessionPlanWriteExpectation,
 } from '../run/plan.js';
-import type { PlanExecutionRequest } from '../run/plan-execution.js';
+import type { PlanExecutionRequest, PlanExecutionSelection } from '../run/plan-execution.js';
 import type { PromptForegroundAdmission } from '../session/prompt-admission.js';
 import type { UserInstructionPayload } from '../run/run-intervention.js';
 import type { SessionListOrder, SessionListPageQuery } from '../session/session-list-page.js';
@@ -411,6 +411,7 @@ export type HostSessionCommand =
     }
   | { id?: string; type: 'plan/set-status'; sessionId: string; status: PlanStatus }
   | { id?: string; type: 'plan/execute'; request: PlanExecutionRequest }
+  | { id?: string; type: 'plan/select-mode'; request: PlanExecutionSelection }
   | { id?: string; type: 'plan/abort'; sessionId: string; planId: string }
   /** CE-CHAT: pin / search / product truncate-resend. */
   | { id?: string; type: 'session/pin'; sessionId: string }

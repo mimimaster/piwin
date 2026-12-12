@@ -17,6 +17,7 @@ import type { SubagentBatchRequest, SubagentReviewRef } from '@piwin/contracts';
 import { findPersistedReview } from './subagent-review-service.js';
 
 import type { HostRuntimeKernel } from './host-runtime-kernel.js';
+import { getPlanModeSwitchBlocker } from './plan-execution-selection.js';
 import { cancelRunsForSubscriptionProvider } from './cancel-subscription-runs.js';
 import { readOpenaiCodexLiveAuth } from './voice/codex-live-token.js';
 import { readBackendRequestUsage, readSessionUsageTotalsWithBackend } from './backend-request-usage.js';
@@ -77,6 +78,8 @@ export async function buildDomainContext(
         }
       : {}),
     push: (message) => deps.push(message),
+    getPlanModeSwitchBlocker: (sessionId, currentRunId) =>
+      getPlanModeSwitchBlocker(deps, sessionId, currentRunId),
     requireSession: (sessionId) => deps.requireSession(sessionId),
     requireDurableSession: (sessionId) => deps.requireDurableSession(sessionId),
     getMcpManager: () => deps.getMcpManager(),

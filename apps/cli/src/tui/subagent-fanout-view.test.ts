@@ -70,7 +70,7 @@ describe('renderSubagentFanout', () => {
   it('draws the header, the main-agent label on the origin row, and one line per child', () => {
     const lines = plain(renderSubagentFanout(ROWS, 100, false, T0 + 63_000));
     expect(lines).toHaveLength(4);
-    expect(lines[0]).toMatch(/^ ◌ 派出 3 个子代理 {2}1 完成 · 1 运行中 · 1 失败 +19k tok · 1m 03s$/);
+    expect(lines[0]).toMatch(/^ ◌ 派出 3 个子代理 {2}1 运行结束 · 1 运行中 · 1 失败 +19k tok · 1m 03s$/);
     expect(lines[1]).toMatch(/^ {12}┌─ ✓ 实现导出接口 +导出路径改走 media 目录 +9\.4k tok · 10s$/);
     expect(lines[2]).toMatch(/^ {3}主代理 ──┼─ ◌ 审查权限改动 +read packages\/host-runtime\/src\/permission-po… 6\.9k tok · 1m 03s$/);
     expect(lines[3]).toMatch(/^ {12}└─ ✗ 调研缓存策略 +失败：web_fetch 超时 +2\.9k tok · 27s$/);
@@ -103,7 +103,7 @@ describe('renderSubagentFanout', () => {
         T0,
       ),
     );
-    expect(lines[0]).toContain('2 完成 · 1 待处理');
+    expect(lines[0]).toContain('2 运行结束 · 1 待处理');
     expect(lines[2]).toContain('结果待处理 · /subagents');
   });
 

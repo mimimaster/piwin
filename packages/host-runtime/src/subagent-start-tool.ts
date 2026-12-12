@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { formatError } from '@piwin/contracts';
 import type { HostToolExecutionContext, HostToolRegistration, ToolResult } from '@piwin/contracts';
 import { passThroughPrepareArgs } from './tools/pass-through-prepare-args.js';
+import { mapSubagentModelPreflightError } from './subagent-model-preflight.js';
 import { isSubagentDeliveryPolicyError } from './subagent-delivery-policy.js';
 import {
   parseSubagentStartInput,
@@ -119,6 +120,8 @@ export function mapSubagentControlError(
       ...(error.cancelled ? { cancelled: true } : {}),
     };
   }
+  const preflightFailure = mapSubagentModelPreflightError(error, runId);
+  if (preflightFailure) return preflightFailure;
   const message = formatError(error);
   if (message.includes('subagent-unavailable-fallback-main:')) {
     return {

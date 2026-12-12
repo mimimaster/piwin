@@ -8,6 +8,7 @@ import type {
   SessionPlan,
   ToolResult,
 } from '@piwin/contracts';
+import { recordPlanStepActor } from './plan-execution-selection.js';
 import { approveDraftPlanForExecution } from './plan-go-ahead.js';
 import { passThroughPrepareArgs } from './tools/pass-through-prepare-args.js';
 import {
@@ -64,7 +65,7 @@ export function createPlanStepTool(options: PlanStepToolOptions): HostToolRegist
       subjectBuilder: () => ({ kind: 'tool', action: 'planning:update' }),
     },
     prepareArgs: passThroughPrepareArgs,
-    async execute(args) {
+    async execute(args, _signal, invocation) {
       const stepId = String(args.stepId ?? '').trim();
       const statusRaw = String(args.status ?? '').trim();
       if (!stepId) {
@@ -99,6 +100,16 @@ export function createPlanStepTool(options: PlanStepToolOptions): HostToolRegist
           });
           if (!result.ok) {
             throw new PlanMutationError(result.error);
+          }
+          const existingActor = current.execution?.stepActors?.find((actor) => actor.stepId === stepId);
+          if ((status === 'active' || status === 'done') &&
+              (current.execution?.mode === 'inline' ||
+                (!existingActor && !current.independentSteps?.includes(stepId)))) {
+            return recordPlanStepActor(result.plan, {
+              stepId,
+              actor: 'inline',
+              ...(invocation?.runId ? { runId: invocation.runId } : {}),
+            });
           }
           return result.plan;
         });

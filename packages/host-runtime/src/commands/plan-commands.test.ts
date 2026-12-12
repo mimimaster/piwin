@@ -1,4 +1,4 @@
-import { chmod, mkdtemp } from 'node:fs/promises';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -96,6 +96,53 @@ function createContext(
 }
 
 describe('plan command admission and execution identity', () => {
+  it('records a revision-bound mode switch without dropping earlier actor evidence', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'piwin-plan-switch-'));
+    try {
+      const sessionId = 'session-switch';
+      const planPath = getPiwinSessionPlanPath(rootDir, sessionId);
+      await saveSessionPlan(planPath, approvedPlan(sessionId, {
+        status: 'executing',
+        execution: {
+          sessionId, planId: 'plan-1', mode: 'subagent-driven', status: 'failed',
+          runId: 'old-run', childSessionIds: ['child-1'],
+          stepActors: [{ stepId: '1', actor: 'subagent', runId: 'child-run', childSessionId: 'child-1' }],
+        },
+      }));
+      let blocked: string | undefined = 'pending candidate';
+      const { context } = createContext(rootDir, {
+        promptSession: async () => { throw new Error('must not prompt'); },
+        abortSession: async () => undefined,
+        runBatch: async () => { throw new Error('must not spawn'); },
+      });
+      context.getPlanModeSwitchBlocker = () => blocked;
+      const choose = {
+        type: 'plan/select-mode',
+        request: { sessionId, planId: 'plan-1', expectedRevision: 0, mode: 'inline' },
+      } as const;
+      expect(await handlePlanCommand(choose, undefined, context)).toMatchObject({
+        success: false, error: 'pending candidate',
+      });
+      expect((await loadSessionPlan(planPath))?.revision).toBe(0);
+      blocked = undefined;
+      expect(await handlePlanCommand(choose, undefined, context)).toMatchObject({ success: true });
+      expect(await loadSessionPlan(planPath)).toMatchObject({
+        revision: 1, status: 'approved',
+        execution: {
+          requestedMode: 'subagent-driven', mode: 'inline', status: 'idle',
+          stepActors: [{ stepId: '1', actor: 'subagent', runId: 'child-run', childSessionId: 'child-1' }],
+        },
+      });
+      expect((await loadSessionPlan(planPath))?.execution?.runId).toBeUndefined();
+      expect(await handlePlanCommand({
+        ...choose, request: { ...choose.request, mode: 'subagent-driven' },
+      }, undefined, context)).toMatchObject({ success: false });
+      expect((await loadSessionPlan(planPath))?.execution?.mode).toBe('inline');
+    } finally {
+      await rm(rootDir, { recursive: true, force: true });
+    }
+  });
+
   it('rejects execute after precheck when another writer bumps revision before the lock', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'piwin-plan-admit-'));
     const sessionId = 'session-admit';

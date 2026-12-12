@@ -575,6 +575,13 @@ active; readonly stays `report`; `retainWorktree` does not skip integrate.
 Settled worktree children freeze S0/S1 against the lease `baseCommit` (not
 parent `HEAD`). Parent apply uses the bounded turn-change writer after
 temporary-index three-way prepare. Conflicted/failed worktrees remain retained.
+New-format leases additionally record `parentHeadCommit`. Their S0 commit
+captures authorized tracked disk changes and policy-allowed new files; it is
+not committed to the parent branch. Integration computes only S0→S1 and
+prepares against current disk bytes at the affected paths, not their staged
+versions. Historical leases without the marker retain their original apply
+semantics. The review/auto policy is independent of baseline mode.
+
 
 Subagent presentation follows ADR 0046. Model-facing delegation tools are
 `piwin_subagent_run` (synchronous spawn+merge convenience),

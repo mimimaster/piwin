@@ -24,6 +24,7 @@ import { BUILTIN_SUBAGENT_PROFILES } from './subagent-profile-defaults.js';
 export type ResolveProfileIssue = {
   profileId: string;
   message: string;
+  code?: 'unknown-profile' | 'subagent-model-unavailable';
 };
 
 export type ResolveProfileResult = {
@@ -76,6 +77,7 @@ export function validateProfileModel(
   if (!provider) {
     issues.push({
       profileId: profile.id,
+      code: 'subagent-model-unavailable',
       message: `model references unknown provider "${profile.model.providerId}"`,
     });
     return issues;
@@ -90,6 +92,7 @@ export function validateProfileModel(
   if (!model) {
     issues.push({
       profileId: profile.id,
+      code: 'subagent-model-unavailable',
       message: `model references unknown model "${profile.model.modelId}" on provider "${provider.id}"`,
     });
   }
@@ -141,7 +144,7 @@ export function resolveSubagentProfile(
   if (!profile) {
     return {
       profile: undefined,
-      issues: [{ profileId, message: `unknown profile "${profileId}"` }],
+      issues: [{ profileId, code: 'unknown-profile', message: `unknown profile "${profileId}"` }],
     };
   }
   const issues: ResolveProfileIssue[] = [

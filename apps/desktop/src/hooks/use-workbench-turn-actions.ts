@@ -37,15 +37,8 @@ export type UseWorkbenchTurnActionsArgs = {
 };
 
 /** Build the visible next-turn instruction emitted by a plan card. */
-export function buildPlanExecutionPrompt(
-  display: PlanDisplayPayload,
-  mode: PlanExecutionMode,
-): string {
-  const path = display.path;
-  if (mode === 'subagent-driven') {
-    return `请读取计划文件「${path}」（展示路径：${display.displayPath}），按照该计划使用子代理执行。根据任务依赖安排委派并汇总验证结果，不要再次询问执行方式。`;
-  }
-  return `请读取计划文件「${path}」（展示路径：${display.displayPath}），按照该计划在当前会话直接执行。不要再次询问执行方式；保持实施工作在当前会话完成。完成每一步并用 piwin_plan_set_step 记录验证结果。`;
+export function buildPlanExecutionPrompt(display: PlanDisplayPayload): string {
+  return `请读取计划文件「${display.path}」（展示路径：${display.displayPath}），按已保存的执行方式继续计划，记录验证结果。`;
 }
 
 export function useWorkbenchTurnActions(args: UseWorkbenchTurnActionsArgs) {
@@ -188,37 +181,25 @@ export function useWorkbenchTurnActions(args: UseWorkbenchTurnActionsArgs) {
         return;
       }
 
-      // The card is historical UI. Re-read the durable document before sending
-      // its prompt so a stale card cannot target a replacement plan.
-      const currentResponse = await hostClient.request({
-        type: 'plan/get',
-        sessionId: activeSessionId,
+      // Host validates the original card revision and saves the typed choice
+      // in one mutation; the next normal turn reads that durable mode.
+      const response = await hostClient.request({
+        type: 'plan/select-mode',
+        request: {
+          sessionId: activeSessionId,
+          planId: display.plan.id,
+          expectedRevision: display.plan.revision,
+          mode,
+        },
       });
-      if (!currentResponse.success) {
+      if (!response.success) {
         dispatchNotification({
           type: 'notify/push',
-          notification: { level: 'error', message: hostFailureNotice(currentResponse, locale) },
+          notification: { level: 'error', message: hostFailureNotice(response, locale) },
         });
         return;
       }
-      const currentPlan = (currentResponse.data as { plan?: SessionPlan | null } | undefined)?.plan;
-      if (
-        !currentPlan ||
-        currentPlan.id !== display.plan.id ||
-        currentPlan.revision !== display.plan.revision
-      ) {
-        dispatchNotification(pushError('这张计划卡已失效，请使用当前会话中的最新计划。'));
-        return;
-      }
-      if (currentPlan.status !== 'draft' && currentPlan.status !== 'approved') {
-        dispatchNotification(pushError(`计划当前状态为 ${currentPlan.status}，暂不能执行。`));
-        return;
-      }
-
-      // Approval is performed atomically during Host prompt preparation. The
-      // card therefore only validates its snapshot and emits the same ordinary
-      // prompt as a manually typed mode selection.
-      await sendPrompt(buildPlanExecutionPrompt(display, mode));
+      await sendPrompt(buildPlanExecutionPrompt(display));
     },
     [dispatchNotification, hostClient, locale, sendPrompt, state.activeSessionId],
   );

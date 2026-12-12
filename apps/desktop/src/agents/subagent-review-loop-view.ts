@@ -12,8 +12,9 @@ import type {
   SubagentReviewDecision,
   SubagentReviewRecord,
   SubagentTaskResult,
+  SubagentTaskOutcome,
 } from '@piwin/contracts';
-import { deriveSubagentResultReviewStatus } from '@piwin/contracts';
+import { deriveSubagentResultReviewStatus, isSubagentTaskBlocked } from '@piwin/contracts';
 
 export type SubagentDeliveryLoopPhase =
   | 'producing-candidate'
@@ -51,6 +52,8 @@ export type SubagentReviewLoopRow = {
   reviewDecision?: SubagentReviewDecision;
   reviewStale?: boolean;
   findingCount?: number;
+  taskOutcome?: SubagentTaskOutcome;
+  noChanges?: boolean;
   superseded?: boolean;
 };
 
@@ -526,9 +529,12 @@ function candidateRow(input: {
       : input.result !== undefined
         ? `Candidate v${String(generation ?? 1)}`
         : 'Subagent task';
+  const taskOutcome = input.result?.taskOutcome ?? input.invocation?.taskOutcome;
   return {
     id,
     kind: input.kind,
+    ...(taskOutcome ? { taskOutcome } : {}),
+    ...(input.result?.noChanges ? { noChanges: true } : {}),
     ...(input.invocation !== undefined ? { invocationId: input.invocation.id, runId: input.invocation.runId } : {}),
     ...(input.invocation?.childSessionId !== undefined
       ? { childSessionId: input.invocation.childSessionId }
@@ -613,6 +619,7 @@ function deriveLoopPhase(input: {
   // Host maps retained (and conflict) candidates to invocation
   // `needs-integration` before review/apply. Apply-in-progress is
   // `integrationStatus === 'pending'` only.
+  if (head?.noChanges === true) return isSubagentTaskBlocked(head.taskOutcome) ? 'blocked' : null;
   if (isApplyInProgress(head)) {
     return 'applying';
   }
@@ -635,6 +642,7 @@ function deriveLoopPhase(input: {
   if (decision === 'changes-requested' || head?.reviewStatus === 'changes-requested') {
     return input.repairInFlight ? 'repairing' : 'changes-requested';
   }
+  if (isSubagentTaskBlocked(head?.taskOutcome)) return 'blocked';
   const producing =
     head === undefined ||
     !isExecutionComplete(head.executionStatus) ||
@@ -829,7 +837,8 @@ function projectBucket(input: {
     head?.integrationStatus === 'conflict' ||
     head?.integrationStatus === 'failed' ||
     headReview?.decision === 'blocked' ||
-    head?.reviewStatus === 'blocked';
+    head?.reviewStatus === 'blocked' ||
+    isSubagentTaskBlocked(head?.taskOutcome);
 
   return {
     loopId: input.loopId,

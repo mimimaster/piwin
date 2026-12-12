@@ -45,8 +45,8 @@ describe('renderSubagentControl', () => {
 
   it('draws a header with counts and one line per run', () => {
     const lines = plain(renderSubagentControl(control, 100, false, lookup, T0 + 72_000));
-    expect(lines[0]).toBe('   子代理 ×3 (1 完成 · 2 运行中 · 1 待处理) · 1m 12s');
-    expect(lines[1]).toBe('   ├ ✓ 调研 ACP  已完成 · 41s');
+    expect(lines[0]).toBe('   子代理 ×3 (1 运行结束 · 2 运行中 · 1 待处理) · 1m 12s');
+    expect(lines[1]).toBe('   ├ ✓ 调研 ACP  运行已结束 · 41s');
     expect(lines[2]).toBe('   ├ ◌ 重构 view  执行工具 edit a.ts · 1m 12s');
     expect(lines[3]).toBe('   └ ⚠ 写测试  结果待处理 · /subagents');
     expect(lines.at(-1)).toBe('   Ctrl+O 展开摘要');
@@ -57,6 +57,16 @@ describe('renderSubagentControl', () => {
     expect(folded).not.toContain('ACP 用 JSON-RPC');
     const expanded = plain(renderSubagentControl(control, 100, true, lookup, T0)).join('\n');
     expect(expanded).toContain('│   ACP 用 JSON-RPC');
+  });
+
+  it('keeps a completed but blocked result distinct and suppresses zero-diff actions', () => {
+    const run = { runId: 'r', executionStatus: 'completed' as const, integrationStatus: 'pending' as const,
+      summaryStatus: 'merged' as const, noChanges: true,
+      taskOutcome: { status: 'blocked' as const, reason: 'SDK not present\nnext' } };
+    const labels = plain(renderSubagentControl({ ...control, total: 1, runs: [run] }, 120, false, lookup)).join(' ');
+    expect(labels).toContain('任务受阻：SDK not present next · 已报告 · 无代码改动');
+    expect(labels).not.toContain('结果待处理 · /subagents');
+    expect(labels).not.toContain('已应用');
   });
 
   it('draws a single delegated task with its live activity', () => {

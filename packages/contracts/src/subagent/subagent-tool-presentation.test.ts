@@ -45,6 +45,41 @@ describe('subagent-tool-presentation', () => {
     expect(readSubagentControlDisplay(display)).toEqual(display);
   });
 
+  it('replays optional outcome, review and verification without converting reported into applied', () => {
+    const display = boundSubagentControlDisplay({
+      phase: 'waited',
+      total: 3,
+      completed: 3,
+      failed: 0,
+      cancelled: 0,
+      needsIntegration: 1,
+      runs: [
+        {
+          runId: 'review-blocked',
+          executionStatus: 'completed',
+          taskOutcome: { status: 'blocked', reason: 'x'.repeat(300) },
+          summaryStatus: 'merged',
+          integrationStatus: 'retained',
+          reviewDecision: 'blocked',
+        },
+        {
+          runId: 'applied-unverified',
+          executionStatus: 'completed',
+          summaryStatus: 'merged',
+          integrationStatus: 'applied',
+        },
+        { runId: 'legacy', executionStatus: 'completed' },
+      ],
+    });
+    const restored = readSubagentControlDisplay(JSON.parse(JSON.stringify(display)));
+    expect(restored).toEqual(display);
+    if (restored?.phase !== 'waited') throw new Error('expected waited');
+    expect(restored.runs[0]?.taskOutcome?.reason).toHaveLength(240);
+    expect(restored.runs[0]?.integrationStatus).toBe('retained');
+    expect(restored.runs[1]?.verificationStatus).toBeUndefined();
+    expect(restored.runs[2]?.taskOutcome).toBeUndefined();
+  });
+
   it('bounds result-read summary while leaving result ids intact', () => {
     const resultId = `result-${'a'.repeat(80)}`;
     const display = boundSubagentLoopControlDisplay({

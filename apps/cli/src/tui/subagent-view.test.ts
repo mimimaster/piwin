@@ -61,7 +61,7 @@ describe('subagent overview', () => {
       [result({ reviewStatus: 'approved' })],
     );
     expect(items).toEqual([
-      { value: 'c1', label: '重构存储', description: '已完成 · 待处理 · 评审通过' },
+      { value: 'c1', label: '重构存储', description: '已完成 · 已报告 · 待处理 · 评审通过' },
       { value: 'c2', label: 'c2', description: '失败' },
     ]);
   });

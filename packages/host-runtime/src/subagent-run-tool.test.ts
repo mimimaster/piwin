@@ -86,7 +86,7 @@ describe('createSubagentRunTool', () => {
       signal: expect.any(AbortSignal),
     });
     expect(seam.merge).toHaveBeenCalledTimes(1);
-    expect(messageOf(result)).toContain('subagent completed');
+    expect(messageOf(result)).toContain('subagent run finished');
     expect(messageOf(result)).toContain('did the thing');
     expect(messageOf(result)).toContain('childSessionId=child-1');
   });
@@ -378,7 +378,7 @@ describe('createSubagentRunTool', () => {
     });
     const tool = createSubagentRunTool({ sessionId: 's1', seam });
     const result = await executeTool(tool, { task: 'test' });
-    expect(messageOf(result)).toContain('summary from prior merge');
+    expect(messageOf(result)).toContain('prior report');
     expect(messageOf(result)).toContain('cached summary');
   });
 

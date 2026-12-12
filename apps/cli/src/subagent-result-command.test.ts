@@ -29,7 +29,10 @@ describe('runSubagentResults / runSubagentResult', () => {
         resultId: 'r1',
         revision: 1,
         deliveryIntent: 'integrate',
-        integrationStatus: 'applied',
+        integrationStatus: 'not-requested',
+        summaryStatus: 'merged',
+        taskOutcome: { status: 'blocked', reason: 'Missing SDK\npath' },
+        noChanges: true,
       },
     }));
     const lines: string[] = [];
@@ -37,6 +40,6 @@ describe('runSubagentResults / runSubagentResult', () => {
       lines.push(line);
     });
     expect(handleCommand).toHaveBeenCalledWith({ type: 'subagent/result', resultId: 'r1' });
-    expect(lines[0]).toContain('r1');
+    expect(lines[0]).toBe('r1\trev 1\tintegrate\tintegration=not-requested\ttask=blocked\treported\tno code changes\tno verification recorded\tMissing SDK path');
   });
 });
