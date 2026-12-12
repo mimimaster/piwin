@@ -465,8 +465,8 @@ export type SessionLiveContext = {
     sessionId: string;
     userMessageId: string | null;
     runId: string;
-    source: 'prompt' | 'resume' | 'child';
-  }) => void;
+    source: 'prompt' | 'resume' | 'continuation';
+  }) => Promise<void>;
   /** End the run_segment when the turn returns. */
   endTurnChangeRun?: (runId: string) => void;
   /**

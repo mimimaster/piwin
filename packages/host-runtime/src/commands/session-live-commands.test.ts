@@ -2707,6 +2707,46 @@ describe('session/tool-output snapshot recovery', () => {
     return { context };
   }
 
+  it('serves a persisted toolbox catalog result while leaving routed MCP output out of this API', async () => {
+    const output = '{"tools":[{"id":"notes_list"}]}';
+    const { context } = snapshotContext({
+      id: 'catalog-message',
+      role: 'assistant',
+      text: '',
+      createdAt: '2026-12-11T00:00:00.000Z',
+      status: 'done',
+      tools: [
+        {
+          toolCallId: 'catalog',
+          toolName: 'piwin_toolbox',
+          status: 'done',
+          output,
+          presentation: { kind: 'other', title: 'piwin_toolbox', actionVerb: 'Tool discovery' },
+        },
+        {
+          toolCallId: 'routed',
+          toolName: 'piwin_toolbox',
+          status: 'done',
+          output,
+          presentation: { kind: 'mcp', title: 'notes.list', routedToolName: 'notes.list' },
+        },
+      ],
+    });
+
+    const command = {
+      type: 'session/tool-output' as const,
+      sessionId: 'session-1',
+      messageId: 'catalog-message',
+    };
+    const catalog = await handleSessionLiveCommand({ ...command, toolCallId: 'catalog' }, undefined, context);
+    const routed = await handleSessionLiveCommand({ ...command, toolCallId: 'routed' }, undefined, context);
+    expect(catalog).toMatchObject({ success: true, data: { status: 'ready', output } });
+    expect(routed).toMatchObject({
+      success: true,
+      data: { status: 'unavailable', reason: 'not-readable-tool' },
+    });
+  });
+
   it('returns a bounded tool-snapshot for a filesystem read tool', async () => {
     const message: import('@piwin/contracts').SessionTranscriptMessage = {
       id: 'msg-1',

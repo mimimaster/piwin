@@ -7,9 +7,10 @@
  * (继续) would otherwise keep the first run's sealed card pinned under the
  * new output until the whole turn ends.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { TurnChangeBar } from '../turn-changes/turn-change-bar.js';
-import { decodeTurnRunIds } from '../turn-changes/turn-change-index.js';
+import { decodeTurnRunIds, hasVisibleTurnChangeRecord } from '../turn-changes/turn-change-index.js';
+import { TurnChangeRecordPicker } from '../turn-changes/turn-change-record-picker.js';
 import { useTurnChangesApi, useTurnChangeSummaries } from '../turn-changes/turn-changes-context.js';
 import type { ChatMessageUi, ToolCardUi } from './chat-reducer';
 import {
@@ -36,6 +37,7 @@ export type ChatTurnFilesSummaryProps = {
 
 export function ChatTurnFilesSummary(props: ChatTurnFilesSummaryProps): ReactElement | null {
   const api = useTurnChangesApi();
+  const [selectedId, setSelectedId] = useState<string>();
   const eligible = props.isConversationSession !== true && props.role === 'assistant';
   const summaries = useTurnChangeSummaries(
     eligible ? props.sessionId : undefined,
@@ -44,18 +46,22 @@ export function ChatTurnFilesSummary(props: ChatTurnFilesSummaryProps): ReactEle
   if (props.turnInProgress === true) return null;
   if (api && eligible && summaries.length > 0) {
     const locale = props.locale === 'en' ? 'en' : 'zh-CN';
+    const records = summaries.filter(hasVisibleTurnChangeRecord);
+    const selected = records.find((record) => record.changeSetId === selectedId) ?? records.at(-1);
+    if (!selected) return null;
     return (
-      <>
-        {summaries.map((summary) => (
-          <TurnChangeBar
-            key={summary.changeSetId}
-            summary={summary}
-            api={api}
-            projectPath={props.projectPath}
-            locale={locale}
-          />
-        ))}
-      </>
+      <TurnChangeBar
+        key={selected.changeSetId}
+        summary={selected}
+        api={api}
+        projectPath={props.projectPath}
+        locale={locale}
+        transcriptRecordIds={records.map((record) => record.changeSetId).join(' ')}
+        recordPicker={records.length > 1 ? (
+          <TurnChangeRecordPicker records={records} selectedId={selected.changeSetId}
+            onSelect={setSelectedId} locale={locale} />
+        ) : null}
+      />
     );
   }
   if (props.isConversationSession === true) return null;

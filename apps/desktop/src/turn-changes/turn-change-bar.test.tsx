@@ -3,6 +3,8 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostCommand, HostPush, HostResponse, TurnChangeSummary } from '@piwin/contracts';
+import { PiwinUiProvider } from '@piwin/ui-kit';
+import { PIWIN_APPEARANCE_DARK } from '../theme/appearance-tokens.js';
 import { ChatTurnFilesSummary } from '../conversation/chat-turn-files-summary';
 import { TurnChangeBar } from './turn-change-bar';
 import { TurnChangePanel } from './turn-change-panel';
@@ -466,6 +468,46 @@ describe('ChatTurnFilesSummary with a Host record', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+  });
+
+  it('shows one card for legacy split records and reviews the selected record', async () => {
+    const records = [
+      summary({ fileCount: 25, additions: 2406, deletions: 41 }),
+      summary({ changeSetId: 'cs-2', runIds: ['run-2', 'run-3'], fileCount: 9, additions: 216, deletions: 98 }),
+    ];
+    const request = vi.fn(async (command: HostCommand): Promise<HostResponse> => ({
+      type: 'response', command: command.type, success: true,
+      data: command.type === 'turn-changes/list-by-runs'
+        ? { summaries: records }
+        : { files: [], nextCursor: null },
+    }));
+    const focus = vi.fn();
+    await render(
+      <PiwinUiProvider manifest={PIWIN_APPEARANCE_DARK}>
+        <TurnChangesProvider request={request} subscribePush={() => () => undefined} onFocusChangeSet={focus}>
+          <ChatTurnFilesSummary role="assistant" tools={[]} sessionId="session-1" turnRunKey={'run-1\nrun-2\nrun-3'} />
+        </TurnChangesProvider>
+      </PiwinUiProvider>,
+    );
+    await act(async () => {
+      await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    });
+    expect(container.querySelectorAll('[data-testid="turn-change-bar"]')).toHaveLength(1);
+    expect(q('turn-change-bar-meta')?.textContent).toBe('9 个文件');
+    const picker = q('turn-change-record-picker');
+    await act(async () => {
+      picker?.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      picker?.dispatchEvent(new window.PointerEvent('pointerup', { bubbles: true, cancelable: true }));
+      picker?.click();
+    });
+    const earlier = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.includes('25 个文件'));
+    expect(earlier).toBeDefined();
+    await act(async () => earlier?.click());
+    expect(container.querySelectorAll('[data-testid="turn-change-bar"]')).toHaveLength(1);
+    expect(q('turn-change-bar-meta')?.textContent).toBe('25 个文件');
+    await act(async () => q('turn-change-bar-open')?.click());
+    expect(focus).toHaveBeenCalledWith('cs-1');
   });
 
   it('batches the lookup, prefers the record over the per-call bar, and follows pushes', async () => {

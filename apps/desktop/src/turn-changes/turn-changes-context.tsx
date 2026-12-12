@@ -295,15 +295,17 @@ export function TurnChangesProvider(props: {
   );
 
   const revealChangeSet = useCallback((changeSetId: string): boolean => {
+    const escaped = CSS.escape(changeSetId);
     const card = document.querySelector<HTMLElement>(
-      `[data-testid="turn-change-bar"][data-change-set-id="${CSS.escape(changeSetId)}"]`,
+      `[data-testid="turn-change-bar"][data-turn-change-ids~="${escaped}"]`,
     );
-    if (!card || card.closest('[data-testid="turn-change-panel"]')) return false;
+    if (!card) return false;
     card.scrollIntoView({ block: 'center', behavior: 'smooth' });
     card.classList.add('turn-change-bar-revealed');
+    if (card.dataset.changeSetId !== changeSetId) focusChangeSet(changeSetId);
     window.setTimeout(() => card.classList.remove('turn-change-bar-revealed'), 1600);
     return true;
-  }, []);
+  }, [focusChangeSet]);
 
   const value = useMemo<TurnChangesApi>(
     () => ({

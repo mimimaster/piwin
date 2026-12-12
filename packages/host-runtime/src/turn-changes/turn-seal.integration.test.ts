@@ -603,7 +603,10 @@ describe('turn sealing and undo (production shape)', () => {
     expect(await read('a.txt')).toBe('one\nTWO\nthree\nlater\n');
   });
 
-  it('refuses undo while a resumed turn is recording, then seals both segments together', async () => {
+  it.each([
+    ['resumed', { source: 'resume' }],
+    ['continued', { source: 'prompt', continueFromRunId: 'run-1' }],
+  ] as const)('refuses undo while a %s turn is recording, then seals both segments together', async (_kind, continuation) => {
     const first = await turn('run-1', async (runId) => {
       await tool(runId, 'edit', { path: 'a.txt', edits: [{ oldText: 'one', newText: 'ONE' }] });
     });
@@ -611,8 +614,8 @@ describe('turn sealing and undo (production shape)', () => {
       sessionId: 'session-1',
       userMessageId: 'user-run-1',
       runId: 'run-2',
-      source: 'resume',
       workspaceRoot: root,
+      ...continuation,
     });
     const pending = await command({
       type: 'turn-changes/undo',

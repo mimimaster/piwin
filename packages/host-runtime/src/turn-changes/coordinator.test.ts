@@ -130,6 +130,25 @@ describe('createTurnChangeCoordinator', () => {
     expect(next.userMessageId).toBe('um-2');
   });
 
+  it('continues the durable active-branch record and refuses to rejoin an earlier segment', async () => {
+    const { store, parentRoot, coordinator } = await createCoordinatorHarness();
+    const base = { sessionId: 'session-1', workspaceRoot: parentRoot, source: 'prompt' as const };
+    const first = coordinator.beginAttempt({ ...base, userMessageId: 'user-1', runId: 'run-1' });
+    coordinator.endRunSegment('run-1');
+    store.markAttemptCaptureState(first.changeSetId, 'ready');
+
+    const reopened = createTurnChangeCoordinator({ store, hostInstanceId: 'host-2' });
+    const next = reopened.beginAttempt({ ...base, userMessageId: null, runId: 'run-2', continueFromRunId: 'run-1' });
+    expect(next.changeSetId).toBe(first.changeSetId);
+    expect(next.userMessageId).toBe('user-1');
+    reopened.endRunSegment('run-2');
+    store.markAttemptCaptureState(first.changeSetId, 'ready');
+
+    const forked = reopened.beginAttempt({ ...base, userMessageId: null, runId: 'run-3', continueFromRunId: 'run-1' });
+    expect(forked.changeSetId).not.toBe(first.changeSetId);
+    expect(store.listRunIdsByAttempt(first.attemptId)).toEqual(['run-1', 'run-2']);
+  });
+
   it('does not insert child worktree write_file into the parent run file_action list', async () => {
     const { store, storeRoot, parentRoot, childRoot, coordinator } = await createCoordinatorHarness();
     coordinator.beginAttempt({

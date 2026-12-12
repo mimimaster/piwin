@@ -11,11 +11,12 @@
  * most turns only read, and a card that appears and vanishes is noise.
  * Conflicts say why and never offer a forced overwrite.
  */
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import type { TurnChangeFileEntry, TurnChangePathConflict, TurnChangeSummary } from '@piwin/contracts';
 import { LineStat } from '../files/files-changed-bar';
 import { IconGit, IconRevert, IconTerminal } from '../tool-cards/shell-icons.js';
 import { TurnChangeFileList } from './turn-change-file-list.js';
+import { hasVisibleTurnChangeRecord } from './turn-change-index.js';
 import { TurnChangeConflictList } from './turn-change-conflict-view.js';
 import {
   AvailabilityFoot,
@@ -51,6 +52,8 @@ export type TurnChangeBarProps = {
   locale?: 'zh-CN' | 'en';
   /** `panel`: shown in the right panel's 本轮变更, so no 查看变更 link. */
   placement?: 'transcript' | 'panel';
+  transcriptRecordIds?: string;
+  recordPicker?: ReactNode;
 };
 
 export function TurnChangeBar(props: TurnChangeBarProps): ReactElement | null {
@@ -163,7 +166,7 @@ export function TurnChangeBar(props: TurnChangeBarProps): ReactElement | null {
     });
   }, [api, phase, summary]);
 
-  if (recording || (fileCount === 0 && excluded.length === 0)) {
+  if (!hasVisibleTurnChangeRecord(summary)) {
     return null;
   }
 
@@ -196,6 +199,7 @@ export function TurnChangeBar(props: TurnChangeBarProps): ReactElement | null {
       className="fcb files-changed-bar turn-change-bar"
       data-testid="turn-change-bar"
       data-change-set-id={summary.changeSetId}
+      data-turn-change-ids={props.transcriptRecordIds}
       data-state={state}
     >
       <header className="files-changed-bar-head">
@@ -219,6 +223,7 @@ export function TurnChangeBar(props: TurnChangeBarProps): ReactElement | null {
           ) : null}
         </span>
         <span className="turn-change-bar-actions">
+          {props.recordPicker}
           {showUndo ? (
             <button
               type="button"

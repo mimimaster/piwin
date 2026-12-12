@@ -51,6 +51,13 @@ with per-file hash checks, backups and rollback. In practice undo never worked:
   settle timeout make the version incomplete (`incompleteReason`).
 - **Resume after undo starts a new change set** (product decision); the undone
   one stays redoable.
+- **Continue at the end of a run** reopens the sealed change record of the active
+  transcript tip and seals the next revision with the new run's receipts. A cut
+  inside a run, a non-final segment, a record still settling, an undone record,
+  or an in-progress or interrupted restore keeps a separate record. Desktop
+  presents one card per transcript turn. If the turn has multiple durable
+  records, the card selects one at a time, with review and undo/redo bound to
+  the selected record.
 - **Align the root to the writes.** Receipts carry the tool's workspace root;
   the first persisted write re-points the turn at it. A turn that already
   recorded writes under another root refuses to mix (`capture-failed`).

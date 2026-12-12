@@ -81,11 +81,13 @@ export async function executeSessionTurn(input: {
       await finalizeAbortedRun(context, command.sessionId, run.runId);
       return;
     }
-    context.beginTurnChangeRun?.({
+    await context.beginTurnChangeRun?.({
       sessionId: command.sessionId,
       userMessageId: userMessageId ?? null,
       runId: run.runId,
-      source: command.input.source === 'resume' ? 'resume' : 'prompt',
+      source: command.input.source === 'resume' || command.input.source === 'continuation'
+        ? command.input.source
+        : 'prompt',
     });
     turnChangeBound = true;
 

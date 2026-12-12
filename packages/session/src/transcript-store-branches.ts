@@ -96,6 +96,7 @@ export function createTranscriptBranchesOps(
 ): Pick<
   SessionTranscriptStore,
   | 'getActiveLeaf'
+  | 'getActiveLeafRunId'
   | 'getParentMessageId'
   | 'rebaseActiveLeaf'
   | 'switchActiveBranch'
@@ -237,6 +238,20 @@ export function createTranscriptBranchesOps(
     async getActiveLeaf() {
       ensureOpen();
       return readActiveLeaf();
+    },
+
+    async getActiveLeafRunId() {
+      ensureOpen();
+      // A branch cut inside a run must not inherit receipts for work beyond its tip.
+      const row = db.prepare(
+        `SELECT leaf.run_id FROM transcript_message AS leaf
+         WHERE leaf.id = ? AND leaf.role = 'assistant' AND leaf.run_id IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM transcript_message AS later
+             WHERE later.sequence > leaf.sequence AND later.run_id = leaf.run_id
+           )`,
+      ).get(readActiveLeaf()) as { run_id: string } | undefined;
+      return row?.run_id;
     },
 
     async getParentMessageId(messageId) {

@@ -8,6 +8,12 @@ import type { ToolCardUi } from '../conversation/chat-reducer';
 import { TurnToolGroup } from './turn-tool-group';
 import { SubagentInspectorProvider } from '../agents/subagent-inspector-context';
 import { PIWIN_APPEARANCE_DARK } from '../theme/appearance-tokens';
+import type { HostClient } from '../host/host-client';
+import {
+  createHostToolOutputReader,
+  ToolOutputMessageContext,
+  ToolOutputReaderContext,
+} from '../tool-cards/tool-output-reader.js';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -66,6 +72,109 @@ describe('TurnToolGroup causal tool sequence', () => {
     expect(container.querySelector('[data-testid="tool-batch-capsule"]')).toBeNull();
     expect(container.querySelectorAll('[data-testid="tool-call-card"]')).toHaveLength(2);
     expect(container.querySelector('.tool-call-card.is-expanded')).toBeNull();
+  });
+
+  it('folds consecutive toolbox rows and reveals each call in order', () => {
+    const tools: ToolCardUi[] = [
+      {
+        toolCallId: 'discover',
+        toolName: 'piwin_toolbox',
+        status: 'done',
+        output: '{"tools":[{"id":"notes_list"}]}',
+        presentation: {
+          kind: 'other',
+          title: 'piwin_toolbox',
+          inputPreview: '{"action":"search","query":"notes"}',
+        },
+      },
+      ...['fallback-one', 'fallback-two', 'fallback-three'].map((toolCallId): ToolCardUi => ({
+        toolCallId,
+        toolName: 'piwin_toolbox',
+        status: 'done',
+        output: `${toolCallId} output`,
+      })),
+    ];
+    act(() => renderGroup(tools));
+
+    const header = container.querySelector<HTMLButtonElement>('[data-testid="tool-batch-header"]');
+    expect(header?.textContent).toContain('工具箱 · 4 次调用');
+    expect(header?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelectorAll('[data-testid="tool-call-card"]')).toHaveLength(0);
+
+    act(() => header?.click());
+    const cards = [...container.querySelectorAll('[data-testid="tool-call-card"]')];
+    expect(cards).toHaveLength(4);
+    expect(cards[0]?.textContent).toContain('查找可用工具');
+    expect(cards.slice(1).map((card) => card.getAttribute('data-tool-name'))).toEqual([
+      'piwin_toolbox',
+      'piwin_toolbox',
+      'piwin_toolbox',
+    ]);
+  });
+
+  it('opens a toolbox group automatically when a call fails', () => {
+    const tools: ToolCardUi[] = [
+      { toolCallId: 'ok', toolName: 'piwin_toolbox', status: 'done', output: '' },
+      { toolCallId: 'failed', toolName: 'piwin_toolbox', status: 'error', output: 'Unavailable' },
+    ];
+    act(() => renderGroup(tools));
+
+    const header = container.querySelector('[data-testid="tool-batch-header"]');
+    expect(header?.textContent).toContain('1 项失败');
+    expect(header?.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-tool-status="error"]')).not.toBeNull();
+  });
+
+  it('requests only the catalog entry explicitly opened inside a toolbox group', async () => {
+    const request = vi.fn<HostClient['request']>().mockResolvedValue({
+      type: 'response',
+      command: 'session/tool-output',
+      success: true,
+      data: { status: 'ready', output: '{"tools":[{"id":"notes_list"}]}', truncated: false },
+    });
+    const readOutput = createHostToolOutputReader(request, 'catalog-session');
+    const tools: ToolCardUi[] = ['catalog-one', 'catalog-two'].map((toolCallId) => ({
+      toolCallId,
+      toolName: 'piwin_toolbox',
+      status: 'done',
+      output: '',
+      presentation: {
+        kind: 'other',
+        title: 'piwin_toolbox',
+        actionVerb: 'Tool discovery',
+        summary: 'notes',
+        outputAvailableOnDemand: true,
+      },
+    }));
+    act(() => {
+      root.render(
+        <PiwinUiProvider manifest={PIWIN_APPEARANCE_DARK}>
+          <ToolOutputReaderContext.Provider value={readOutput}>
+            <ToolOutputMessageContext.Provider value="message-id">
+              <TurnToolGroup tools={tools} />
+            </ToolOutputMessageContext.Provider>
+          </ToolOutputReaderContext.Provider>
+        </PiwinUiProvider>,
+      );
+    });
+    expect(request).not.toHaveBeenCalled();
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="tool-batch-header"]')?.click());
+    expect(request).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('未找到');
+
+    const toolRow = container.querySelector<HTMLElement>('[data-toolbox-action="search"] [role="button"]');
+    await act(async () => toolRow?.click());
+    expect(request.mock.calls).toEqual([[{
+      type: 'session/tool-output',
+      sessionId: 'catalog-session',
+      messageId: 'message-id',
+      toolCallId: 'catalog-one',
+    }]]);
+    expect(container.querySelector('[data-testid="toolbox-catalog-body"]')?.textContent).toContain('notes_list');
+
+    act(() => toolRow?.click());
+    expect(container.querySelector('[data-testid="toolbox-catalog-body"]')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it('groups consecutive read and search tools into a collapsed explore capsule', () => {

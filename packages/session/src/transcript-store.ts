@@ -415,6 +415,8 @@ export type SessionTranscriptStore = {
   outlinePage(query: SessionOutlinePageQuery): Promise<SessionOutlinePageData>;
   /** Active leaf id of the conversation tree (null in an empty store). */
   getActiveLeaf(): Promise<string | null>;
+  /** Run at the active assistant tip, provided the branch includes its last message. */
+  getActiveLeafRunId(): Promise<string | undefined>;
   /**
    * Parent id of one row: null for roots, undefined when the row is absent.
    * Host-side branch prompts resolve the rebase target with this — clients

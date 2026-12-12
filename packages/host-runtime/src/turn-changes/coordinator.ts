@@ -27,6 +27,7 @@ export type TurnChangeCoordinator = {
     runId: string;
     source: TurnChangeRunSource;
     workspaceRoot: string;
+    continueFromRunId?: string;
   }): TurnChangeAttemptBinding;
   endRunSegment(runId: string): void;
   /**
@@ -52,6 +53,25 @@ export function createTurnChangeCoordinator(options: {
   const currentBySession = new Map<string, TurnChangeAttemptBinding>();
   const byRun = new Map<string, TurnChangeAttemptBinding>();
 
+  const findContinuation = (sessionId: string, runId: string): TurnChangeAttemptBinding | undefined => {
+    const attemptId = options.store.getAttemptIdByRun(runId);
+    const changeSetId = attemptId ? options.store.getChangeSetIdByAttempt(attemptId) : undefined;
+    const attempt = changeSetId ? options.store.getAttempt(changeSetId) : undefined;
+    // A terminal run may still have pending captures. Keep its receipts
+    // separate instead of making the next run wait for the background seal.
+    if (
+      !attemptId || !changeSetId || attempt?.sessionId !== sessionId ||
+      attempt.disposition !== 'applied' ||
+      (attempt.captureState !== 'ready' && attempt.captureState !== 'incomplete') ||
+      options.store.getRunSegment(runId)?.endedAt == null ||
+      options.store.listRunIdsByAttempt(attemptId).at(-1) !== runId
+    ) return undefined;
+    const operation = options.store.getLatestChangeSetOperation(changeSetId);
+    if (operation?.status === 'applying' || operation?.status === 'needs-repair') return undefined;
+    return { changeSetId, attemptId, runId, sessionId, workspaceId: attempt.workspaceId,
+      userMessageId: attempt.userMessageId, source: 'resume' };
+  };
+
   const persistWorkspace = (workspaceRoot: string): string => {
     const workspaceId = workspaceIdForRoot(workspaceRoot);
     options.store.registerWorkspace({
@@ -65,8 +85,10 @@ export function createTurnChangeCoordinator(options: {
   return {
     beginAttempt(input) {
       const workspaceId = persistWorkspace(input.workspaceRoot);
-      if (input.source === 'resume') {
-        const current = currentBySession.get(input.sessionId);
+      if (input.source === 'resume' || input.continueFromRunId !== undefined) {
+        const current = input.continueFromRunId === undefined
+          ? currentBySession.get(input.sessionId)
+          : findContinuation(input.sessionId, input.continueFromRunId);
         // Resuming a turn the user already undid starts a new change set
         // (product decision 2026-09-29): the undone one stays redoable.
         const undone =

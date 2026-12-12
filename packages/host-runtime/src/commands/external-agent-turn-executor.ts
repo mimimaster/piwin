@@ -67,11 +67,11 @@ export async function executeExternalAgentTurn(input: {
         clientMessageId: userMessageId,
       });
     }
-    context.beginTurnChangeRun?.({
+    await context.beginTurnChangeRun?.({
       sessionId: command.sessionId,
       userMessageId: userMessageId ?? null,
       runId: run.runId,
-      source: 'prompt',
+      source: continuation ? 'continuation' : 'prompt',
     });
     turnChangeBound = true;
     const liveSession = await context.activateSessionRuntime(

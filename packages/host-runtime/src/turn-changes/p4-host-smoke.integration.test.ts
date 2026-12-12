@@ -140,3 +140,37 @@ it('P4 isolated Host: staged refusal, model notice, backup export and repair gua
     vi.restoreAllMocks();
   }
 }, 30_000);
+
+it('seals Continue into the same change record as the preceding assistant run', async () => {
+  const piwinRoot = await mkdtemp(join(tmpdir(), 'piwin-continue-changes-'));
+  const pushes: HostPush[] = [];
+  const host = new HostRuntime({ mode: 'sdk', mock: true, piwinRoot, onPush: (push) => pushes.push(push) });
+  host.turnChangeRuntime = openTurnChangeRuntime({ piwinRoot, hostInstanceId: host.hostInstanceId });
+  async function request<T>(command: HostCommand): Promise<T> {
+    const response = await host.handleCommand(command, { idempotencyKey: crypto.randomUUID() });
+    if (!response.success) throw new Error(response.error);
+    return response.data as T;
+  }
+  try {
+    const { sessionId } = await request<{ sessionId: string }>({ type: 'session/create', input: { scope: { kind: 'general' } } });
+    async function send(input: Extract<HostCommand, { type: 'session/prompt' }>['input']): Promise<string> {
+      const { runId } = await request<{ runId: string }>({ type: 'session/prompt', sessionId, input });
+      await vi.waitFor(() => {
+        expect(pushes.find((push) => push.type === 'run/terminal' && push.run.runId === runId))
+          .toMatchObject({ run: { status: 'completed' } });
+      });
+      return runId;
+    }
+    const first = await send({ text: 'First run' });
+    const before = await request<{ summaries: TurnChangeSummary[] }>({ type: 'turn-changes/list-by-runs', sessionId, runIds: [first] });
+    expect(before.summaries).toHaveLength(1);
+    const continued = await send({ text: '', source: 'continuation' });
+    const after = await request<{ summaries: TurnChangeSummary[] }>({ type: 'turn-changes/list-by-runs', sessionId, runIds: [first, continued] });
+    expect(after.summaries).toEqual([expect.objectContaining({
+      changeSetId: before.summaries[0]?.changeSetId, runIds: [first, continued], revision: 2,
+    })]);
+  } finally {
+    await host.dispose();
+    await rm(piwinRoot, { recursive: true, force: true });
+  }
+}, 15_000);

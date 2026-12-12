@@ -371,10 +371,23 @@ export function createSessionLiveContext(deps: HostRuntimeKernel): SessionLiveCo
         port.hasCapableDevice(APPLE_HEALTH_READ_CONTEXT_CAPABILITY_ID),
       );
     },
-    beginTurnChangeRun: (input) => {
+    beginTurnChangeRun: async (input) => {
       const runtime = deps.turnChangeRuntime;
       if (!runtime) {
         return;
+      }
+      const child = deps.subagentSessionContexts.has(input.sessionId);
+      const continuation = !child && input.source === 'continuation';
+      const source = child ? 'child' : input.source === 'resume' ? 'resume' : 'prompt';
+      let previousRunId: string | undefined;
+      if (continuation) {
+        try {
+          const transcript = await deps.getTranscriptStore(input.sessionId);
+          previousRunId = await transcript.getActiveLeafRunId();
+        } catch (error) {
+          deps.push({ type: 'host/log', level: 'warn',
+            message: `could not extend the previous turn-change record: ${formatError(error)}` });
+        }
       }
       // Best guess at turn start; the first recorded write aligns it to the
       // root the tool actually wrote under (see ToolCapturePort).
@@ -382,7 +395,8 @@ export function createSessionLiveContext(deps: HostRuntimeKernel): SessionLiveCo
         sessionId: input.sessionId,
         userMessageId: input.userMessageId,
         runId: input.runId,
-        source: deps.subagentSessionContexts.has(input.sessionId) ? 'child' : input.source,
+        source,
+        ...(previousRunId === undefined ? {} : { continueFromRunId: previousRunId }),
         workspaceRoot: resolveSessionTurnChangeRoot(deps, input.sessionId),
       });
     },

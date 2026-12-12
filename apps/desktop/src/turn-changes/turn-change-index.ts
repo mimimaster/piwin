@@ -65,6 +65,11 @@ export function selectTurnChangeSummaries(
   return result;
 }
 
+export function hasVisibleTurnChangeRecord(summary: TurnChangeSummary): boolean {
+  return summary.captureState !== 'collecting' && summary.captureState !== 'settling' &&
+    ((summary.fileCount ?? 0) > 0 || (summary.excludedPaths?.length ?? 0) > 0);
+}
+
 /** Runs a turn passes as one stable string, so rows do not re-render on array identity. */
 export function encodeTurnRunIds(runIds: readonly (string | undefined)[]): string {
   return [...new Set(runIds.filter((runId): runId is string => Boolean(runId)))].join('\n');

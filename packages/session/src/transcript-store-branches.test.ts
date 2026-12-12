@@ -27,6 +27,7 @@ async function append(
   id: string,
   role: 'user' | 'assistant',
   text: string,
+  runId?: string,
 ): Promise<void> {
   const result = await store.appendMessage({
     id,
@@ -36,6 +37,7 @@ async function append(
     text,
     status: 'done',
     createdAt: `2026-08-21T00:00:0${id.length}.000Z`,
+    ...(runId === undefined ? {} : { runId }),
   });
   expect(result.ok).toBe(true);
 }
@@ -60,6 +62,19 @@ describe('transcript store branches', () => {
     expect(await store.getActiveLeaf()).toBeNull();
     await seedLinear(store);
     expect(await store.getActiveLeaf()).toBe('a2');
+    store.close();
+  });
+
+  it('offers a continuation run only when the active branch includes its last assistant row', async () => {
+    const { store } = await openStore('continuation-tip');
+    await append(store, 'u1', 'user', 'prompt');
+    await append(store, 'a1', 'assistant', 'working', 'run-1');
+    await append(store, 'a2', 'assistant', 'finished', 'run-1');
+    expect(await store.getActiveLeafRunId()).toBe('run-1');
+    await store.rebaseActiveLeaf('a1');
+    expect(await store.getActiveLeafRunId()).toBeUndefined();
+    await store.rebaseActiveLeaf('u1');
+    expect(await store.getActiveLeafRunId()).toBeUndefined();
     store.close();
   });
 
