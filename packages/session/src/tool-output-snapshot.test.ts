@@ -6,6 +6,7 @@ import {
   readToolOutputSnapshot,
   TOOL_SNAPSHOT_HARD_MAX_BYTES,
 } from './tool-output-snapshot.js';
+import { projectTranscriptMessagesForUi } from './transcript-ui-projection.js';
 
 function readMessage(overrides: Partial<SessionTranscriptMessage> = {}): SessionTranscriptMessage {
   return {
@@ -19,6 +20,45 @@ function readMessage(overrides: Partial<SessionTranscriptMessage> = {}): Session
 }
 
 describe('readToolOutputSnapshot', () => {
+  it('defers catalog output in transcript pages and reads it back by call id', () => {
+    const output = '{"tools":[{"id":"notes_list"}]}';
+    const presentation = {
+      kind: 'mcp' as const,
+      title: 'Tool catalog',
+      actionVerb: 'Tool discovery',
+      summary: 'notes',
+      output: { text: output },
+    };
+    const message = readMessage({
+      tools: [
+        { toolCallId: 'catalog', toolName: 'piwin_toolbox', status: 'done', output, presentation },
+        {
+          toolCallId: 'routed',
+          toolName: 'piwin_toolbox',
+          status: 'done',
+          output,
+          presentation: { ...presentation, routedToolName: 'notes.list' },
+        },
+      ],
+    });
+
+    const tools = projectTranscriptMessagesForUi([message])[0]?.tools;
+    expect(tools?.[0]).toMatchObject({
+      output: '',
+      presentation: { summary: 'notes', outputAvailableOnDemand: true },
+    });
+    expect(tools?.[0]?.presentation?.output).toBeUndefined();
+    expect(tools?.[1]?.output).toBe(output);
+    expect(readToolOutputSnapshot({ message, toolCallId: 'catalog' })).toMatchObject({
+      status: 'ready',
+      output,
+    });
+    expect(readToolOutputSnapshot({ message, toolCallId: 'routed' })).toEqual({
+      status: 'unavailable',
+      reason: 'not-readable-tool',
+    });
+  });
+
   it('returns a ready tool-snapshot for a read_file tool', () => {
     const message = readMessage({
       tools: [

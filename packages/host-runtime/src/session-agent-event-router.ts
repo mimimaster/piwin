@@ -4,6 +4,7 @@
  */
 import type { AgentEvent } from '@piwin/contracts';
 import { formatError, isRunTerminal } from '@piwin/contracts';
+import { isToolboxCatalogLookup } from '@piwin/session';
 import { enrichAgentEventSessionModel } from './agent-event-session-model.js';
 import { enrichAgentEventDocumentTargets } from './document-targets.js';
 import { shouldSuppressControlledAbortError } from './run-agent-event-policy.js';
@@ -123,7 +124,31 @@ export function routeSessionAgentEvent(
     eventForClients = { ...eventForClients, fileOps };
     deps.sessionFilesTouched.set(session.id, formatFilesTouchedBlock(fileOps));
   }
-  deps.push({ type: 'event', sessionId: session.id, event: eventForClients });
+  const recorder = deps.transcriptRecorders.get(session.id);
+  // Queue the write before notifying clients so a subsequent snapshot read
+  // can flush it, even when a recipient opens the row immediately.
+  if (recorder) {
+    void recorder.recordEvent(eventForClients).catch((error: unknown) => {
+      const message = formatError(error);
+      deps.push({
+        type: 'host/log',
+        level: 'warn',
+        message: `transcript event write failed: ${message}`,
+      });
+    });
+  }
+  const clientEvent =
+    recorder &&
+    eventForClients.type === 'tool/end' &&
+    !eventForClients.isError &&
+    eventForClients.presentation?.output?.text.trim() &&
+    isToolboxCatalogLookup(eventForClients.presentation)
+      ? {
+          ...eventForClients,
+          presentation: { ...eventForClients.presentation, outputAvailableOnDemand: true as const },
+        }
+      : eventForClients;
+  deps.push({ type: 'event', sessionId: session.id, event: clientEvent });
   // Forward child session events to parent for inline subagent stream UX.
   if (parentSessionId) {
     deps.push({
@@ -229,17 +254,6 @@ export function routeSessionAgentEvent(
       message: `hook dispatch failed: ${message}`,
     });
   });
-  const recorder = deps.transcriptRecorders.get(session.id);
-  if (recorder) {
-    void recorder.recordEvent(eventForClients).catch((error: unknown) => {
-      const message = formatError(error);
-      deps.push({
-        type: 'host/log',
-        level: 'warn',
-        message: `transcript event write failed: ${message}`,
-      });
-    });
-  }
 }
 
 function routeContextTelemetryEvent(

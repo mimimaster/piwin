@@ -10,6 +10,7 @@ import type {
   SessionTranscriptMessage,
   ToolPresentation,
 } from '@piwin/contracts';
+import { isToolboxCatalogLookup } from './toolbox-catalog.js';
 
 function isPreservedToolOutput(
   toolName?: string,
@@ -78,6 +79,24 @@ export function slimToolPresentation(
 }
 
 export function slimToolCardForUi(tool: SessionToolCardView): SessionToolCardView {
+  if (
+    tool.status === 'done' &&
+    tool.toolName === 'piwin_toolbox' &&
+    tool.presentation &&
+    isToolboxCatalogLookup(tool.presentation)
+  ) {
+    const { output, ...head } = tool.presentation;
+    const hasOutput = Boolean((output?.text ?? tool.output)?.trim());
+    return {
+      ...tool,
+      output: '',
+      presentation: {
+        ...head,
+        ...(hasOutput ? { outputAvailableOnDemand: true } : {}),
+      },
+    };
+  }
+
   const presentation = slimToolPresentation(tool.presentation);
   const isPreserved = isPreservedToolOutput(
     tool.toolName,

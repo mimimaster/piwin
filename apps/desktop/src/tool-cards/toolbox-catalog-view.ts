@@ -27,6 +27,10 @@ export type ToolboxCatalogView = {
 const TOOLBOX_TOOL_NAME = 'piwin_toolbox';
 const CATALOG_ACTIONS: ReadonlySet<string> = new Set(['search', 'describe', 'status']);
 
+export function isToolboxToolName(toolName: string): boolean {
+  return toolName.trim().toLowerCase() === TOOLBOX_TOOL_NAME;
+}
+
 function parseRecord(text: string | undefined): Record<string, unknown> | undefined {
   const trimmed = text?.trim();
   if (!trimmed || !trimmed.startsWith('{')) return undefined;
@@ -88,14 +92,18 @@ function readServers(output: string): ToolboxCatalogView['servers'] {
   });
 }
 
-export function resolveToolboxCatalogView(tool: ToolCardUi): ToolboxCatalogView | null {
-  if (tool.toolName.trim().toLowerCase() !== TOOLBOX_TOOL_NAME) return null;
+export function resolveToolboxCatalogView(
+  tool: ToolCardUi,
+  snapshot?: { output: string; truncated: boolean },
+): ToolboxCatalogView | null {
+  if (!isToolboxToolName(tool.toolName)) return null;
   const args = parseRecord(tool.presentation?.inputPreview);
   const action = resolveAction(tool, args);
   if (!action || !CATALOG_ACTIONS.has(action)) return null;
 
-  const output = tool.presentation?.output?.text ?? tool.output;
+  const output = snapshot?.output ?? tool.presentation?.output?.text ?? tool.output;
   const clipped =
+    snapshot?.truncated === true ||
     tool.presentation?.output?.truncated === true ||
     tool.presentation?.output?.truncation !== undefined ||
     tool.outputTruncated === true;

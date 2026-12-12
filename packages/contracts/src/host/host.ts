@@ -622,6 +622,8 @@ export type ToolPresentation = {
   title: string;
   /** Effective target selected by a routing wrapper; AgentEvent.toolName remains the invoked tool. */
   routedToolName?: string;
+  /** The transcript can return this tool's persisted output on demand. */
+  outputAvailableOnDemand?: true;
   summary?: string;
   inputPreview?: string;
   command?: string;

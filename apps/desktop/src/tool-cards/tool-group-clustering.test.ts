@@ -73,6 +73,25 @@ describe('clusterToolCalls', () => {
     expect(clustered[0]?.kind).toBe('single');
   });
 
+  it('groups adjacent toolbox rows while preserving routed calls and exploration boundaries', () => {
+    const catalog = makeTool('piwin_toolbox', {
+      presentation: { kind: 'mcp', title: 'Tool catalog', actionVerb: 'Tool discovery' },
+    });
+    const unresolved = makeTool('piwin_toolbox');
+    const routed = makeTool('piwin_toolbox', {
+      presentation: { kind: 'mcp', title: 'notes.create', routedToolName: 'notes.create' },
+    });
+    const read = makeTool('read_file');
+    const standalone = makeTool('piwin_toolbox', { status: 'running' });
+
+    expect(clusterToolCalls([catalog, unresolved, routed, read, standalone])).toMatchObject([
+      { kind: 'batch', clusterKind: 'toolbox', tools: [catalog, unresolved], summary: { totalCount: 2 } },
+      { kind: 'single', tool: routed },
+      { kind: 'single', tool: read },
+      { kind: 'single', tool: standalone },
+    ]);
+  });
+
   it('groups consecutive exploratory calls (search + read) into a unified explore batch', () => {
     const tools = [
       makeTool('grep_search', { presentation: { kind: 'filesystem', title: 'grep 1', durationMs: 100 } }),

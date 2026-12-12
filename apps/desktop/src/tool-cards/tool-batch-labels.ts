@@ -138,6 +138,10 @@ export function getBatchTitle(
 ): string {
   const count = summary.totalCount;
 
+  if (kind === 'toolbox') {
+    return isChinese ? `工具箱 · ${count} 次调用` : `Toolbox · ${count} calls`;
+  }
+
   if (kind === 'explore' || kind === 'read' || kind === 'search') {
     return formatExploreCapsuleTitle({
       fileCount: summary.fileCount ?? 0,
@@ -174,6 +178,10 @@ export function getRunningBatchTitle(
   summary: BatchClusterSummary,
   isChinese: boolean,
 ): string {
+  if (kind === 'toolbox') {
+    return getBatchTitle(kind, summary, isChinese);
+  }
+
   if (kind === 'explore' || kind === 'read' || kind === 'search') {
     return formatExploreCapsuleTitle({
       fileCount: summary.fileCount ?? 0,

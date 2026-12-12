@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { AgentEvent } from '@piwin/contracts';
 import { chatUiReducer, createInitialChatUiState, mapTranscriptMessagesToUi } from './chat-reducer';
 import { makeRun } from './chat-reducer-test-harness';
 
@@ -51,6 +52,46 @@ describe('chatUiReducer events (late stream)', () => {
     });
 
     expect(state.messages[0]?.text).toBe('late tokens');
+  });
+
+  it('discards a live catalog result after the Host advertises its persisted output', () => {
+    const sessionId = 'session-catalog';
+    const messageId = 'message-catalog';
+    const toolCallId = 'call-catalog';
+    const presentation = {
+      kind: 'other' as const,
+      title: 'piwin_toolbox',
+      actionVerb: 'Tool discovery',
+      summary: 'notes',
+    };
+    let state = chatUiReducer(createInitialChatUiState(), { type: 'session/set', sessionId });
+    function applyEvent(event: AgentEvent): void {
+      state = chatUiReducer(state, { type: 'event', sessionId, event });
+    }
+    applyEvent({ type: 'message/start', messageId, role: 'assistant' });
+    applyEvent({ type: 'tool/start', toolName: 'piwin_toolbox', toolCallId, presentation });
+    applyEvent({ type: 'tool/update', toolCallId, delta: 'partial body' });
+    expect(state.messages[0]?.tools[0]?.output).toBe('partial body');
+
+    applyEvent({
+      type: 'tool/end',
+      toolCallId,
+      isError: false,
+      presentation: {
+        ...presentation,
+        output: { text: '{"tools":[{"id":"notes_list"}]}' },
+        outputAvailableOnDemand: true,
+      },
+    });
+
+    const tool = state.messages[0]?.tools[0];
+    expect(tool).toMatchObject({
+      status: 'done',
+      output: '',
+      outputRetainedBytes: 0,
+      presentation: { summary: 'notes', outputAvailableOnDemand: true },
+    });
+    expect(tool?.presentation?.output).toBeUndefined();
   });
 
   it('bounds retained tool output while preserving the terminal status update', () => {

@@ -1,6 +1,7 @@
 import { isShellFamilyTool } from '@piwin/session/shell-tool';
 import type { ToolCardUi } from '../conversation/chat-reducer';
 import { classifyShellCommand } from './shell-command-intent.js';
+import { isToolboxToolName } from './toolbox-catalog-view.js';
 
 export type ToolClusterKind =
   | 'explore'
@@ -10,6 +11,7 @@ export type ToolClusterKind =
   | 'web'
   | 'edit'
   | 'subagent'
+  | 'toolbox'
   | 'other';
 
 export type BatchClusterSummary = {
@@ -82,6 +84,18 @@ function classifyToolClusterKind(tool: ToolCardUi): ToolClusterKind {
   if (verb === 'edited') return 'edit';
   if (verb === 'ran tests' || verb === 'built') return 'command';
   if (verb === 'fetched') return 'web';
+
+  // A routed call belongs to its target's existing presentation. Catalog
+  // lookups and older rows that only carry the wrapper name share a capsule.
+  if (
+    isToolboxToolName(tool.toolName) &&
+    !tool.presentation?.routedToolName &&
+    (kind === undefined || kind === 'other' || kind === 'mcp') &&
+    !tool.presentation?.goal &&
+    !tool.presentation?.subagentControl
+  ) {
+    return 'toolbox';
+  }
 
   // 2. Shell/process: the command text is the only thing that says what ran.
   // A read-only sweep (`bash grep`) belongs with the reads it interleaves with,
@@ -285,9 +299,8 @@ export function computeBatchSummary(
 }
 
 /**
- * Cluster consecutive exploratory tool calls (read, search, web) into an 'explore' capsule.
- * Commands, edits, subagents, and custom tools remain standalone single items
- * so each shell row stays a collapsed "Ran …" line and edits stay clickable.
+ * Cluster consecutive exploratory calls and toolbox rows into their respective
+ * capsules. Single calls and other tool types keep their own rows.
  */
 export function clusterToolCalls(tools: ToolCardUi[]): ClusteredToolItem[] {
   if (!tools || tools.length === 0) {
@@ -316,20 +329,16 @@ export function clusterToolCalls(tools: ToolCardUi[]): ClusteredToolItem[] {
   }
 
   for (const tool of tools) {
-    const rawKind = resolveToolClusterKind(tool);
-
-    if (isExploratoryKind(rawKind)) {
-      // Group all exploratory actions together into a unified 'explore' cluster
-      if (currentBatch && currentBatch.kind === 'explore') {
-        currentBatch.tools.push(tool);
-      } else {
-        flushBatch();
-        currentBatch = { kind: 'explore', tools: [tool] };
-      }
-    } else {
-      // Commands, edits, subagents, and other side-effect tools are standalone
+    const kind = resolveToolClusterKind(tool);
+    const batchKind = isExploratoryKind(kind) ? 'explore' : kind === 'toolbox' ? kind : null;
+    if (batchKind === null) {
       flushBatch();
       clustered.push({ kind: 'single', tool });
+    } else if (currentBatch && currentBatch.kind === batchKind) {
+      currentBatch.tools.push(tool);
+    } else {
+      flushBatch();
+      currentBatch = { kind: batchKind, tools: [tool] };
     }
   }
 

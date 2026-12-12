@@ -8,11 +8,13 @@ import { inkLineNodeClass, toolStatusToNodeStatus } from '../session/session-nod
 import { formatToolDuration } from './tool-call-head';
 import { ToolStatusDot } from './tool-status-dot.js';
 import {
+  resolveToolboxCatalogView,
   toolboxCatalogResultMeta,
   toolboxCatalogTitle,
   type ToolboxCatalogView,
 } from './toolbox-catalog-view.js';
 import { useTranscriptLocalFoldMeasure } from '../hooks/use-transcript-local-fold-measure.js';
+import { useLazyToolOutput } from './tool-output-reader.js';
 
 const MAX_VISIBLE_HITS = 12;
 
@@ -32,11 +34,18 @@ export function ToolboxCatalogCard(props: {
   locale: 'zh-CN' | 'en';
   inkLineSubrow?: boolean | undefined;
 }): ReactElement {
-  const { tool, view, locale } = props;
+  const { tool, locale } = props;
   const zh = locale === 'zh-CN';
-  const hasBody = hasCatalogBody(view, tool);
   // Lookups stay folded; only a failure opens on its own.
   const [expanded, setExpanded] = useState(tool.status === 'error');
+  const deferred = tool.presentation?.outputAvailableOnDemand === true &&
+    !(tool.presentation.output?.text ?? tool.output);
+  const snapshot = useLazyToolOutput(tool.toolCallId, expanded && deferred);
+  const view =
+    expanded && deferred && snapshot.status === 'ready'
+      ? resolveToolboxCatalogView(tool, snapshot) ?? props.view
+      : props.view;
+  const hasBody = deferred || hasCatalogBody(view, tool);
   const userIntentRef = useRef(false);
   const foldMeasure = useTranscriptLocalFoldMeasure(expanded);
 
@@ -55,7 +64,10 @@ export function ToolboxCatalogCard(props: {
 
   const nodeKind = toolStatusToNodeStatus(tool.status);
   const nodeClass = inkLineNodeClass(nodeKind);
-  const resultMeta = toolboxCatalogResultMeta(view, tool.status, locale);
+  const resultMeta =
+    !deferred || (expanded && snapshot.status === 'ready')
+      ? toolboxCatalogResultMeta(view, tool.status, locale)
+      : undefined;
   const durationMs = tool.presentation?.durationMs;
   const durationText = typeof durationMs === 'number' ? formatToolDuration(durationMs) : undefined;
   const title = toolboxCatalogTitle(view.action, locale);
@@ -129,6 +141,18 @@ export function ToolboxCatalogCard(props: {
           className={`tool-call-body tb toolbox-catalog-body${tool.status === 'error' ? ' err' : ''}`}
           data-testid="toolbox-catalog-body"
         >
+          {deferred && snapshot.status === 'loading' ? (
+            <div className="tool-call-output is-loading" role="status">
+              {zh ? '读取输出…' : 'Loading output…'}
+            </div>
+          ) : null}
+          {deferred && (snapshot.status === 'unavailable' || snapshot.status === 'empty') ? (
+            <div className="dim" role="status">
+              {snapshot.status === 'empty'
+                ? zh ? '没有输出' : 'No output'
+                : zh ? '暂时无法读取输出' : 'Output unavailable'}
+            </div>
+          ) : null}
           {tool.presentation?.error ? (
             <div className="tool-call-error" role="status">
               {tool.presentation.error.message}

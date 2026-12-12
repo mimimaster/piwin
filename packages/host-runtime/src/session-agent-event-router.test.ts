@@ -87,6 +87,46 @@ function createRouterKernel(input: {
 }
 
 describe('routeSessionAgentEvent', () => {
+  it('advertises catalog output after queuing the full event for persistence', () => {
+    const sessionId = 'session-1';
+    const registry = new RunRegistry();
+    const run = registry.createForegroundRun(sessionId);
+    const { deps, pushes } = createRouterKernel({ sessionId, registry });
+    const event: AgentEvent = {
+      type: 'tool/end',
+      runId: run.runId,
+      toolCallId: 'catalog-1',
+      isError: false,
+      presentation: {
+        kind: 'other',
+        title: 'piwin_toolbox',
+        actionVerb: 'Tool discovery',
+        output: { text: '{"tools":[{"id":"notes_list"}]}' },
+      },
+    };
+    const recordEvent = vi.fn(async (_event: AgentEvent) => {
+      expect(pushes).toHaveLength(0);
+    });
+    deps.transcriptRecorders.set(sessionId, {
+      recordEvent,
+      recordUserPrompt: async () => undefined,
+      flush: async () => undefined,
+      dispose: () => undefined,
+    });
+
+    routeSessionAgentEvent(deps, { id: sessionId }, event, 'gen-1', undefined, undefined);
+
+    expect(recordEvent.mock.calls).toEqual([[event]]);
+    expect(pushes).toContainEqual({
+      type: 'event',
+      sessionId,
+      event: {
+        ...event,
+        presentation: { ...event.presentation, outputAvailableOnDemand: true },
+      },
+    });
+  });
+
   it('drops identity-less errors instead of reclaiming the current Run', () => {
     const registry = new RunRegistry();
     const run = registry.createForegroundRun('session-1');

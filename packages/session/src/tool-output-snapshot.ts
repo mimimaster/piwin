@@ -5,8 +5,7 @@
  * Preview cannot recover "what the agent read" by scanning state.messages,
  * and an expanded historical bash row cannot show what the command printed.
  * This module extracts the bounded persisted output for one tool call and
- * gates it to filesystem read tools and shell tools. Web / edit / search
- * output stays unreadable here.
+ * gates it to filesystem reads, shell tools, and toolbox catalog lookups.
  */
 import type {
   SessionToolCardView,
@@ -14,6 +13,7 @@ import type {
   SessionTranscriptMessage,
 } from '@piwin/contracts';
 import { isShellFamilyTool } from './shell-tool.js';
+import { isToolboxCatalogLookup } from './toolbox-catalog.js';
 
 export { isShellFamilyTool };
 
@@ -50,7 +50,11 @@ export function readToolOutputSnapshot(
   if (!tool) {
     return { status: 'unavailable', reason: 'not-found' };
   }
-  if (!isReadFamilyTool(tool) && !isShellFamilyTool(tool)) {
+  if (
+    !isReadFamilyTool(tool) &&
+    !isShellFamilyTool(tool) &&
+    !(tool.toolName === 'piwin_toolbox' && isToolboxCatalogLookup(tool.presentation))
+  ) {
     return { status: 'unavailable', reason: 'not-readable-tool' };
   }
 
@@ -67,7 +71,7 @@ export function readToolOutputSnapshot(
   return {
     status: 'ready',
     output: bounded.text,
-    truncated: bounded.truncated,
+    truncated: bounded.truncated || tool.presentation?.output?.truncated === true,
     redacted: tool.presentation?.output?.redacted === true,
     provenance: 'tool-snapshot',
   };

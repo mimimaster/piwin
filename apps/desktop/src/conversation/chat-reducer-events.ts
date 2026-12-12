@@ -441,7 +441,10 @@ export function applyAgentEvent(
               toolName: tool.toolName,
               presentation: mergedPresentation,
             });
-            if (options?.slimSettledShellOutput === true && isShellTool) {
+            if (
+              (options?.slimSettledShellOutput === true && isShellTool) ||
+              event.presentation?.outputAvailableOnDemand === true
+            ) {
               const outputTruncated =
                 mergedPresentation?.output?.truncated === true ||
                 mergedPresentation?.output?.truncation !== undefined;
