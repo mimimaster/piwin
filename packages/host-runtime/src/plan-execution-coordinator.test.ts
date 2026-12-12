@@ -101,6 +101,18 @@ describe('chainPlanWriteTaskDependencies', () => {
     expect(tasks.every((task) => task.applyPolicy === 'explicit')).toBe(true);
   });
 
+  it('does not redelegate a settled prerequisite or carry its id into a new batch', () => {
+    const recovered = plan({
+      steps: [
+        { id: '1', title: 'Done', status: 'done' },
+        { id: '2', title: 'Left', status: 'pending', dependsOn: ['1'] },
+      ],
+    });
+    const stepIds = selectSubagentSteps(recovered);
+    expect(stepIds).toEqual(['2']);
+    expect(buildPlanSubagentTasks(recovered, stepIds)[0]?.dependsOn).toEqual([]);
+  });
+
   it('preserves an explicit dependsOn edge', () => {
     const chained = chainPlanWriteTaskDependencies([
       {

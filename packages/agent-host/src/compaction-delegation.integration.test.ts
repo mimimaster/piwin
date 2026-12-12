@@ -318,7 +318,7 @@ async function createSessionFixture(
   } else {
     const workerScript = fileURLToPath(new URL('./rpc-sdk-worker-entry.ts', import.meta.url));
     const supervisor = new AgentWorkerSupervisor({
-      worker: { workerScript },
+      worker: { workerScript, env: { PIWIN_PI_AGENT_DIR: agentDir } },
     });
     backend = new WorkerSessionBackend({ supervisor });
     cleanupTasks.push(() => supervisor.dispose());

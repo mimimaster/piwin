@@ -4,6 +4,12 @@
 
 Accepted (2026-08-03)
 
+**Recovery boundary (2026-12-12):** preserve the original requested
+execution mode alongside the latest effective mode. An explicit revision-bound
+mode switch takes precedence over historical prompt text; recovery uses only
+the latest mode and unfinished steps. Keep step ownership separate from
+run completion and from the status of a proposed code candidate.
+
 ## Context
 
 Desktop already renders plan progress as `N / M tasks done` on `PlanCard`
@@ -86,12 +92,16 @@ Prefer one thin seam over a new subsystem. Restore the same SessionPlan with
   mode never opens the document preview.
 - The card uses the present tool's owning Run to decide the turn is complete.
   Old cards keep their snapshot; their buttons show 已执行 / 已过期 once the
-  live plan has moved on. Click-time `plan/get` validation still rejects a
-  stale card.
+  live plan has moved on. Host `plan/select-mode` binds the stable mode value
+  to the original plan id and revision, and rejects stale cards atomically
+  before the ordinary continuation prompt is sent.
 - An execution mode is an optional hint, not a precondition (owner decision,
   2026-10-11; replaces the earlier "explicit one-mode reply only" rule). Host
-  prompt preparation still records an explicit one-mode reply as
-  `execution.mode` and later turns reuse it. Any other go-ahead (「执行一下」,
+  prompt preparation routes a narrow, explicit one-mode command through the
+  same persistence path as the card. The first requested mode remains in
+  `execution.requestedMode`; recovery follows effective `execution.mode`
+  and only unfinished steps. Inline disables the delegation surface. Before
+  a switch, finish or stop running children and resolve retained candidates. Any other go-ahead (「执行一下」,
   「只做前两步」, a custom delegation scheme) runs the way the user described:
   the first `piwin_plan_set_step` approves the draft with no stored mode. The
   tool contract tells the model not to start a draft in the turn that created

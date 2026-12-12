@@ -95,15 +95,14 @@ export function planSubagentSpawn(input: {
 
   const { profile, issues: profileIssues } = resolveSubagentProfile(config, request.selector);
   // Model ref validation issues are fatal — do not create a child with a bad model.
-  const fatalIssues = profileIssues.filter(
-    (issue) =>
-      issue.message.includes('unknown profile') ||
-      issue.message.includes('unknown provider') ||
-      issue.message.includes('unknown model'),
+  const firstFatalIssue = profileIssues.find(
+    (issue) => issue.code === 'unknown-profile' || issue.code === 'subagent-model-unavailable',
   );
-  const firstFatalIssue = fatalIssues[0];
   if (firstFatalIssue) {
-    return { error: firstFatalIssue.message };
+    return {
+      error: firstFatalIssue.message,
+      ...(firstFatalIssue.code === 'subagent-model-unavailable' ? { code: firstFatalIssue.code } : {}),
+    };
   }
 
   const snapshot = buildSubagentRuntimeSnapshot({

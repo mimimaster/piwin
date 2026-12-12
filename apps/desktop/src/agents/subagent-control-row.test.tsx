@@ -84,6 +84,47 @@ describe('SubagentControlRow', () => {
     expect(container.querySelector('a[href="#subagent-invocation-inv-b"]')).not.toBeNull();
   });
 
+  it('keeps blocked, no diff, reported, applied and verification facts separate on restored rows', () => {
+    const control: SubagentControlDisplay = {
+      phase: 'waited',
+      total: 2,
+      completed: 2,
+      failed: 0,
+      cancelled: 0,
+      needsIntegration: 0,
+      runs: [
+        {
+          runId: 'blocked',
+          executionStatus: 'completed',
+          summaryStatus: 'merged',
+          taskOutcome: { status: 'blocked', reason: 'SDK unavailable' },
+          integrationStatus: 'not-requested',
+          noChanges: true,
+        },
+        {
+          runId: 'applied',
+          executionStatus: 'completed',
+          integrationStatus: 'applied',
+        },
+      ],
+    };
+    act(() => root.render(
+      <PiwinUiProvider manifest={PIWIN_APPEARANCE_DARK}>
+        <SubagentControlRow control={control} locale="en" />
+      </PiwinUiProvider>,
+    ));
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="subagent-control-expand"]')?.click());
+    const [blocked, applied] = container.querySelectorAll('[data-testid="subagent-control-run"]');
+    expect(blocked?.textContent).toContain('Run finished');
+    expect(blocked?.textContent).toContain('Blocked');
+    expect(blocked?.textContent).toContain('SDK unavailable');
+    expect(blocked?.textContent).toContain('Reported');
+    expect(blocked?.textContent).toContain('No code changes');
+    expect(blocked?.textContent).not.toContain('Code applied');
+    expect(applied?.textContent).toContain('Code applied');
+    expect(applied?.textContent).toContain('Verification not recorded');
+  });
+
   it('keeps bilingual labels and keyboard ARIA expansion available', () => {
     const control: SubagentControlDisplay = {
       phase: 'waiting',

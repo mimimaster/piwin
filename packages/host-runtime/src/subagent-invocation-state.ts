@@ -1,3 +1,4 @@
+import { isSubagentTaskBlocked } from '@piwin/contracts';
 import type {
   SubagentInvocationActivity,
   SubagentInvocationStatus,
@@ -14,6 +15,7 @@ export function invocationStatusForResult(
     ) {
       return 'needs-integration';
     }
+    if (isSubagentTaskBlocked(result.taskOutcome)) return 'failed';
     if (result.integrationStatus === 'failed') return 'failed';
     return 'completed';
   }
@@ -32,7 +34,7 @@ export function invocationActivityForResult(
       kind: 'needs-integration',
       ...(result.integrationStatus === 'conflict'
         ? { message: result.error ?? 'worktree integration conflicted' }
-        : {}),
+        : result.taskOutcome?.reason ? { message: result.taskOutcome.reason } : {}),
     };
   }
   if (status === 'completed') {
@@ -44,5 +46,8 @@ export function invocationActivityForResult(
   if (status === 'cancelled') return { kind: 'cancelled' };
   if (status === 'queued') return { kind: 'queued' };
   if (status === 'running') return { kind: 'thinking' };
-  return { kind: 'failed', ...(result.error ? { message: result.error } : {}) };
+  const reason = result.error ?? (isSubagentTaskBlocked(result.taskOutcome)
+    ? result.taskOutcome?.reason ?? result.taskOutcome?.status
+    : undefined);
+  return { kind: 'failed', ...(reason ? { message: reason } : {}) };
 }

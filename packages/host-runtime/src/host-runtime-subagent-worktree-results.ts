@@ -101,6 +101,8 @@ export async function resolveSubagentContinuationRestore(
   const manifests = await createSubagentRunStore({
     runsDir: join(rootDir, 'subagent-runs'),
   }).listManifests();
+  // listManifests is in creation order. Approving/discarding an older
+  // candidate can update its manifest without making it the latest run.
   const matches = manifests
     .flatMap((manifest) =>
       manifest.tasks.flatMap((task) => {
@@ -109,22 +111,23 @@ export async function resolveSubagentContinuationRestore(
         if (
           result?.childSessionId !== child.id ||
           lease?.mode !== 'worktree' ||
-          !result.gitSnapshot
+          (child.worktreePath !== undefined && lease.worktreePath !== child.worktreePath)
         ) {
           return [];
         }
-        return [
-          {
-            updatedAtMs: Date.parse(manifest.updatedAt) || 0,
-            baseCommit: lease.baseCommit,
-            tree: result.gitSnapshot.tree,
-          },
-        ];
+        return [{ result, lease, updatedAtMs: Date.parse(manifest.updatedAt) || 0 }];
       }),
     )
-    .sort((left, right) => left.updatedAtMs - right.updatedAtMs);
-  const latest = matches[matches.length - 1];
-  return latest ? { baseCommit: latest.baseCommit, tree: latest.tree } : undefined;
+    .reverse();
+  const latest = matches[0];
+  const candidate =
+    latest?.lease.parentHeadCommit !== undefined
+      ? latest
+      : matches
+          .filter(({ result }) => result.gitSnapshot !== undefined)
+          .sort((left, right) => right.updatedAtMs - left.updatedAtMs)[0];
+  if (!candidate?.result.gitSnapshot) return undefined;
+  return { baseCommit: candidate.lease.baseCommit, tree: candidate.result.gitSnapshot.tree };
 }
 
 export type SubagentWorktreeActionResult = {
@@ -162,7 +165,7 @@ export async function actOnSubagentWorktree(
     throw new Error('subagent is still running; wait for it to finish before handling changes');
   }
 
-  const lease = await deps.resolveRetainedSubagentWorktreeLease(child);
+  const currentLease = await deps.resolveRetainedSubagentWorktreeLease(child);
   const runStore = createSubagentRunStore({ runsDir: join(rootDir, 'subagent-runs') });
   const manifests = await runStore.listManifests();
   const childResults = manifests
@@ -172,8 +175,8 @@ export async function actOnSubagentWorktree(
         const taskLease = manifest.leases[task.id];
         return result?.childSessionId === childSessionId &&
           taskLease?.mode === 'worktree' &&
-          taskLease.worktreePath === lease.worktreePath
-          ? [{ manifest, task, result }]
+          taskLease.worktreePath === currentLease.worktreePath
+          ? [{ manifest, task, result, lease: taskLease }]
           : [];
       }),
     )
@@ -185,13 +188,15 @@ export async function actOnSubagentWorktree(
     throw new Error('subagent worktree result is unavailable; start a new isolated task');
   }
 
+  if (retainedTask.result.noChanges === true) {
+    throw new Error('subagent result has no candidate changes');
+  }
+  // A shared slot can have had several baselines. Bind historical actions
+  // to the selected invocation's persisted lease, never the latest slot base.
+  const lease = retainedTask.lease;
   let result: SubagentTaskResult;
   if (action === 'apply') {
-    result = await coordinator.integrate(
-      retainedTask.result,
-      lease,
-      signal ? { signal } : {},
-    );
+    result = await coordinator.integrate(retainedTask.result, lease, signal ? { signal } : {});
   } else if (action === 'discard') {
     // A shared writer slot is not this task's to delete: discarding the result
     // returns the copy to the pool, it does not reclaim the checkout.
@@ -315,6 +320,7 @@ async function settleRetainedTaskResult(
       delete updated.worktreeBranch;
     }
     updated.subagentLifecycle = {
+      ...updated.subagentLifecycle,
       executionStatus: updated.subagentLifecycle?.executionStatus ?? result.executionStatus,
       summaryStatus: updated.subagentLifecycle?.summaryStatus ?? result.summaryStatus,
       integrationStatus: result.integrationStatus,
@@ -384,14 +390,16 @@ export async function discardSubagentResult(
   }
   const { worktreePath: _gone, ...withoutWorktree } = stored;
   const latest = selectChildResult(
-    (await runStore.listManifests()).flatMap((candidate) =>
-      candidate.tasks.flatMap((candidateTask) => {
-        const candidateResult = candidate.results[candidateTask.id];
-        return candidateResult?.childSessionId === entry.childSessionId
-          ? [{ manifest: candidate, task: candidateTask, result: candidateResult }]
-          : [];
-      }),
-    ).reverse(),
+    (await runStore.listManifests())
+      .flatMap((candidate) =>
+        candidate.tasks.flatMap((candidateTask) => {
+          const candidateResult = candidate.results[candidateTask.id];
+          return candidateResult?.childSessionId === entry.childSessionId
+            ? [{ manifest: candidate, task: candidateTask, result: candidateResult }]
+            : [];
+        }),
+      )
+      .reverse(),
   );
   return settleRetainedTaskResult(deps, {
     runStore,
@@ -399,6 +407,7 @@ export async function discardSubagentResult(
     result: { ...withoutWorktree, integrationStatus: 'discarded' },
     childSessionId: entry.childSessionId,
     worktreePath: undefined,
-    isLatestResult: latest.entry?.manifest.runId === entry.runId && latest.entry.task.id === entry.taskId,
+    isLatestResult:
+      latest.entry?.manifest.runId === entry.runId && latest.entry.task.id === entry.taskId,
   });
 }

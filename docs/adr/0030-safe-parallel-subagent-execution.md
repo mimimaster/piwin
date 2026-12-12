@@ -78,7 +78,7 @@ inherit one and `spawn pnpm` was failing for every child.
 A settled child is now also frozen as Git objects: a tree written from an
 alternate index, committed on top of the lease `baseCommit`, reachable from
 `refs/piwin/results/<resultId>`. That tree — not the live copy — is what
-integration reads (`git diff <base> <tree>` then the existing parent-index
+integration reads (`git diff <base> <tree>` then the recorded-format
 `apply --3way` + `applyTreeDiffToWorkspace` write path, unchanged), so the
 integrated version is the reviewed one and can be released or reset before the
 decision. The CAS snapshot stays for the Desktop per-file diff only. Both
@@ -196,6 +196,24 @@ dropped 2026-09-23 so applied slices stay reclaimable).
 `independentSteps` means isolatable child sessions, not parallel writers.
 Writes stay single-threaded; additional agents contribute intelligence
 rather than concurrent write actions.
+
+### Workspace baseline and live-disk application (2026-12-12)
+
+A writer based only on parent HEAD cannot see an unstaged SDK or a new
+untracked module. Copying the parent's index before applying also ignores the
+current disk version of a partially staged file. These are two sides of the
+same boundary: use a private S0 snapshot of the authorized checkout at writer
+admission and a fresh scoped disk snapshot P before applying.
+
+The lease's `baseCommit` is the actual S0 throughout freeze, review, recovery
+and continuation. `parentHeadCommit` records parent branch-tip identity
+separately and identifies the new format. Existing records keep their original
+semantics; never freshen an old S0 from recovery-time HEAD. At apply, compare
+S0→S1 only, resolve against live P using a temporary index and send only P→M
+to the bounded writer. Validate all writes before the first mutation. A failed
+prepare retains the candidate; an interrupted write does not imply success.
+No changes to the user branch or staging area are required. A genuinely new
+writer snapshots again after the preceding apply.
 
 ## Context
 

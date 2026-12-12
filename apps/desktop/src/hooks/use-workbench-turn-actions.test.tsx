@@ -46,13 +46,12 @@ describe('plan card prompt handoff', () => {
     container = undefined;
   });
 
-  it('builds a mode-specific prompt with the durable plan path', () => {
-    expect(buildPlanExecutionPrompt(display, 'inline')).toContain(display.path);
-    expect(buildPlanExecutionPrompt(display, 'inline')).toContain('当前会话直接执行');
-    expect(buildPlanExecutionPrompt(display, 'subagent-driven')).toContain('使用子代理执行');
+  it('builds a continuation prompt that refers to the persisted mode and path', () => {
+    expect(buildPlanExecutionPrompt(display)).toContain(display.path);
+    expect(buildPlanExecutionPrompt(display)).toContain('已保存的执行方式');
   });
 
-  it('validates the saved draft then sends one ordinary prompt without plan execution commands', async () => {
+  it('persists a typed, revision-bound choice before sending one ordinary prompt', async () => {
     const commands: HostCommand[] = [];
     const request = vi.fn(async (command: HostCommand): Promise<HostResponse> => {
       commands.push(command);
@@ -96,7 +95,10 @@ describe('plan card prompt handoff', () => {
       await captured?.handlePlanExecute(display, 'inline');
     });
 
-    expect(commands.map((command) => command.type)).toEqual(['plan/get']);
+    expect(commands).toEqual([{
+      type: 'plan/select-mode',
+      request: { sessionId: 'session-1', planId: 'plan-1', expectedRevision: 0, mode: 'inline' },
+    }]);
     expect(commands.some((command) => command.type === 'plan/approve')).toBe(false);
     expect(commands.some((command) => command.type === 'plan/execute')).toBe(false);
     expect(sendPrompt).toHaveBeenCalledOnce();
@@ -106,8 +108,8 @@ describe('plan card prompt handoff', () => {
 
   it('rejects a card whose revision is older than the durable plan', async () => {
     const request = vi.fn(async (command: HostCommand): Promise<HostResponse> => {
-      if (command.type === 'plan/get') {
-        return success(command, { plan: { ...plan, revision: plan.revision + 1 } });
+      if (command.type === 'plan/select-mode') {
+        return { type: 'response', command: command.type, success: false, error: 'plan revision mismatch' };
       }
       return success(command);
     });

@@ -30,6 +30,7 @@ import {
   runGitCommand,
   subagentWorktreeBranch,
   worktreeRepositoryKey,
+  writeWorkspaceSnapshotTree,
   writeWorktreeResultTree,
 } from '@piwin/git';
 import {
@@ -43,12 +44,7 @@ import {
 // Slot identity is shared with the Desktop, which must not offer to open a
 // shared slot as a task's own working tree. Re-exported here so Host callers
 // keep one import site.
-export {
-  DEFAULT_WRITER_SLOT_ID,
-  isWriterSlotBranch,
-  isWriterSlotName,
-  isWriterSlotWorktreePath,
-};
+export { DEFAULT_WRITER_SLOT_ID, isWriterSlotBranch, isWriterSlotName, isWriterSlotWorktreePath };
 
 const SLOT_RECORD_VERSION = 1;
 
@@ -69,6 +65,8 @@ export type WriterSlotRecord = {
   state: WriterSlotState;
   /** Base commit currently checked out, when known. */
   baseCommit?: string;
+  /** Tip at admission, when the slot was started from a live S0. */
+  parentHeadCommit?: string;
   /** Dependency fingerprint of the install that is in the slot. */
   dependencyFingerprint?: string;
   updatedAt: string;
@@ -93,6 +91,7 @@ export type WriterSlotGitPort = {
   isWorktreeUsable: typeof isWorktreeUsable;
   worktreeRepositoryKey: typeof worktreeRepositoryKey;
   writeWorktreeResultTree: typeof writeWorktreeResultTree;
+  writeWorkspaceSnapshotTree: typeof writeWorkspaceSnapshotTree;
   commitResultSnapshot: typeof commitResultSnapshot;
   /** Tree OID of a commit, to tell a stale slot with work from a clean one. */
   treeOfCommit: (repoPath: string, commit: string) => Promise<string>;
@@ -107,6 +106,7 @@ const defaultGitPort: WriterSlotGitPort = {
   isWorktreeUsable,
   worktreeRepositoryKey,
   writeWorktreeResultTree,
+  writeWorkspaceSnapshotTree,
   commitResultSnapshot,
   pruneOrphanedBranches,
   treeOfCommit: async (repoPath, commit) =>
@@ -118,6 +118,7 @@ export type WriterSlotPool = {
     projectPath: string;
     storageRoot: string;
     baseCommit: string;
+    parentHeadCommit?: string;
     /** Fingerprint recorded before a reset that preserved the install. */
     previousDependencyFingerprint?: string | undefined;
     slotId?: string;
@@ -138,9 +139,11 @@ export type WriterSlotPool = {
     /** Reset failed or the copy is unusable; rebuild on next acquire. */
     dirty?: boolean;
   }): Promise<void>;
-  read(input: { projectPath: string; storageRoot: string; slotId?: string }): Promise<
-    WriterSlotRecord | undefined
-  >;
+  read(input: {
+    projectPath: string;
+    storageRoot: string;
+    slotId?: string;
+  }): Promise<WriterSlotRecord | undefined>;
 };
 
 export function createWriterSlotPool(
@@ -160,8 +163,8 @@ export function createWriterSlotPool(
    * that never finished (the project write lock is in-process, so a live
    * holder is impossible here): the Host died mid-run. Its copy may hold the
    * only version of unfrozen work, so freeze it under a recovery ref before
-   * the reset wipes it. Best effort: a failure is reported, not fatal, since
-   * refusing would block every later write task on this project.
+   * the reset wipes it. For a live S0 record, a failed preservation prevents
+   * resetting possibly unique work; only legacy leases keep best effort.
    */
   async function preserveStaleLease(input: {
     projectPath: string;
@@ -170,12 +173,21 @@ export function createWriterSlotPool(
     record: WriterSlotRecord;
   }): Promise<void> {
     const staleBase = input.record.baseCommit;
-    if (staleBase === undefined) return;
+    const liveWorkspace = input.record.parentHeadCommit !== undefined;
+    if (staleBase === undefined) {
+      if (liveWorkspace) throw new Error('writer slot baseline missing; cannot safely recycle');
+      return;
+    }
     try {
-      const { tree } = await git.writeWorktreeResultTree({
-        worktreePath: input.worktreePath,
-        baseCommit: staleBase,
-      });
+      const { tree } = liveWorkspace
+        ? await git.writeWorkspaceSnapshotTree({
+            worktreePath: input.worktreePath,
+            treeBaseCommit: staleBase,
+          })
+        : await git.writeWorktreeResultTree({
+            worktreePath: input.worktreePath,
+            baseCommit: staleBase,
+          });
       if (tree === (await git.treeOfCommit(input.projectPath, staleBase))) return;
       const resultId = `recovered-${input.slotId}-${now().toISOString().replace(/[:.]/g, '-')}`;
       const snapshot = await git.commitResultSnapshot({
@@ -186,11 +198,13 @@ export function createWriterSlotPool(
       });
       warn(`slot ${input.slotId} was left leased; unfrozen work kept at ${snapshot.ref}`);
     } catch (error) {
-      warn(
-        `slot ${input.slotId} was left leased and could not be preserved before reset: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      const message =
+        'slot ' +
+        input.slotId +
+        ' was left leased and could not be preserved before reset: ' +
+        (error instanceof Error ? error.message : String(error));
+      warn(message);
+      if (liveWorkspace) throw new Error(message, { cause: error });
     }
   }
 
@@ -214,10 +228,7 @@ export function createWriterSlotPool(
    * reclaims it: the slot is exempt from GC, so it would sit there forever.
    * Best effort — a branch that will not delete must not fail a task.
    */
-  async function pruneOrphanedSlotBranches(
-    projectPath: string,
-    keepBranch: string,
-  ): Promise<void> {
+  async function pruneOrphanedSlotBranches(projectPath: string, keepBranch: string): Promise<void> {
     try {
       const removed = await git.pruneOrphanedBranches({
         projectPath,
@@ -234,11 +245,11 @@ export function createWriterSlotPool(
     }
   }
 
-  function slotPaths(input: {
-    projectPath: string;
-    storageRoot: string;
-    slotId: string;
-  }): { worktreePath: string; recordPath: string; worktreeBranch: string } {
+  function slotPaths(input: { projectPath: string; storageRoot: string; slotId: string }): {
+    worktreePath: string;
+    recordPath: string;
+    worktreeBranch: string;
+  } {
     const repositoryKey = git.worktreeRepositoryKey(input.projectPath);
     const root = join(resolve(input.storageRoot), repositoryKey);
     return {
@@ -283,6 +294,11 @@ export function createWriterSlotPool(
       (await git.isWorktreeUsable(paths.worktreePath));
 
     if (!usable) {
+      if (record?.state === 'leased' && record.parentHeadCommit !== undefined) {
+        throw new Error(
+          'writer slot checkout is unavailable; refusing to delete an unpreserved lease',
+        );
+      }
       // Drop whatever is there (stale registration, dirty copy) and recreate.
       // A rebuild is the only path that may fail the task: never open a second
       // copy, because two writer copies per project is what this replaces.
@@ -320,6 +336,9 @@ export function createWriterSlotPool(
         worktreeBranch: created.branch,
         state: 'leased',
         baseCommit: input.baseCommit,
+        ...(input.parentHeadCommit !== undefined
+          ? { parentHeadCommit: input.parentHeadCommit }
+          : {}),
         updatedAt: now().toISOString(),
       });
       await pruneOrphanedSlotBranches(input.projectPath, created.branch);
@@ -345,13 +364,15 @@ export function createWriterSlotPool(
       baseCommit: input.baseCommit,
       worktreeBranch: paths.worktreeBranch,
     });
+    const { parentHeadCommit: _previousParentHeadCommit, ...priorRecord } = record;
     await writeRecord(paths.recordPath, {
-      ...record,
+      ...priorRecord,
       // The reset just moved the checkout onto `paths.worktreeBranch`; a record
       // written by an older build may still name the branch it was moved off.
       worktreeBranch: paths.worktreeBranch,
       state: 'leased',
       baseCommit: input.baseCommit,
+      ...(input.parentHeadCommit !== undefined ? { parentHeadCommit: input.parentHeadCommit } : {}),
       updatedAt: now().toISOString(),
     });
     await pruneOrphanedSlotBranches(input.projectPath, paths.worktreeBranch);

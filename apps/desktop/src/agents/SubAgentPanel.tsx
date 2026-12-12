@@ -84,7 +84,7 @@ function executionBadge(
     case 'running':
       return { tone: 'running', label: zh ? '运行中' : 'Running' };
     case 'completed':
-      return { tone: 'success', label: zh ? '已完成' : 'Completed' };
+      return { tone: 'neutral', label: zh ? '已完成运行' : 'Run finished' };
     case 'failed':
       return { tone: 'danger', label: zh ? '失败' : 'Failed' };
     case 'cancelled':
@@ -98,6 +98,16 @@ function attentionBadges(
 ): Array<{ tone: StatusTone; label: string; testId: string }> {
   const zh = locale === 'zh-CN';
   const badges: Array<{ tone: StatusTone; label: string; testId: string }> = [];
+  if (item.taskOutcome?.status === 'blocked' || item.taskOutcome?.status === 'escalate') {
+    badges.push({
+      tone: 'warning',
+      label: item.taskOutcome.status === 'blocked' ? (zh ? '任务受阻' : 'Blocked') : (zh ? '需要介入' : 'Escalated'),
+      testId: 'subagent-tasks-outcome',
+    });
+  }
+  if (item.summaryStatus === 'merged') {
+    badges.push({ tone: 'neutral', label: zh ? '已报告' : 'Reported', testId: 'subagent-tasks-reported' });
+  }
   if (item.summaryStatus === 'pending') {
     badges.push({
       tone: 'warning',
@@ -105,7 +115,10 @@ function attentionBadges(
       testId: 'subagent-tasks-report-pending',
     });
   }
-  if (item.integrationStatus === 'pending') {
+  if (item.integrationStatus === 'applied') {
+    badges.push({ tone: 'success', label: zh ? '代码已应用' : 'Code applied', testId: 'subagent-tasks-code-applied' });
+  }
+  if (item.integrationStatus === 'pending' || item.integrationStatus === 'retained') {
     badges.push({
       tone: 'warning',
       label: zh ? '代码待处理' : 'Code pending',
@@ -162,7 +175,7 @@ function TaskRow(props: {
             />
           ))}
         </div>
-        <div className="muted ext-desc">{item.activity}</div>
+        <div className="muted ext-desc">{item.taskOutcome?.reason ?? item.activity}</div>
         {duration ? (
           <div className="muted subagent-tasks-duration" data-testid="subagent-task-duration">
             {duration}

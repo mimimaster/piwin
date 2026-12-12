@@ -43,7 +43,7 @@ import type {
   SessionPlanVersion,
   SessionPlanWriteExpectation,
 } from '../run/plan.js';
-import type { PlanExecutionRequest } from '../run/plan-execution.js';
+import type { PlanExecutionRequest, PlanExecutionSelection } from '../run/plan-execution.js';
 import type { PtyOpenInput } from '../host/pty.js';
 import type {
   CronJob,
@@ -396,6 +396,7 @@ export type PlatformHostCommand =
     }
   | { id?: string; type: 'plan/set-status'; sessionId: string; status: PlanStatus }
   | { id?: string; type: 'plan/execute'; request: PlanExecutionRequest }
+  | { id?: string; type: 'plan/select-mode'; request: PlanExecutionSelection }
   | { id?: string; type: 'plan/abort'; sessionId: string; planId: string }
   | { id?: string; type: 'config/get' }
   | { id?: string; type: 'settings/get' }

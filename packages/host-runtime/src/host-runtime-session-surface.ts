@@ -283,8 +283,8 @@ export class HostRuntimeSessionSurface extends HostRuntimeOrchestrationSurface {
   }
 
 
-  async prepareDelegationRuntime(sessionId: string, mode: 'auto' | 'disabled'): Promise<void> {
-    return prepareDelegationRuntime(this.asKernel(), sessionId, mode);
+  async prepareDelegationRuntime(sessionId: string, mode: 'auto' | 'disabled', excludeSeedMessageId?: string): Promise<boolean> {
+    return prepareDelegationRuntime(this.asKernel(), sessionId, mode, excludeSeedMessageId);
   }
 
 

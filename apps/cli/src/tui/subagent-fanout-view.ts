@@ -1,7 +1,7 @@
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import { firstTextLine, formatSubagentTokens, withoutSuccessVerdict } from '@piwin/host-client';
 import { formatElapsed } from './status-line.js';
-import { elapsedOf, SUBAGENT_ROW_ICON, type LiveSubagentRun } from './subagent-run-view.js';
+import { describeTaskOutcome, elapsedOf, SUBAGENT_ROW_ICON, type LiveSubagentRun } from './subagent-run-view.js';
 import { style } from './tui-style.js';
 
 /**
@@ -77,7 +77,9 @@ export function subagentFanoutBranch(index: number, count: number): string {
 
 function rowActivity(live: LiveSubagentRun | undefined, phase: Phase): string {
   if (live === undefined) return '已派出';
-  if (phase === 'pending') return '结果待处理 · /subagents';
+  const verdict = describeTaskOutcome(live.taskOutcome);
+  if (phase === 'pending') return verdict ? `${verdict} · 结果待处理 · /subagents` : '结果待处理 · /subagents';
+  if (verdict) return verdict;
   if (phase === 'running') return live.step ?? live.activity;
   if (phase === 'done' && live.summary !== undefined) {
     return firstTextLine(withoutSuccessVerdict(live.summary)) || live.activity;
@@ -99,7 +101,7 @@ function rowMeta(live: LiveSubagentRun | undefined, wide: boolean, now: number):
 function countsLabel(phases: readonly Phase[]): string {
   const count = (phase: Phase): number => phases.filter((candidate) => candidate === phase).length;
   return [
-    [count('done') + count('pending'), '完成'],
+    [count('done') + count('pending'), '运行结束'],
     [count('running'), '运行中'],
     [count('queued'), '排队'],
     [count('failed'), '失败'],
@@ -162,10 +164,11 @@ export function renderSubagentFanout(
     const lead = wide
       ? `${index === origin ? style.gray(MAIN_LABEL) : labelPad}${paint(subagentFanoutBranch(index, rows.length))} `
       : `   ${paint(last ? '└' : '├')} `;
-    const icon = SUBAGENT_ROW_ICON[row.live?.status ?? 'queued'] ?? '·';
+    const warning = describeTaskOutcome(row.live?.taskOutcome) !== undefined;
+    const icon = SUBAGENT_ROW_ICON[warning ? 'needs-integration' : (row.live?.status ?? 'queued')] ?? '·';
     const title = truncateToWidth(row.live?.title ?? firstTextLine(row.task), TITLE_WIDTH, '…', true);
     const activity = rowActivity(row.live, phase);
-    const painted = phase === 'failed' ? style.red(activity) : phase === 'pending' ? style.yellow(activity) : style.gray(activity);
+    const painted = phase === 'failed' ? style.red(activity) : (phase === 'pending' || warning) ? style.yellow(activity) : style.gray(activity);
     lines.push(spread(`${lead}${icon} ${title}  ${painted}`, style.gray(rowMeta(row.live, wide, now)), width));
     if (!expanded) return;
     const rail = wide ? `${labelPad}${style.gray(last ? '  ' : '│ ')} ` : `   ${style.gray(last ? ' ' : '│')} `;

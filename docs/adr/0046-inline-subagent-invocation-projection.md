@@ -9,6 +9,11 @@ inline/inspector observation no longer shows a standing apply/retain/discard
 bar. Ordinary delivery is Host-owned on the parent turn (ADR 0030 delivery
 update). Child panels remain for status, process, and transcript.
 
+**Result-state boundary (2026-12-12):** process completion, task verdict,
+summary report, applied code and verification are independent. The legacy
+wire status `merged` means a summary was reported; it does not prove code
+was written. Old records without a verdict do not imply task success.
+
 ## Context
 
 Subagent execution was presented in a composer-adjacent working dock.

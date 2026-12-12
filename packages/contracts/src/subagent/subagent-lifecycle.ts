@@ -11,6 +11,8 @@
  * was integrated.
  */
 
+import type { SubagentTaskOutcome } from './subagent-task-outcome.js';
+
 /** 任务执行状态：仅表示子代理本身是否排队、运行中、跑完、失败或被取消，不代表代码已合入。 */
 export type SubagentExecutionStatus =
   | 'queued'
@@ -41,6 +43,7 @@ export type SubagentIntegrationStatus =
  * Persisted lifecycle state for a child session.
  */
 export type SubagentLifecycleState = {
+  taskOutcome?: SubagentTaskOutcome;
   /** 任务执行状态（如 `running`、`completed`）。 */
   executionStatus: SubagentExecutionStatus;
   /** 父会话摘要合入状态（如 `pending`、`merged`）。 */

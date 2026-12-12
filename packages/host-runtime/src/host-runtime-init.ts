@@ -413,25 +413,36 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
       controller: deps.runtimeController,
       getActiveGenerationId: (sessionId) =>
         deps.runtimeController.getStatus(sessionId).generationId,
-      getRunIds: (_sessionId, generationId) =>
-        deps.runRegistry
+      getRunIds: (_sessionId, generationId, delegationRunId) => {
+        const parentRunId = delegationRunId === undefined
+          ? undefined
+          : deps.runRegistry.get(delegationRunId)?.parentRunId;
+        return deps.runRegistry
           .list({ status: ['queued', 'running', 'cancelling'] })
-          .filter((run) => run.runtimeGenerationId === generationId)
-          .map((run) => run.runId),
+          .filter((run) => run.runtimeGenerationId === generationId &&
+            // A plan coordinator awaits this foreground prompt; it does not
+            // own old backend activity and cannot be joined by its own child.
+            !(run.kind === 'plan-execution' && run.runId === parentRunId))
+          .map((run) => run.runId);
+      },
       waitForRuns: async (runIds) => {
         await Promise.all(runIds.map((runId) => deps.runRegistry.join(runId)));
       },
-      compileCandidate: (sessionId, generationId, settingsRevision, excludeSeedMessageId) =>
-        deps.compileRuntimeCandidate(
-          sessionId,
-          generationId,
-          settingsRevision,
-          excludeSeedMessageId,
-        ),
+      compileCandidate: (sessionId, generationId, settingsRevision, excludeSeedMessageId, delegationRunId) => {
+        const compile = () => deps.compileRuntimeCandidate(
+          sessionId, generationId, settingsRevision, excludeSeedMessageId,
+        );
+        return delegationRunId === undefined
+          ? deps.runExecutionContext.exit(compile)
+          : deps.runExecutionContext.run(delegationRunId, compile);
+      },
       disposeGeneration: (sessionId, generationId) =>
         deps.disposeRuntimeGeneration(sessionId, generationId),
       createGeneration: (sessionId, candidate) =>
         deps.createRuntimeGeneration(sessionId, candidate),
+      onPublished: (sessionId, candidate) => {
+        deps.sessionRuntimeDelegationModes.set(sessionId, candidate.delegationMode ?? 'auto');
+      },
       rollbackGeneration: (sessionId, generationId) =>
         deps.rollbackRuntimeGeneration(sessionId, generationId),
       abortGeneration: (sessionId, generationId) =>

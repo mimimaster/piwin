@@ -24,6 +24,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { runGitCommand } from './git-command-runner.js';
 import { assertSafeRef } from './path-safety.js';
 import { applyTreeDiffToWorkspace } from './turn-changes/apply-tree-diff.js';
+import { writeWorkspaceSnapshotTree } from './turn-changes/git-snapshot.js';
 import { createTurnChangeObjectStore } from './turn-changes/object-store.js';
 
 const INTEGRATION_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
@@ -40,6 +41,8 @@ export type WorktreeIntegrationInput = {
   /** Allowed output paths (relative to project root). When set, files
    * outside this list are rejected. */
   allowedOutputPaths?: string[];
+  /** Recorded S0 came from live workspace admission (legacy records omit this). */
+  liveWorkspace?: boolean;
 };
 
 export type SnapshotIntegrationInput = {
@@ -52,6 +55,8 @@ export type SnapshotIntegrationInput = {
   /** Allowed output paths (relative to project root). When set, files
    * outside this list are rejected. */
   allowedOutputPaths?: string[];
+  /** Recorded S0 came from live workspace admission (legacy records omit this). */
+  liveWorkspace?: boolean;
 };
 
 export type WorktreeIntegrationResult = {
@@ -266,6 +271,112 @@ export async function applyChildPatchToParent(input: {
   }
 }
 
+/** New S0-based results share a scoped live-parent prepare for either candidate source. */
+async function integrateAgainstLiveWorkspace(
+  input: SnapshotIntegrationInput,
+): Promise<WorktreeIntegrationResult> {
+  const { projectPath, baseCommit, childTree } = input;
+  let changedFiles: string[] = [];
+  const directory = await mkdtemp(join(tmpdir(), 'piwin-live-apply-'));
+  try {
+    changedFiles = await diffPaths(projectPath, baseCommit, childTree);
+    const rejected = rejectDisallowedOutputPaths(changedFiles, input.allowedOutputPaths);
+    if (rejected) return rejected;
+    const applied = (integratedFiles: string[]): WorktreeIntegrationResult => ({
+      status: 'applied',
+      integratedFiles,
+      conflictedFiles: [],
+      rejectedFiles: [],
+    });
+    if (!changedFiles.length) return applied([]);
+    const live = await writeWorkspaceSnapshotTree({
+      worktreePath: projectPath,
+      paths: changedFiles,
+    });
+    const pending = await diffPaths(projectPath, live.tree, childTree, changedFiles);
+    if (!pending.length) return applied([]);
+
+    const env = { GIT_INDEX_FILE: join(directory, 'index') };
+    const patchPath = join(directory, 'candidate.patch');
+    const patch = await runGitCommand({
+      cwd: projectPath,
+      args: [
+        '--literal-pathspecs',
+        'diff',
+        '--no-renames',
+        '--no-ext-diff',
+        '--no-textconv',
+        '--binary',
+        '--full-index',
+        baseCommit,
+        childTree,
+        '--',
+        ...pending,
+      ],
+      maxBufferBytes: INTEGRATION_MAX_BUFFER_BYTES,
+    });
+    await writeFile(patchPath, patch.stdout, 'utf8');
+    await runGitCommand({ cwd: projectPath, args: ['read-tree', live.tree], env });
+    const merge = await runGitCommand({
+      cwd: projectPath,
+      args: ['apply', '--3way', '--cached', patchPath],
+      env,
+      allowFailure: true,
+      maxBufferBytes: INTEGRATION_MAX_BUFFER_BYTES,
+    });
+    if (merge.exitCode !== 0) return conflictResult(changedFiles, merge.stderr || merge.stdout);
+    const writtenTree = await runGitCommand({ cwd: projectPath, args: ['write-tree'], env });
+    const afterTree = assertSafeRef(writtenTree.stdout.trim());
+    const targets = await diffPaths(projectPath, live.tree, afterTree);
+    const rejectSideEffect = rejectDisallowedOutputPaths(targets, changedFiles);
+    if (rejectSideEffect) return rejectSideEffect;
+    const reviewed = await writeWorkspaceSnapshotTree({
+      worktreePath: projectPath,
+      parentHeadCommit: live.parentHeadCommit,
+      paths: changedFiles,
+    });
+    if (reviewed.tree !== live.tree)
+      return conflictResult(changedFiles, 'parent files changed during integration preparation');
+    const store = createTurnChangeObjectStore({ rootDir: join(directory, 'objects') });
+    const { written } = await applyTreeDiffToWorkspace({
+      workspaceRoot: projectPath,
+      beforeTree: live.tree,
+      afterTree,
+      store,
+      checkLiveBytes: true,
+    });
+    return applied(written);
+  } catch (error) {
+    return conflictResult(changedFiles, error instanceof Error ? error.message : String(error));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function diffPaths(
+  cwd: string,
+  before: string,
+  after: string,
+  scopes: readonly string[] = [],
+): Promise<string[]> {
+  const result = await runGitCommand({
+    cwd,
+    args: [
+      '--literal-pathspecs',
+      'diff',
+      '--no-renames',
+      '--name-only',
+      '-z',
+      before,
+      after,
+      '--',
+      ...scopes,
+    ],
+    maxBufferBytes: INTEGRATION_MAX_BUFFER_BYTES,
+  });
+  return result.stdout.split('\0').filter(Boolean);
+}
+
 /**
  * Integrate the child copy's changes. This is a serialized operation — the
  * caller must ensure no other integration is running concurrently.
@@ -277,6 +388,17 @@ export async function integrateWorktreeChanges(
   // caller error, not a child conflict, so it must reject instead of being
   // reported as a failed integration.
   assertSafeRef(input.baseCommit);
+  if (input.liveWorkspace) {
+    try {
+      const { tree } = await writeWorkspaceSnapshotTree({
+        worktreePath: input.worktreePath,
+        treeBaseCommit: input.baseCommit,
+      });
+      return integrateAgainstLiveWorkspace({ ...input, childTree: tree });
+    } catch (error) {
+      return conflictResult([], error instanceof Error ? error.message : String(error));
+    }
+  }
   let patch: ChildChangePatch;
   try {
     patch = await readChildPatchFromWorktree({
@@ -312,6 +434,7 @@ export async function integrateSnapshotChanges(
 ): Promise<WorktreeIntegrationResult> {
   assertSafeRef(input.baseCommit);
   assertSafeRef(input.childTree);
+  if (input.liveWorkspace) return integrateAgainstLiveWorkspace(input);
   let patch: ChildChangePatch;
   try {
     patch = await readChildPatchFromTree({

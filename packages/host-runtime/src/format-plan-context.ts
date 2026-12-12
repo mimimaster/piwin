@@ -11,7 +11,10 @@ export function formatPlanForModelContext(plan: SessionPlan): string {
     `Goal: ${plan.goal}`,
     'Steps:',
   ];
-  for (const step of plan.steps) {
+  const steps = plan.status === 'approved' || plan.status === 'executing'
+    ? plan.steps.filter((step) => step.status === 'pending' || step.status === 'active')
+    : plan.steps;
+  for (const step of steps) {
     const mark =
       step.status === 'done'
         ? '[x]'

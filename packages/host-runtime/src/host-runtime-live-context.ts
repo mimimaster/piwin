@@ -24,6 +24,7 @@ import { sessionMcpOverrideKey } from './session-mcp-overrides.js';
 import { type SessionLiveContext } from './commands/session-live-commands.js';
 
 import type { HostRuntimeKernel } from './host-runtime-kernel.js';
+import { getPlanModeSwitchBlocker } from './plan-execution-selection.js';
 import { persistAndPushAssembly } from './model-context-record.js';
 import { terminateHostRun } from './run-terminalizer.js';
 import { getSubagentSeam } from './host-runtime-subagent-tasks.js';
@@ -55,6 +56,8 @@ export function createSessionLiveContext(deps: HostRuntimeKernel): SessionLiveCo
     unsubscribers: deps.unsubscribers,
     transcriptRecorders: deps.transcriptRecorders,
     push: (message) => deps.push(message),
+    getPlanModeSwitchBlocker: (sessionId, currentRunId) =>
+      getPlanModeSwitchBlocker(deps, sessionId, currentRunId),
     pushStatus: () => deps.pushStatus(),
     requireSession: (sessionId) => deps.requireSession(sessionId),
     bindSession: (session, projectPath, sessionName, lineage) =>
@@ -192,7 +195,9 @@ export function createSessionLiveContext(deps: HostRuntimeKernel): SessionLiveCo
       else deps.runTurnPolicies.delete(runId);
     },
     getRunTurnPolicy: (runId) => deps.runTurnPolicies.get(runId),
-    prepareDelegationRuntime: (sessionId, mode) => deps.prepareDelegationRuntime(sessionId, mode),
+    getResidentDelegationMode: (sessionId) => deps.sessionRuntimeDelegationModes.get(sessionId),
+    prepareDelegationRuntime: (sessionId, mode, excludeSeedMessageId) =>
+      deps.prepareDelegationRuntime(sessionId, mode, excludeSeedMessageId),
     getRunOrchestrationScheme: (runId) => deps.runOrchestrationSchemes.get(runId),
     listKnownSubagentProfileIds: async () => {
       const config = await loadPiwinConfig(deps.options.piwinRoot);

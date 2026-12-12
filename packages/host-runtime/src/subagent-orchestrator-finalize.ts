@@ -1,4 +1,4 @@
-import type { SubagentBatchResult, SubagentTaskResult } from '@piwin/contracts';
+import { isSubagentTaskBlocked, type SubagentBatchResult, type SubagentTaskResult } from '@piwin/contracts';
 import { deriveBatchStatus } from './subagent-scheduler.js';
 import {
   combineErrors,
@@ -98,7 +98,11 @@ export async function releaseWorkspaceLeases(
   batchState: BatchState,
 ): Promise<void> {
   const releaseResults = await Promise.allSettled(
-    [...batchState.leases.values()].map((lease) => deps.workspaceService.release(lease)),
+    [...batchState.leases.entries()].map(([taskId, lease]) =>
+      deps.workspaceService.release(lease, {
+        resultFrozen: batchState.results.get(taskId)?.gitSnapshot !== undefined,
+      }),
+    ),
   );
   const releaseErrors = releaseResults.flatMap((result) =>
     result.status === 'rejected' ? [toError(result.reason)] : [],
@@ -134,8 +138,9 @@ export async function finalizeBatch(
   );
   const hasExplicitIntegrationPending = batchState.request.tasks.some(
     (task) =>
-      task.applyPolicy === 'explicit' &&
-      batchState.results.get(task.id)?.integrationStatus === 'retained',
+      batchState.results.get(task.id)?.integrationStatus === 'retained' &&
+      (task.applyPolicy === 'explicit' ||
+        isSubagentTaskBlocked(batchState.results.get(task.id)?.taskOutcome)),
   );
 
   let batchStatus: 'completed' | 'failed' | 'cancelled' | 'needs-integration' =

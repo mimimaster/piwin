@@ -89,25 +89,34 @@ describe('plan execution handoff', () => {
 
   it('runs inline to completion with a readable transcript and direct-execution instructions', async () => {
     const { runtime, sessionId, pushes, execute } = await setup();
-    const session = await runtime.ensureLiveSession(sessionId);
-    const originalPrompt = session.prompt.bind(session);
-    const prompt = vi.spyOn(session, 'prompt').mockImplementation(async (input) => {
-      const active = await runtime.handleCommand({ type: 'plan/update-step', sessionId, stepId: 'one', status: 'active' });
-      if (!active.success) throw new Error(active.error);
-      const result = await originalPrompt(input);
-      const done = await runtime.handleCommand({ type: 'plan/update-step', sessionId, stepId: 'one', status: 'done', detail: 'Mock turn and step transition verified' });
-      if (!done.success) throw new Error(done.error);
-      return result;
+    await runtime.ensureLiveSession(sessionId);
+    const activate = runtime.activateSessionRuntime.bind(runtime);
+    const received: Array<{ text: string; delegationMode?: string }> = [];
+    vi.spyOn(runtime, 'activateSessionRuntime').mockImplementation(async (...args) => {
+      const session = await activate(...args);
+      if (args[0] !== sessionId || !args[1]) return session;
+      const originalPrompt = session.prompt.bind(session);
+      vi.spyOn(session, 'prompt').mockImplementation(async (input) => {
+        received.push(input);
+        const active = await runtime.handleCommand({ type: 'plan/update-step', sessionId, stepId: 'one', status: 'active' });
+        if (!active.success) throw new Error(active.error);
+        const result = await originalPrompt(input);
+        const done = await runtime.handleCommand({ type: 'plan/update-step', sessionId, stepId: 'one', status: 'done', detail: 'Mock turn and step transition verified' });
+        if (!done.success) throw new Error(done.error);
+        return result;
+      });
+      return session;
     });
     const response = await execute();
     if (!response.success) throw new Error(response.error);
     const runId = (response.data as { runId: string }).runId;
     await vi.waitFor(() => {
       const terminal = pushes.find((push) => push.type === 'run/terminal' && push.run.runId === runId);
-      expect(terminal, JSON.stringify({ terminal, calls: prompt.mock.calls.length })).toMatchObject({ run: { status: 'completed' } });
+      expect(terminal, JSON.stringify({ terminal, calls: received.length })).toMatchObject({ run: { status: 'completed' } });
     }, { timeout: 5_000 });
-    const sent = prompt.mock.calls[0]?.[0];
+    const sent = received[0];
     expect(sent?.text).toContain('Do not spawn subagents');
+    expect(sent?.delegationMode).toBe('disabled');
     const messages = await runtime.loadTranscriptMessages(sessionId);
     const user = messages.find((message) => message.role === 'user');
     expect(extractUserFacingBody(user?.text ?? '')).toContain('执行流程回归');

@@ -32,6 +32,7 @@
 import type { EphemeralProviderSecret, WorkerProviderAuthDescriptor } from '../config/provider-auth.js';
 import type { ProviderChatApi } from '../config/config.js';
 import type { ModelRequestBody } from '../model/model-request-body.js';
+import type { SubagentTaskOutcome } from './subagent-task-outcome.js';
 export type SubagentProviderEnvelope = {
   readonly providerId: string;
   readonly protocol?: 'openai-compatible' | 'anthropic-compatible' | 'google-gemini' | 'google-vertex' | 'amazon-bedrock';
@@ -160,8 +161,18 @@ export type SubagentWorktreeWorkspaceLease = {
   readonly worktreePath: string;
   /** Allocated worktree branch. */
   readonly worktreeBranch: string;
-  /** Exact parent HEAD used as the worktree base. */
+  /**
+   * Exact commit checked out at child admission (S0): the parent workspace
+   * snapshot, or the originally recorded base on a legacy lease. Freeze,
+   * delivery and continuation always use this commit, never recovery-time HEAD.
+   */
   readonly baseCommit: string;
+  /**
+   * HEAD of the target checkout when S0 was captured. Used for parent branch
+   * bookkeeping, not as a diff base. A clean capture can equal baseCommit;
+   * legacy leases omit the field and keep their original integration semantics.
+   */
+  readonly parentHeadCommit?: string;
   /**
    * Writer-slot id when this lease came from the shared per-project slot
    * pool. Slot leases are shared across tasks: the copy is returned to the
@@ -180,7 +191,7 @@ export type SubagentWorktreeWorkspaceLease = {
  * Authoritative child result as Git objects inside the parent repository.
  *
  * `tree` is the frozen S1 tree, `commit` parents it on the lease `baseCommit`,
- * and `ref` (`refs/piwin/results/<resultId>`) keeps both reachable after the
+ * and `ref` (`refs/piwin/results/<resultId>`) keeps S0 and S1 reachable after the
  * copy is released and after the parent branch is amended or rebased.
  * Symlinks, executable bits and large blobs round-trip exactly, unlike the
  * regular-file-only CAS.
@@ -291,7 +302,7 @@ export type SubagentTaskSpec = {
    * `baseCommit` is the predecessor's lease base (not the parent's current
    * HEAD) and `tree` is the predecessor's frozen result tree.
    */
-  continuationRestore?: { baseCommit: string; tree: string };
+  continuationRestore?: { readonly baseCommit: string; readonly tree: string };
 };
 
 /**
@@ -363,6 +374,7 @@ export type SubagentInvocation = {
   childSessionId?: string;
   status: SubagentInvocationStatus;
   activity: SubagentInvocationActivity;
+  taskOutcome?: SubagentTaskOutcome;
   reviewTarget?: SubagentReviewTarget;
   reviewRef?: SubagentReviewRef;
   candidateLineageId?: string;
@@ -434,6 +446,7 @@ export const MAX_SUBAGENT_TASKS_PER_BATCH = 8 as const;
  * Per-task result after orchestration.
  */
 export type SubagentTaskResult = {
+  taskOutcome?: SubagentTaskOutcome;
   runId: string;
   taskId: string;
   childSessionId?: string;
@@ -577,6 +590,7 @@ export type SubagentTaskRunInput = {
  * Output from a task run.
  */
 export type SubagentTaskRunOutput = {
+  taskOutcome?: SubagentTaskOutcome;
   executionStatus: SubagentExecutionStatus;
   summaryStatus: SubagentSummaryStatus;
   integrationStatus: SubagentIntegrationStatus;

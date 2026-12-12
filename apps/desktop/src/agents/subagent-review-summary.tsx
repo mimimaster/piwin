@@ -162,7 +162,7 @@ function LoopRow(props: {
   const [expanded, setExpanded] = useState(false);
   const depth = reviewLoopRowDepth(props.index);
   const gate =
-    props.row.kind === 'review' || props.row.resultId === undefined
+    props.row.kind === 'review' || props.row.noChanges === true || props.result?.noChanges === true || props.row.resultId === undefined
       ? undefined
       : resolveSubagentReviewActionGate({
           loop: props.loop,

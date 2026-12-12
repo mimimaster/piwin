@@ -21,8 +21,10 @@ import type {
   ModelRef,
   SubagentBatchResult,
   SubagentExecutionStatus,
+  SubagentFailure,
   SubagentIntegrationStatus,
   SubagentSummaryStatus,
+  SubagentTaskOutcome,
   SubagentApplyPolicy,
   ChangeVersionRef,
   SubagentDeliveryIntent,
@@ -34,6 +36,7 @@ import type {
   ThinkingLevel,
 } from '@piwin/contracts';
 import { formatError } from '@piwin/contracts';
+import { mapSubagentModelPreflightError } from './subagent-model-preflight.js';
 import { isSubagentDeliveryPolicyError } from './subagent-delivery-policy.js';
 import {
   parseSubagentStartInput,
@@ -66,6 +69,8 @@ export type SubagentSpawnInput = {
 };
 
 export type SubagentSpawnResult = {
+  taskOutcome?: SubagentTaskOutcome;
+  noChanges?: boolean;
   childSessionId: string;
   batchStatus: SubagentBatchResult['status'];
   executionStatus: SubagentExecutionStatus;
@@ -75,6 +80,9 @@ export type SubagentSpawnResult = {
 };
 
 export type SubagentWaitRunObservation = {
+  verificationStatus?: 'passed' | 'failed';
+  taskOutcome?: SubagentTaskOutcome;
+  noChanges?: boolean;
   runId: string;
   invocationId?: string;
   childSessionId?: string;
@@ -86,6 +94,7 @@ export type SubagentWaitRunObservation = {
   integrationStatus: SubagentIntegrationStatus;
   summaryStatus?: SubagentSummaryStatus;
   error?: string;
+  failure?: SubagentFailure;
   resultRef?: SubagentResultRef;
   childChanges?: ChangeVersionRef;
   reviewRef?: SubagentReviewRef;
@@ -278,6 +287,8 @@ export function createSubagentRunTool(options: SubagentRunToolOptions): HostTool
           ...(signal ? { signal } : {}),
         });
       } catch (error) {
+        const preflightFailure = mapSubagentModelPreflightError(error, context.runId);
+        if (preflightFailure) return preflightFailure;
         const message = formatError(error);
         if (message.includes('subagent-unavailable-fallback-main:')) {
           return {
@@ -325,6 +336,9 @@ export function createSubagentRunTool(options: SubagentRunToolOptions): HostTool
       try {
         const mergeResult = await options.seam.merge(spawnResult.childSessionId);
         const preview = mergeResult.summaryPreview ?? '(no summary)';
+        const outcome = spawnResult.taskOutcome;
+        const outcomeDetail = outcome ? `
+Task: ${outcome.status}${outcome.reason ? `: ${outcome.reason}` : ''}` : '';
         if (spawnResult.batchStatus !== 'completed') {
           const statusDetail =
             `batch=${spawnResult.batchStatus}, execution=${spawnResult.executionStatus}, ` +
@@ -341,13 +355,15 @@ export function createSubagentRunTool(options: SubagentRunToolOptions): HostTool
             code,
             message:
               `subagent did not complete successfully (${statusDetail}, ` +
-              `childSessionId=${spawnResult.childSessionId}):\n${preview}${failureDetail}`,
+              `childSessionId=${spawnResult.childSessionId}):\n${preview}${outcomeDetail}${failureDetail}`,
             details: {
               childSessionId: spawnResult.childSessionId,
               runId: context.runId,
               batchStatus: spawnResult.batchStatus,
               executionStatus: spawnResult.executionStatus,
               integrationStatus: spawnResult.integrationStatus,
+              ...(outcome ? { taskOutcome: outcome } : {}),
+              ...(spawnResult.noChanges ? { noChanges: true } : {}),
               ...(spawnResult.worktreePath ? { worktreePath: spawnResult.worktreePath } : {}),
             },
             retryable: false,
@@ -355,12 +371,12 @@ export function createSubagentRunTool(options: SubagentRunToolOptions): HostTool
           };
         }
         const prefix = mergeResult.alreadyMerged
-          ? 'subagent completed (summary from prior merge)'
-          : 'subagent completed';
+          ? 'subagent run finished (prior report)'
+          : 'subagent run finished';
         const warning = spawnResult.error ? `\nWarning: ${spawnResult.error}` : '';
         return {
           ok: true,
-          output: `${prefix} (childSessionId=${spawnResult.childSessionId}):\n${preview}${warning}`,
+          output: `${prefix} (childSessionId=${spawnResult.childSessionId}):\n${preview}${outcomeDetail}${warning}`,
           details: {
             childSessionId: spawnResult.childSessionId,
             runId: context.runId,
@@ -368,6 +384,8 @@ export function createSubagentRunTool(options: SubagentRunToolOptions): HostTool
             batchStatus: spawnResult.batchStatus,
             executionStatus: spawnResult.executionStatus,
             integrationStatus: spawnResult.integrationStatus,
+            ...(outcome ? { taskOutcome: outcome } : {}),
+            ...(spawnResult.noChanges ? { noChanges: true } : {}),
             ...(spawnResult.error ? { warning: spawnResult.error } : {}),
           },
         };

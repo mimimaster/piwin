@@ -14,7 +14,12 @@ import { getPiwinGeneralWorkspacePath, getPiwinRoot, getPiwinSessionIndexPath } 
 import { SubagentOrchestrator } from './subagent-orchestrator.js';
 import { planSubagentSpawn } from './subagent-lifecycle-service.js';
 import { resolveSubagentProfiles } from './subagent-profile-resolver.js';
-import { resolveChatModel } from './resolve-chat-model.js';
+import {
+  subagentModelPreflightsFor,
+  SubagentModelPreflightError,
+  unavailableSubagentModel,
+  type SubagentModelRoute,
+} from './subagent-model-preflight.js';
 import type { SubagentDeliveryPolicySource } from './subagent-delivery-policy.js';
 import type { SubagentRunSeam } from './subagent-run-tool.js';
 import { createSubagentControlSeam, type SubagentControlDeps } from './host-runtime-subagent-start.js';
@@ -36,7 +41,7 @@ import {
   prepareRetainedSubagentContinuation,
 } from './subagent-continuation-prep.js';
 import { resolveFusionSidekickLane } from './fusion-sidekick-lane.js';
-import { resolveSubagentBaseCommit } from './subagent-base-checkout.js';
+import { resolveSubagentBaseTarget } from './subagent-base-checkout.js';
 import { discardSubagentResultForLead } from './subagent-result-discard.js';
 import { resolveSubagentParentLocation } from './subagent-parent-scope.js';
 import { handleSessionLiveCommand } from './commands/session-live-commands.js';
@@ -174,7 +179,7 @@ export function getSubagentSeam(
       result,
       messageId,
     );
-    if (!alreadyMerged) {
+    if (!alreadyMerged && result.summaryPreview?.trim()) {
       deps.push({
         type: 'subagent/merged',
         parentSessionId: sessionId,
@@ -236,7 +241,7 @@ export function getSubagentSeam(
             message: `fusion sidekick ${laneId} cannot continue; starting a fresh sidekick: ${formatError(error)}`,
           });
         },
-        () => resolveParentBaseCommit(deps, parentSessionId, request.baseBranch),
+        () => resolveParentBaseTarget(deps, parentSessionId, request.baseBranch),
       ),
   };
   const seam = createSubagentControlSeam(controlDeps, sessionId);
@@ -400,11 +405,11 @@ export function getSubagentSeam(
  * the workspace service's resolution so a retained lane is compared against
  * the same base a fresh child would get.
  */
-async function resolveParentBaseCommit(
+async function resolveParentBaseTarget(
   deps: HostRuntimeKernel,
   parentSessionId: string,
   baseBranch: string | undefined,
-): Promise<string> {
+) {
   const rootDir = getPiwinRoot(deps.options.piwinRoot);
   const parentRecord = await getSessionRecord(getPiwinSessionIndexPath(rootDir), parentSessionId);
   if (!parentRecord) {
@@ -415,7 +420,7 @@ async function resolveParentBaseCommit(
     'worktree',
     getPiwinGeneralWorkspacePath(rootDir),
   );
-  return resolveSubagentBaseCommit({
+  return resolveSubagentBaseTarget({
     projectPath: workspacePath,
     ...(baseBranch ? { baseBranch } : {}),
     ...(parentRecord.workingDirectory ? { workingDirectory: parentRecord.workingDirectory } : {}),
@@ -454,6 +459,7 @@ export async function prepareSubagentBatch(
     .filter((skill) => skill.enabled)
     .map((skill) => skill.id);
 
+  let resolveAccounts: ReturnType<NonNullable<typeof deps.subscriptionAuth>['chatResolveInput']> | undefined;
   const tasks = await Promise.all(request.tasks.map(async (task) => {
     const planned = planSubagentSpawn({
       config,
@@ -480,6 +486,13 @@ export async function prepareSubagentBatch(
       enabledSkillIds,
     });
     if ('error' in planned) {
+      if (planned.code === 'subagent-model-unavailable') {
+        throw new SubagentModelPreflightError(
+          planned.code,
+          `${planned.error}; choose an enabled chat model in Settings. Do not retry unchanged.`,
+          source === 'model-tool' && task.role ? 'role-bound' : 'explicit',
+        );
+      }
       const detail = planned.code ? `${planned.code}: ${planned.error}` : planned.error;
       throw new Error(`subagent task ${task.id}: ${detail}`);
     }
@@ -492,19 +505,29 @@ export async function prepareSubagentBatch(
       profiles.find((profile) => profile.id === planned.snapshot.profileId)?.isolation !== 'worktree'
         ? freehandModel
         : undefined;
-    const resolvedFreehandModel = configuredModel
-      ? resolveChatModel(
-          { providers: config.providers },
-          configuredModel,
-          await deps.subscriptionAuth?.chatResolveInput(),
-        )
+    const selected = planned.snapshot.model ?? configuredModel;
+    const route: SubagentModelRoute = configuredModel
+      ? 'freehand-readonly'
+      : source === 'model-tool' && task.role
+        ? 'role-bound'
+        : 'explicit';
+    // Read current auth at every admission, but once within a batch. No
+    // provider request is made here; rate limits remain a runtime failure.
+    const resolved = selected
+      ? subagentModelPreflightsFor(deps.options).lookup({
+          parentRunId: task.parentRunId ?? deps.runExecutionContext.getStore(),
+          route,
+          config,
+          accounts: await (resolveAccounts ??=
+            deps.subscriptionAuth?.chatResolveInput() ?? Promise.resolve({ accounts: [] })),
+          ref: selected,
+        })
       : undefined;
-    if (configuredModel && !resolvedFreehandModel) {
-      throw new Error(
-        `freehand read-only subagent model "${configuredModel.providerId}/${configuredModel.modelId}" is unavailable; choose an enabled chat model in Settings`,
-      );
-    }
-    const model = planned.snapshot.model ?? resolvedFreehandModel?.ref ?? parentModel;
+    if (selected && !resolved) throw unavailableSubagentModel(selected, route);
+    // Preserve caller/profile ModelRef representation. Only the read-only
+    // default historically needed normalization here; dispatch freezes the
+    // resolved provider used by the child.
+    const model = planned.snapshot.model ?? resolved?.ref ?? parentModel;
     return {
       ...task,
       ...(task.role ? { role: task.role } : {}),

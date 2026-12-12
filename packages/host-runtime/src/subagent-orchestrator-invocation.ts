@@ -5,6 +5,7 @@ import {
   type SubagentInvocationStatus,
   type SubagentInvocationUsage,
   type SubagentTaskResult,
+  type SubagentTaskOutcome,
   type SubagentTaskSpec,
 } from '@piwin/contracts';
 import {
@@ -34,6 +35,7 @@ export async function recordTaskResult(
     await updateInvocation(deps, batchState, task, {
       status: invocationStatusForResult(result),
       activity: invocationActivityForResult(result),
+      ...(result.taskOutcome ? { taskOutcome: result.taskOutcome } : {}),
       ...(result.childSessionId ? { childSessionId: result.childSessionId } : {}),
     });
   }
@@ -55,6 +57,7 @@ export async function updateInvocation(
     status: SubagentInvocationStatus;
     activity: SubagentInvocationActivity;
     childSessionId?: string;
+    taskOutcome?: SubagentTaskOutcome;
     /** Host-measured counters; omitted keeps the current ones. */
     usage?: SubagentInvocationUsage;
   },
@@ -63,11 +66,14 @@ export async function updateInvocation(
   if (!invocationId) return;
   const current = batchState.invocations.get(invocationId);
   const usage = update.usage ?? current?.usage;
+  const taskOutcome = update.taskOutcome ?? current?.taskOutcome;
   if (
     current &&
     current.status === update.status &&
     invocationActivityKey(current.activity) === invocationActivityKey(update.activity) &&
     (update.childSessionId === undefined || current.childSessionId === update.childSessionId) &&
+    current.taskOutcome?.status === taskOutcome?.status &&
+    current.taskOutcome?.reason === taskOutcome?.reason &&
     subagentUsageEquals(current.usage, usage)
   ) {
     return;
@@ -97,6 +103,7 @@ export async function updateInvocation(
         : {}),
     status: update.status,
     activity: update.activity,
+    ...(taskOutcome ? { taskOutcome } : {}),
     ...(usage ? { usage: { ...usage } } : {}),
     revision: (current?.revision ?? 0) + 1,
     createdAt: current?.createdAt ?? now,

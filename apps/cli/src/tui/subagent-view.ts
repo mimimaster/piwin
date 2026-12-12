@@ -1,4 +1,5 @@
 import type { SelectItem } from '@earendil-works/pi-tui';
+import { describeTaskOutcome } from './subagent-run-view.js';
 import type { SessionSummary, SubagentResultSummary } from '@piwin/contracts';
 
 /**
@@ -59,6 +60,7 @@ export function describeSubagents(
 /** A result whose changes are neither in the workspace nor explicitly set aside. */
 export function needsDecision(result: SubagentResultSummary): boolean {
   return (
+    result.noChanges !== true &&
     result.childChanges !== null &&
     (result.integrationStatus === 'pending' ||
       result.integrationStatus === 'conflict' ||
@@ -74,10 +76,13 @@ export function subagentItems(
   return children.map((child) => {
     const result = latestResultFor(child.sessionId, results);
     const state = [
-      child.subagentStatus === undefined ? undefined : CHILD_STATUS[child.subagentStatus],
+      describeTaskOutcome(result?.taskOutcome) ?? (child.subagentStatus === undefined ? undefined : CHILD_STATUS[child.subagentStatus]),
+      result?.summaryStatus === 'merged' ? '已报告' : undefined,
+      result?.noChanges === true ? '无代码改动' : undefined,
       result === undefined ? undefined : INTEGRATION[result.integrationStatus],
       result?.reviewStatus === 'changes-requested' ? '评审要求修改' : undefined,
       result?.reviewStatus === 'approved' ? '评审通过' : undefined,
+      result?.integrationStatus === 'applied' && !result.latestVerification ? '未提交验证' : undefined,
     ].filter((part): part is string => part !== undefined);
     return {
       value: child.sessionId,

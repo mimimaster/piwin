@@ -19,7 +19,7 @@ import {
 function createWorktreeLease(
   worktreePath: string,
   parentRepoPath = '/tmp/project',
-): SubagentWorkspaceLease {
+): Extract<SubagentWorkspaceLease, { mode: 'worktree' }> {
   return {
     mode: 'worktree',
     cwd: worktreePath,
@@ -84,6 +84,38 @@ function createSuccessIntegration(changedFiles: string[]): WorktreeIntegrationFu
 }
 
 describe('SubagentIntegrationCoordinator', () => {
+  it('settles a frozen zero-diff result without reserving or applying writes', async () => {
+    const integrateWorktree = vi.fn(createSuccessIntegration([]));
+    const removeWorktree = vi.fn().mockResolvedValue(undefined);
+    const coordinator = createSubagentIntegrationCoordinator({
+      integrateWorktree,
+      isBaseClean: vi.fn().mockResolvedValue(true),
+      removeWorktree,
+    });
+    const lease = createWorktreeLease('/tmp/copy');
+    const base = createFrozenTaskResult('task-unchanged');
+    const result: SubagentTaskResult = {
+      ...base,
+      noChanges: true,
+      gitSnapshot: { tree: 'abc', commit: 'def', ref: 'refs/piwin/results/res-1' },
+      taskOutcome: { status: 'blocked', reason: 'unavailable' },
+    };
+    const settled = await coordinator.settleUnchanged?.(result, lease, false);
+    expect(settled).toMatchObject({
+      executionStatus: 'completed',
+      integrationStatus: 'not-requested',
+      resultRef: FROZEN_RESULT_REF,
+      taskOutcome: result.taskOutcome,
+      changedFiles: [],
+      copyState: 'removed',
+    });
+    expect(integrateWorktree).not.toHaveBeenCalled();
+    expect(removeWorktree).toHaveBeenCalledOnce();
+    const shared = await coordinator.settleUnchanged?.(result, { ...lease, slotId: 'slot-1' }, false);
+    expect(shared?.copyState).toBe('released');
+    expect(removeWorktree).toHaveBeenCalledOnce();
+  });
+
   it('refuses a later apply of a shared-slot result that has no frozen snapshot', async () => {
     const integrateWorktree = vi.fn(createSuccessIntegration(['src/a.ts']));
     const coordinator = createSubagentIntegrationCoordinator({

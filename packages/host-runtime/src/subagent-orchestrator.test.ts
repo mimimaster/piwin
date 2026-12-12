@@ -172,6 +172,7 @@ function createDeferred<T = void>(): {
 }
 
 function makeFakeBackend(options: {
+  taskOutcome?: SubagentTaskRunOutput['taskOutcome'];
   delayMs?: number;
   waitFor?: Promise<void>;
   failTaskIds?: Set<string>;
@@ -237,6 +238,7 @@ function makeFakeBackend(options: {
         summaryStatus: 'not-requested',
         integrationStatus: options.integrationStatus ?? 'not-requested',
         childSessionId: `child-${task.id}`,
+        ...(options.taskOutcome ? { taskOutcome: options.taskOutcome } : {}),
         ...(failed ? { error: 'fake failure' } : {}),
       };
       return output;
@@ -1064,6 +1066,38 @@ describe('SubagentOrchestrator', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it.each([true, false])('does not auto-apply a blocked task (zero diff: %s)', async (noChanges) => {
+    const backend = makeFakeBackend({
+      integrationStatus: 'pending',
+      taskOutcome: { status: 'blocked', reason: 'SDK missing' },
+    });
+    const coordinator = makeFakeIntegrationCoordinator();
+    const integrate = vi.spyOn(coordinator, 'integrate');
+    const { push } = makePushCollector();
+    const orchestrator = new SubagentOrchestrator({
+      taskRunner: backend.taskRunner,
+      workspaceService: backend.workspaceService,
+      prepareTask: backend.prepareTask,
+      runRegistry: new RunRegistry(),
+      integrationCoordinator: coordinator,
+      freezeChildResult: async ({ result }) => ({ ...result, noChanges }),
+      push,
+      getRuntimeGenerationId: () => RUNTIME_GENERATION_ID,
+    });
+    const result = await orchestrator.runBatch(makeBatch([
+      makeTask({ id: 'a', isolationOverride: 'worktree', applyPolicy: 'auto' }),
+      makeTask({ id: 'b', dependsOn: ['a'] }),
+    ]));
+    expect(integrate).not.toHaveBeenCalled();
+    expect(backend.startedTasks).toEqual(['a']);
+    expect(result.status).toBe(noChanges ? 'failed' : 'needs-integration');
+    expect(result.results[0]).toMatchObject({
+      executionStatus: 'completed',
+      taskOutcome: { status: 'blocked', reason: 'SDK missing' },
+      integrationStatus: noChanges ? 'not-requested' : 'retained',
+    });
   });
 
   describe('result with no changes', () => {

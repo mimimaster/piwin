@@ -57,14 +57,20 @@ export type { PlannedFileOp } from './turn-changes/operation-plan.js';
 export { runTurnChangeOperation } from './turn-changes/operation-runner.js';
 export type { TurnChangeOperationRunResult } from './turn-changes/operation-runner.js';
 export { collectMismatchedPaths, precheckTurnChangeOperation } from './turn-changes/precheck.js';
-export type { TurnChangePrecheckReason, TurnChangePrecheckResult } from './turn-changes/precheck.js';
+export type {
+  TurnChangePrecheckReason,
+  TurnChangePrecheckResult,
+} from './turn-changes/precheck.js';
 export { findIndexBlockedPaths } from './turn-changes/git-safety.js';
 export {
   createTurnChangeStorageBudget,
   DEFAULT_TURN_CHANGE_STORAGE_BUDGET_BYTES,
 } from './turn-changes/storage-budget.js';
 export type { TurnChangeStorageBudget } from './turn-changes/storage-budget.js';
-export { exportTurnChangeBackup, TurnChangeBackupExportError } from './turn-changes/export-backup.js';
+export {
+  exportTurnChangeBackup,
+  TurnChangeBackupExportError,
+} from './turn-changes/export-backup.js';
 export type {
   TurnChangeBackupExportRefusal,
   TurnChangeBackupManifest,
@@ -159,10 +165,7 @@ export {
   resolveOpenGitWorkspacePath,
 } from './same-repository.js';
 
-export {
-  gitRepositoryIdFromCommonDir,
-  readGitWorkspaceListing,
-} from './workspace-listing.js';
+export { gitRepositoryIdFromCommonDir, readGitWorkspaceListing } from './workspace-listing.js';
 export type { GitWorkspaceListing } from './workspace-listing.js';
 
 export {
@@ -171,11 +174,7 @@ export {
   parseNameStatus,
   mergeDiffSummaryFiles,
 } from './diff-summary.js';
-export type {
-  ReadGitDiffSummaryOptions,
-  GitNumstatRow,
-  GitNameStatusRow,
-} from './diff-summary.js';
+export type { ReadGitDiffSummaryOptions, GitNumstatRow, GitNameStatusRow } from './diff-summary.js';
 
 export { readGitFileDiff, countPatchStats } from './file-diff.js';
 export type { ReadGitFileDiffOptions } from './file-diff.js';
@@ -198,13 +197,7 @@ export {
 } from './mutation-policy.js';
 export type { GitMutationPolicyEvaluation } from './mutation-policy.js';
 
-export {
-  stagePaths,
-  unstagePaths,
-  commitChanges,
-  createBranch,
-  checkoutRef,
-} from './mutations.js';
+export { stagePaths, unstagePaths, commitChanges, createBranch, checkoutRef } from './mutations.js';
 
 export { createGitService } from './git-service.js';
 export type { GitService } from './git-service.js';
@@ -246,8 +239,15 @@ export type {
 
 export {
   writeWorktreeResultTree,
+  writeWorkspaceSnapshotTree,
+  captureWorkspaceSnapshot,
   commitResultSnapshot,
   deleteResultSnapshotRef,
   checkoutWorktreeTree,
   resultSnapshotRefName,
+} from './turn-changes/git-snapshot.js';
+export type {
+  WorkspaceSnapshot,
+  WorkspaceSnapshotInput,
+  WorkspaceSnapshotTree,
 } from './turn-changes/git-snapshot.js';

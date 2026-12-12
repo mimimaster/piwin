@@ -92,6 +92,7 @@ export function terminalizePersistedInvocation(
     ...invocation,
     ...(result.childSessionId ? { childSessionId: result.childSessionId } : {}),
     status: invocationStatusForResult(result),
+    ...(result.taskOutcome ? { taskOutcome: result.taskOutcome } : {}),
     activity: invocationActivityForResult(result),
     revision: invocation.revision + 1,
     updatedAt,
@@ -130,6 +131,8 @@ export function isPersistedSubagentStateCurrent(input: {
     lifecycle?.executionStatus !== repair.result.executionStatus ||
     lifecycle.summaryStatus !== repair.result.summaryStatus ||
     lifecycle.integrationStatus !== repair.result.integrationStatus ||
+    lifecycle.taskOutcome?.status !== repair.result.taskOutcome?.status ||
+    lifecycle.taskOutcome?.reason !== repair.result.taskOutcome?.reason ||
     child.subagentStatus !== subagentSessionStatusForResult(repair.result)
   ) {
     return false;
@@ -137,6 +140,8 @@ export function isPersistedSubagentStateCurrent(input: {
   if (invocation === undefined) return true;
   return (
     invocation.status === invocationStatusForResult(repair.result) &&
+    invocation.taskOutcome?.status === repair.result.taskOutcome?.status &&
+    invocation.taskOutcome?.reason === repair.result.taskOutcome?.reason &&
     invocation.activity.kind === invocationActivityForResult(repair.result).kind &&
     invocation.childSessionId === repair.result.childSessionId
   );

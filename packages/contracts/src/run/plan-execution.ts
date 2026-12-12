@@ -29,11 +29,31 @@ export type PlanExecutionRequest = {
   approveDraft?: boolean;
 };
 
+/** A durable choice made by a plan-specific UI; labels are not protocol values. */
+export type PlanExecutionSelection = {
+  sessionId: string;
+  planId: string;
+  expectedRevision: number;
+  mode: PlanExecutionMode;
+};
+
+export type PlanStepActor = {
+  stepId: string;
+  actor: 'inline' | 'subagent';
+  runId?: string;
+  childSessionId?: string;
+};
+
 /** 计划执行的实时状态，记录关联的父 Run、当前步骤、派生的子会话 ID 列表及结束汇总。 */
 export type PlanExecutionState = {
   sessionId: string;
   planId: string;
+  /** Current effective mode. */
   mode: PlanExecutionMode;
+  /** Original request, retained across fallback, retry and mode switches. */
+  requestedMode?: PlanExecutionMode;
+  /** Last known implementation actor per step; legacy plans can omit this. */
+  stepActors?: PlanStepActor[];
   status: PlanExecutionStatus;
   /** Source RunRegistry parent for this execution. */
   runId?: string;

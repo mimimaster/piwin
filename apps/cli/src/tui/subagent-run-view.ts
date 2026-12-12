@@ -1,9 +1,11 @@
+import { stripVTControlCharacters } from 'node:util';
 import { truncateToWidth } from '@earendil-works/pi-tui';
 import type {
   SubagentControlDisplay,
   SubagentControlRunDisplay,
   SubagentInvocation,
   SubagentInvocationActivity,
+  SubagentTaskOutcome,
 } from '@piwin/contracts';
 import { formatElapsed } from './status-line.js';
 import { style } from './tui-style.js';
@@ -22,6 +24,7 @@ export type LiveSubagentRun = {
   title?: string;
   task: string;
   status: SubagentInvocation['status'];
+  taskOutcome?: SubagentTaskOutcome;
   activity: string;
   /** Host-measured counters; absent on older Hosts. */
   toolCalls?: number;
@@ -54,7 +57,7 @@ export function describeActivity(activity: SubagentInvocationActivity): string {
     case 'permission':
       return `需要确认：${activity.action}`;
     case 'completed':
-      return activity.summary ?? '已完成';
+      return activity.summary ?? '运行已结束';
     case 'needs-integration':
       return activity.message ?? '结果待处理';
     case 'failed':
@@ -83,6 +86,7 @@ export function toLiveRun(invocation: SubagentInvocation, previous?: LiveSubagen
     ...(invocation.title === undefined ? {} : { title: invocation.title }),
     task: invocation.task,
     status: invocation.status,
+    ...(invocation.taskOutcome ? { taskOutcome: invocation.taskOutcome } : {}),
     activity: describeActivity(invocation.activity),
     ...(usage === undefined ? {} : { toolCalls: usage.toolCalls, totalTokens: usage.totalTokens }),
     ...(summary === undefined || summary.trim().length === 0 ? {} : { summary: summary.trim() }),
@@ -107,7 +111,15 @@ export const SUBAGENT_ROW_ICON: Record<string, string> = {
 };
 
 function needsDecision(run: SubagentControlRunDisplay): boolean {
-  return run.integrationStatus === 'pending' || run.integrationStatus === 'conflict' || run.integrationStatus === 'failed';
+  return run.noChanges !== true && (run.integrationStatus === 'pending' || run.integrationStatus === 'conflict' || run.integrationStatus === 'failed');
+}
+
+export function describeTaskOutcome(outcome: SubagentTaskOutcome | undefined): string | undefined {
+  if (outcome?.status !== 'blocked' && outcome?.status !== 'escalate') return undefined;
+  const title = outcome.status === 'blocked' ? '任务受阻' : '需要上级处理';
+  const reason = stripVTControlCharacters(outcome.reason ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  return reason ? `${title}：${reason}` : title;
 }
 
 export function elapsedOf(live: LiveSubagentRun | undefined, now: number): number | undefined {
@@ -126,10 +138,11 @@ export function renderSubagentSingleRow(
   expanded: boolean,
   now = Date.now(),
 ): string[] {
-  const icon = SUBAGENT_ROW_ICON[live?.status ?? 'queued'] ?? '·';
+  const verdict = describeTaskOutcome(live?.taskOutcome);
+  const icon = SUBAGENT_ROW_ICON[verdict ? 'needs-integration' : (live?.status ?? 'queued')] ?? '·';
   const elapsed = elapsedOf(live, now);
   const running = live?.endedAt === undefined;
-  const activity = (running ? live?.step : undefined) ?? live?.activity ?? '已派出';
+  const activity = verdict ?? (running ? live?.step : undefined) ?? live?.activity ?? '已派出';
   const detail = [activity, elapsed === undefined ? undefined : formatElapsed(elapsed)]
     .filter((part): part is string => part !== undefined)
     .join(' · ');
@@ -167,7 +180,7 @@ export function renderSubagentControl(
     const waiting = control as Extract<SubagentControlDisplay, { phase: 'waiting' | 'waited' }>;
     const running = waiting.total - waiting.completed - waiting.failed - control.cancelled;
     const counts = [
-      `${waiting.completed} 完成`,
+      `${waiting.completed} 运行结束`,
       running > 0 ? `${running} 运行中` : undefined,
       waiting.failed > 0 ? `${waiting.failed} 失败` : undefined,
       control.cancelled > 0 ? `${control.cancelled} 取消` : undefined,
@@ -179,13 +192,28 @@ export function renderSubagentControl(
     const live = lives[index];
     const branch = index === runs.length - 1 ? '└' : '├';
     const pending = needsDecision(run);
-    const status = pending ? 'needs-integration' : (live?.status ?? run.executionStatus);
+    const verdict = describeTaskOutcome(run.taskOutcome ?? live?.taskOutcome);
+    const status = pending || verdict ? 'needs-integration' : (live?.status ?? run.executionStatus);
     const icon = SUBAGENT_ROW_ICON[status] ?? '·';
     const title = run.title ?? live?.title ?? run.runId.slice(0, 8);
     const runElapsed = elapsedOf(live, now);
-    const activity = pending
-      ? style.yellow('结果待处理 · /subagents')
-      : style.gray(live?.activity ?? run.activity ?? run.summaryPreview ?? '');
+    const labels = [
+      verdict,
+      pending ? '结果待处理 · /subagents' : undefined,
+      run.integrationStatus === 'applied' ? '已应用' : undefined,
+      run.summaryStatus === 'merged' ? '已报告' : undefined,
+      run.noChanges === true ? '无代码改动' : undefined,
+      run.reviewDecision === 'blocked' ? '评审阻止' : undefined,
+      run.reviewDecision === 'changes-requested' ? '评审要求修改' : undefined,
+      run.reviewDecision === 'approved' ? '评审通过' : undefined,
+      run.verificationStatus === 'passed' ? '验证通过' : undefined,
+      run.verificationStatus === 'failed' ? '验证失败' : undefined,
+      run.integrationStatus === 'applied' && !run.verificationStatus ? '暂无验证结果' : undefined,
+    ].filter(Boolean);
+    const activityText = labels.length > 0
+      ? labels.join(' · ')
+      : live?.activity ?? run.activity ?? run.summaryPreview ?? '';
+    const activity = pending || verdict ? style.yellow(activityText) : style.gray(activityText);
     const tail = runElapsed === undefined ? '' : style.gray(` · ${formatElapsed(runElapsed)}`);
     lines.push(truncateToWidth(`   ${style.gray(branch)} ${icon} ${title}  ${activity}${tail}`, width));
     if (expanded && run.summaryPreview !== undefined && run.summaryPreview.trim().length > 0) {

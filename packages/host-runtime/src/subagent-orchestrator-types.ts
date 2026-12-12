@@ -25,7 +25,10 @@ export type SubagentWorkspaceService = {
     task: SubagentTaskSpec,
     options?: { signal?: AbortSignal },
   ): Promise<SubagentWorkspaceLease>;
-  release(lease: SubagentWorkspaceLease): Promise<void>;
+  release(
+    lease: SubagentWorkspaceLease,
+    options?: { resultFrozen?: boolean },
+  ): Promise<void>;
 };
 
 /** Optional durable run manifest store. */

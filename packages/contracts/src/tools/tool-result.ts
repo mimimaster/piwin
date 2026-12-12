@@ -137,6 +137,8 @@ export type ToolResultErrorCode =
   | 'subagent-cancelled'
   | 'subagent-unavailable'
   | 'subagent-unavailable-fallback-main'
+  | 'subagent-model-unavailable'
+  | 'subagent-credentials-unavailable'
   | 'subagent-delegation-disabled'
   | 'review-target-not-found'
   | 'review-target-forbidden'

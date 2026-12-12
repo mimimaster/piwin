@@ -427,6 +427,14 @@ export function isSafeRemoteCommand(command: HostCommand): boolean {
       return false;
     case 'plan/get':
       return isSafeRemoteId(command.sessionId);
+    case 'plan/select-mode':
+      return (
+        isSafeRemoteId(command.request.sessionId) &&
+        isSafeRemoteId(command.request.planId) &&
+        (command.request.mode === 'inline' || command.request.mode === 'subagent-driven') &&
+        Number.isSafeInteger(command.request.expectedRevision) &&
+        command.request.expectedRevision >= 0
+      );
     case 'plan/execute':
       return (
         isSafeRemoteId(command.request.sessionId) &&

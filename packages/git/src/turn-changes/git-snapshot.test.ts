@@ -1,15 +1,28 @@
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  truncate,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runGitCommand } from '../git-command-runner.js';
+import * as gitCommands from '../git-command-runner.js';
 import { createWorktree, removeWorktree } from '../worktree.js';
 import {
+  captureWorkspaceSnapshot,
   checkoutWorktreeTree,
   commitResultSnapshot,
   deleteResultSnapshotRef,
   resultSnapshotRefName,
+  writeWorkspaceSnapshotTree,
   writeWorktreeResultTree,
 } from './git-snapshot.js';
 import { integrateSnapshotChanges, integrateWorktreeChanges } from '../worktree-integration.js';
@@ -89,6 +102,223 @@ describe('workspace snapshot for a detached worktree', () => {
     expect(await git(projectPath, ['ls-files', '--stage'])).toBe(indexBefore);
     // Ref removed, yet the branch keeps the snapshot commit reachable.
     expect(await git(worktree.worktreePath, ['rev-parse', 'HEAD'])).toBe(snapshot.commit);
+  });
+});
+
+describe('live workspace baseline snapshot', () => {
+  it('captures final disk bytes on a private ref, without changing HEAD, index, or the checkout', async () => {
+    const { projectPath } = await createRepository('live-dirty');
+    const head = await git(projectPath, ['rev-parse', 'HEAD']);
+    await writeFile(join(projectPath, 'a.txt'), 'staged-a\n');
+    await git(projectPath, ['add', 'a.txt']);
+    await writeFile(join(projectPath, 'a.txt'), 'staged-a\nunstaged-a\n');
+    await rm(join(projectPath, 'old.txt'));
+    await mkdir(join(projectPath, 'packages', 'sdk'), { recursive: true });
+    await writeFile(join(projectPath, 'packages', 'sdk', 'index.ts'), 'export const sdk = 1;\n');
+    await writeFile(join(projectPath, '.gitignore'), '*.ignored\n');
+    await writeFile(join(projectPath, 'forced.ignored'), 'staged but outside snapshot policy\n');
+    await git(projectPath, ['add', '-f', 'forced.ignored']);
+    await writeFile(join(projectPath, '.env.local'), 'SYNTHETIC_KEY=not-a-secret\n');
+    const secretOid = await git(projectPath, ['hash-object', '--no-filters', '.env.local']);
+    const indexPath = await git(projectPath, [
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-path',
+      'index',
+    ]);
+    const stagedTree = await git(projectPath, ['write-tree']);
+    const indexBefore = await readFile(indexPath);
+
+    const snapshot = await captureWorkspaceSnapshot({
+      worktreePath: projectPath,
+      snapshotId: 'live-dirty',
+    });
+    expect(snapshot.parentHeadCommit).toBe(head);
+    expect(snapshot.commit).not.toBe(head);
+    expect(snapshot.ref).toBe(resultSnapshotRefName('live-dirty'));
+    expect(await git(projectPath, ['rev-parse', `${snapshot.commit}^`])).toBe(head);
+    expect(await git(projectPath, ['rev-parse', `${snapshot.ref}^{tree}`])).toBe(snapshot.tree);
+    expect(await git(projectPath, ['show', `${snapshot.tree}:a.txt`])).toBe('staged-a\nunstaged-a');
+    expect(await git(projectPath, ['show', `${snapshot.tree}:packages/sdk/index.ts`])).toBe(
+      'export const sdk = 1;',
+    );
+    const paths = (await git(projectPath, ['ls-tree', '-r', '--name-only', snapshot.tree])).split(
+      '\n',
+    );
+    expect(paths).toEqual(['.gitignore', 'a.txt', 'packages/sdk/index.ts', 'script.sh']);
+    await expect(git(projectPath, ['cat-file', '-e', secretOid])).rejects.toThrow();
+    expect(await git(projectPath, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(await readFile(indexPath)).toEqual(indexBefore);
+    expect(await git(projectPath, ['write-tree'])).toBe(stagedTree);
+    expect(await readFile(join(projectPath, 'a.txt'), 'utf8')).toBe('staged-a\nunstaged-a\n');
+    await expect(readFile(join(projectPath, 'old.txt'), 'utf8')).rejects.toThrow();
+    await deleteResultSnapshotRef({ repoPath: projectPath, resultId: 'live-dirty' });
+    expect(await git(projectPath, ['for-each-ref', 'refs/piwin'])).toBe('');
+  });
+
+  it('reuses a clean HEAD, rejects stale tips, and does not overwrite an existing anchor', async () => {
+    const { projectPath } = await createRepository('live-clean');
+    const head = await git(projectPath, ['rev-parse', 'HEAD']);
+    const tree = await git(projectPath, ['rev-parse', 'HEAD^{tree}']);
+    await expect(
+      captureWorkspaceSnapshot({ worktreePath: projectPath, snapshotId: 'unused' }),
+    ).resolves.toEqual({
+      tree,
+      commit: head,
+      parentHeadCommit: head,
+      ref: null,
+    });
+    await expect(
+      writeWorkspaceSnapshotTree({
+        worktreePath: projectPath,
+        parentHeadCommit: '0'.repeat(head.length),
+      }),
+    ).rejects.toThrow('HEAD changed');
+    await writeFile(join(projectPath, 'a.txt'), 'first edit\n');
+    const first = await captureWorkspaceSnapshot({
+      worktreePath: projectPath,
+      snapshotId: 'collision',
+    });
+    await writeFile(join(projectPath, 'a.txt'), 'second edit\n');
+    await expect(
+      captureWorkspaceSnapshot({ worktreePath: projectPath, snapshotId: 'collision' }),
+    ).rejects.toThrow();
+    expect(await git(projectPath, ['rev-parse', resultSnapshotRefName('collision')])).toBe(
+      first.commit,
+    );
+  });
+
+  it('captures literal scopes and refuses ignored files that would otherwise appear missing', async () => {
+    const { projectPath } = await createRepository('live-scoped');
+    await writeFile(join(projectPath, '.gitignore'), 'private-output.txt\n');
+    await writeFile(join(projectPath, 'private-output.txt'), 'do not overwrite\n');
+    await writeFile(join(projectPath, 'a.txt'), 'unrelated change\n');
+    await writeFile(join(projectPath, '[name].txt'), 'literal scoped path\n');
+    const { tree } = await writeWorkspaceSnapshotTree({
+      worktreePath: projectPath,
+      paths: ['[name].txt'],
+    });
+    expect(await git(projectPath, ['show', `${tree}:[name].txt`])).toBe('literal scoped path');
+    expect(await git(projectPath, ['show', `${tree}:a.txt`])).toBe('base-a');
+    await expect(
+      writeWorkspaceSnapshotTree({
+        worktreePath: projectPath,
+        paths: ['private-output.txt'],
+      }),
+    ).rejects.toThrow('ignored or unsupported');
+    await expect(
+      writeWorkspaceSnapshotTree({
+        worktreePath: projectPath,
+        paths: ['.git/config'],
+      }),
+    ).rejects.toThrow('unsafe');
+  });
+
+  it('includes committed child changes against its historic baseline but not policy-excluded additions', async () => {
+    const { projectPath } = await createRepository('live-child');
+    const baseCommit = await git(projectPath, ['rev-parse', 'HEAD']);
+    await writeFile(join(projectPath, '.gitignore'), '*.ignored\n');
+    await writeFile(join(projectPath, 'a.txt'), 'committed by child\n');
+    await writeFile(join(projectPath, 'committed.ignored'), 'ignored even after child commit\n');
+    await git(projectPath, ['add', '-f', 'committed.ignored']);
+    await git(projectPath, ['add', 'a.txt', '.gitignore']);
+    await git(projectPath, ['commit', '-m', 'child edit']);
+    await writeFile(join(projectPath, 'old.txt'), 'unstaged by child\n');
+    const { tree, parentHeadCommit } = await writeWorkspaceSnapshotTree({
+      worktreePath: projectPath,
+      treeBaseCommit: baseCommit,
+    });
+    expect(parentHeadCommit).not.toBe(baseCommit);
+    expect(await git(projectPath, ['show', `${tree}:a.txt`])).toBe('committed by child');
+    expect(await git(projectPath, ['show', `${tree}:old.txt`])).toBe('unstaged by child');
+    expect(await git(projectPath, ['ls-tree', tree, 'committed.ignored'])).toBe('');
+  });
+
+  it('refuses unresolved conflicts and cancellation without leaking admission refs', async () => {
+    const { projectPath } = await createRepository('live-conflict');
+    await git(projectPath, ['switch', '-c', 'other']);
+    await writeFile(join(projectPath, 'a.txt'), 'other branch\n');
+    await git(projectPath, ['commit', '-am', 'other']);
+    await git(projectPath, ['switch', 'main']);
+    await writeFile(join(projectPath, 'a.txt'), 'main branch\n');
+    await git(projectPath, ['commit', '-am', 'main edit']);
+    await expect(git(projectPath, ['merge', 'other'])).rejects.toThrow();
+    const indexBefore = await git(projectPath, ['ls-files', '--unmerged']);
+    await expect(
+      captureWorkspaceSnapshot({ worktreePath: projectPath, snapshotId: 'conflict' }),
+    ).rejects.toThrow('unresolved');
+    expect(await git(projectPath, ['ls-files', '--unmerged'])).toBe(indexBefore);
+    await expect(
+      captureWorkspaceSnapshot({
+        worktreePath: projectPath,
+        snapshotId: 'aborted',
+        signal: AbortSignal.abort(new Error('fixture canceled')),
+      }),
+    ).rejects.toThrow('fixture canceled');
+    expect(await git(projectPath, ['for-each-ref', 'refs/piwin'])).toBe('');
+  });
+
+  it('refuses external links and oversized content', async () => {
+    const { projectPath, storageRoot } = await createRepository('live-unsafe');
+    await writeFile(join(storageRoot, 'outside.txt'), 'outside worktree\n');
+    const link = join(projectPath, 'link.txt');
+    await symlink(join(storageRoot, 'outside.txt'), link);
+    await expect(
+      captureWorkspaceSnapshot({ worktreePath: projectPath, snapshotId: 'escape' }),
+    ).rejects.toThrow('symlink');
+    await rm(link);
+    const oversized = join(projectPath, 'oversized.bin');
+    await writeFile(oversized, '');
+    await truncate(oversized, 20 * 1024 * 1024 + 1);
+    await expect(
+      captureWorkspaceSnapshot({ worktreePath: projectPath, snapshotId: 'oversized' }),
+    ).rejects.toThrow('size limit');
+    expect(await git(projectPath, ['for-each-ref', 'refs/piwin'])).toBe('');
+  });
+
+  it('does not write rejected raw bytes into the object database for filtered paths', async () => {
+    const { projectPath } = await createRepository('live-filtered');
+    await writeFile(join(projectPath, '.gitattributes'), '*.txt text eol=lf\n');
+    await writeFile(join(projectPath, 'a.txt'), 'filtered live bytes\r\n');
+    const oid = await git(projectPath, ['hash-object', '--no-filters', 'a.txt']);
+    await expect(
+      captureWorkspaceSnapshot({
+        worktreePath: projectPath,
+        snapshotId: 'filtered',
+      }),
+    ).rejects.toThrow('cannot reproduce changed bytes');
+    await expect(git(projectPath, ['cat-file', '-e', oid])).rejects.toThrow();
+    expect(await git(projectPath, ['for-each-ref', 'refs/piwin'])).toBe('');
+  });
+
+  it('fails closed and removes its alternate index when observed files change mid-capture', async () => {
+    const { projectPath } = await createRepository('live-drift');
+    const target = join(projectPath, 'a.txt');
+    await writeFile(target, 'new contents\n');
+    const runGit = runGitCommand;
+    let scan = 0;
+    let indexPath: string | undefined;
+    const commands = vi.spyOn(gitCommands, 'runGitCommand').mockImplementation(async (options) => {
+      const result = await runGit(options);
+      if (options.cwd === projectPath && options.args.includes('--others') && ++scan === 2) {
+        indexPath = options.env?.GIT_INDEX_FILE;
+        await writeFile(target, 'changed after the initial read\n');
+      }
+      return result;
+    });
+    try {
+      await expect(
+        captureWorkspaceSnapshot({
+          worktreePath: projectPath,
+          snapshotId: 'drift',
+        }),
+      ).rejects.toThrow('changed during snapshot capture');
+      expect(indexPath).toBeDefined();
+      await expect(lstat(dirname(indexPath!))).rejects.toThrow();
+      expect(await git(projectPath, ['for-each-ref', 'refs/piwin'])).toBe('');
+    } finally {
+      commands.mockRestore();
+    }
   });
 });
 

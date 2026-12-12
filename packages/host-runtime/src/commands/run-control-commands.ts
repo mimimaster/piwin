@@ -582,15 +582,24 @@ export async function handleRunControlCommand(
           `no-active-checkpoint: session ${command.sessionId} has no resumable checkpoint`,
         );
       }
+      const plan = await loadSessionPlan(
+        getPiwinSessionPlanPath(getPiwinRoot(context.piwinRoot), command.sessionId),
+      ).catch(() => null);
+      const inlinePlan = (plan?.status === 'approved' || plan?.status === 'executing') &&
+        plan.execution?.mode === 'inline';
       const resumePrompt: HostCommand = {
         ...(command.id !== undefined ? { id: command.id } : {}),
         type: 'session/prompt',
         sessionId: command.sessionId,
         input: {
-          text: resolveResumePromptText(command.text, checkpoint.interruptedSubagentRunIds),
+          text: resolveResumePromptText(
+            command.text,
+            inlinePlan ? [] : checkpoint.interruptedSubagentRunIds,
+          ),
           source: 'resume',
           resumeCheckpointId: checkpoint.checkpointId,
           ...resumeTurnPolicyInput(checkpoint.turnPolicy),
+          ...(inlinePlan ? { orchestrationSchemeId: 'off', delegationMode: 'disabled' } : {}),
         },
       };
       const response = await handleSessionLiveCommand(resumePrompt, requestId, context);

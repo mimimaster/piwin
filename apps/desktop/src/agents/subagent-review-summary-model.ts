@@ -276,6 +276,19 @@ export function reviewLoopRowCopy(input: {
   }
   const prefix =
     input.row.kind === 'repair' ? (zh ? '返工：' : 'Repair: ') : zh ? '实现：' : 'Implement: ';
+  if (input.row.taskOutcome?.status === 'blocked' || input.row.taskOutcome?.status === 'escalate') {
+    const label = input.row.taskOutcome.status === 'blocked'
+      ? (zh ? '任务受阻' : 'Blocked')
+      : (zh ? '需要介入' : 'Escalated');
+    return {
+      prefix,
+      title: input.row.title,
+      status: input.row.taskOutcome.reason ? `${label} · ${input.row.taskOutcome.reason}` : label,
+    };
+  }
+  if (input.row.noChanges === true) {
+    return { prefix, title: input.row.title, status: zh ? '无代码改动' : 'No code changes' };
+  }
   const status =
     input.row.resultId === undefined
       ? input.row.kind === 'repair'

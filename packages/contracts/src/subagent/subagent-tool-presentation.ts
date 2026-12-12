@@ -10,6 +10,7 @@
  * boundary before they reach clients.
  */
 
+import { readSubagentTaskOutcome, type SubagentTaskOutcome } from './subagent-task-outcome.js';
 import type { SubagentResultRef } from './subagent-delivery.js';
 import type {
   SubagentExecutionStatus,
@@ -68,6 +69,10 @@ export type SubagentControlRunDisplay = {
   activity?: string;
   summaryPreview?: string;
   executionStatus: SubagentExecutionStatus;
+  taskOutcome?: SubagentTaskOutcome;
+  noChanges?: boolean;
+  reviewDecision?: SubagentReviewDecision;
+  verificationStatus?: 'passed' | 'failed';
   summaryStatus?: SubagentSummaryStatus;
   integrationStatus?: SubagentIntegrationStatus;
 };
@@ -207,6 +212,13 @@ export function boundSubagentControlRunDisplay(
       input.summaryPreview,
       SUBAGENT_CONTROL_SUMMARY_PREVIEW_MAX_CHARS,
     );
+  }
+  const outcome = readSubagentTaskOutcome(input.taskOutcome);
+  if (outcome) row.taskOutcome = outcome;
+  if (input.noChanges === true) row.noChanges = true;
+  if (input.reviewDecision) row.reviewDecision = input.reviewDecision;
+  if (input.verificationStatus === 'passed' || input.verificationStatus === 'failed') {
+    row.verificationStatus = input.verificationStatus;
   }
   if (input.summaryStatus) row.summaryStatus = input.summaryStatus;
   if (input.integrationStatus) row.integrationStatus = input.integrationStatus;
@@ -384,6 +396,9 @@ function isSubagentControlRunDisplay(value: unknown): value is SubagentControlRu
   ) {
     return false;
   }
+  if (record.noChanges !== undefined && typeof record.noChanges !== 'boolean') return false;
+  if (record.reviewDecision !== undefined && (typeof record.reviewDecision !== 'string' || !REVIEW_DECISIONS.has(record.reviewDecision))) return false;
+  if (record.verificationStatus !== undefined && record.verificationStatus !== 'passed' && record.verificationStatus !== 'failed') return false;
   if (
     record.integrationStatus !== undefined &&
     (typeof record.integrationStatus !== 'string' ||

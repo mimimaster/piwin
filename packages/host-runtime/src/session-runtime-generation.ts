@@ -33,12 +33,14 @@ export async function replaceRuntimeForModel(
   if (targetSettingsRevision === undefined) {
     throw new Error(`runtime model switch has no Settings revision: ${sessionId}`);
   }
+  const delegationRunId = deps.runExecutionContext.getStore();
   await deps.runtimeReplacementEngine.replace({
     sessionId,
     reason: 'model-change',
     targetSettingsRevision,
     expectedActiveGenerationId: status.generationId,
     ...(excludeSeedMessageId !== undefined ? { excludeSeedMessageId } : {}),
+    ...(delegationRunId !== undefined ? { delegationRunId } : {}),
     // The current prompt is deliberately not attached to the old
     // generation; descendants still correlated to it are drained first.
     when: 'after-current-run',
@@ -97,8 +99,10 @@ export async function compileRuntimeCandidate(
       deploymentId,
     );
   }
+  const runId = deps.runExecutionContext.getStore();
   return {
     generationId,
+    delegationMode: (runId ? deps.runDelegationModes.get(runId) : undefined) ?? 'auto',
     settingsRevision: prepared.settingsRevision,
     ...(prepared.extensionSetRevision !== undefined
       ? { extensionSetRevision: prepared.extensionSetRevision }
@@ -183,8 +187,6 @@ export async function createRuntimeGeneration(
       undefined,
       candidate.generationId,
     );
-    // Settings replacement compiles outside a foreground run.
-    deps.sessionRuntimeDelegationModes.set(sessionId, 'auto');
     if (prepared.historySeeded) {
       // Native replay/compaction seed already owns the reconstructed context.
       // Clear a stale marker left by an earlier unseeded generation so the

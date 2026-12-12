@@ -167,6 +167,30 @@ export async function handleMockOpsCommands(
           data: { plan: approved },
         };
       }
+      case 'plan/select-mode': {
+        const { sessionId, planId, expectedRevision, mode } = command.request;
+        const plan = host.plans.get(sessionId);
+        if (!plan || plan.id !== planId || plan.revision !== expectedRevision ||
+            (plan.status !== 'draft' && plan.status !== 'approved' && plan.status !== 'executing')) {
+          return { id, type: 'response', command: command.type, success: false, error: 'Stale or unavailable plan' };
+        }
+        const selected = {
+          ...plan,
+          revision: plan.revision + 1,
+          status: 'approved' as const,
+          execution: {
+            sessionId, planId, mode,
+            status: 'idle' as const,
+            requestedMode: plan.execution?.requestedMode ?? plan.execution?.mode ?? mode,
+            childSessionIds: plan.execution?.childSessionIds ?? [],
+            ...(plan.execution?.stepActors ? { stepActors: plan.execution.stepActors } : {}),
+          },
+          updatedAt: new Date().toISOString(),
+        };
+        host.plans.set(sessionId, selected);
+        host.emitPush({ type: 'plan/updated', sessionId, plan: selected });
+        return { id, type: 'response', command: command.type, success: true, data: { plan: selected } };
+      }
       case 'plan/execute': {
         const plan = host.plans.get(command.request.sessionId);
         if (!plan) {

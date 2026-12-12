@@ -38,6 +38,7 @@ import { executeExternalAgentTurn } from './external-agent-turn-executor.js';
 import { requireEnabledExtensionBackend } from '../extension-session-backends.js';
 import { requestedTurnPolicy } from './pause-turn-policy.js';
 import { rebaseForPromptTree } from './session-prompt-rebase.js';
+import { resolveUserPlanModeIntent } from './plan-execution-intent.js';
 import { resolveSessionTurnProfile } from './session-turn-profile.js';
 
 export async function handleSessionPromptCommand(
@@ -160,7 +161,24 @@ export async function handleSessionPromptCommand(
       // CHT-302: conversations ignore the field entirely — a stale id must
       // neither widen capabilities nor fail the prompt.
       const orchId = command.input.orchestrationSchemeId?.trim();
-      if (!conversationChat && !externalAgent && orchId && orchId !== 'off') {
+      const warmDelegation = context.getResidentDelegationMode?.(command.sessionId);
+      const planAtAdmission = conversationChat || externalAgent || (warmDelegation === undefined && !orchId)
+        ? null
+        : startingPlan ?? await loadSessionPlan(
+          getPiwinSessionPlanPath(getPiwinRoot(context.piwinRoot), command.sessionId),
+        ).catch(() => null);
+      const activePlan = planAtAdmission?.status === 'approved' || planAtAdmission?.status === 'executing';
+      const explicitPlanMode = resolveUserPlanModeIntent(command.input, command.input.text);
+      const admittanceMode = explicitPlanMode && (activePlan || planAtAdmission?.status === 'draft')
+        ? explicitPlanMode
+        : activePlan ? planAtAdmission.execution?.mode : undefined;
+      const requestedDelegation = command.input.delegationMode === 'disabled' || admittanceMode === 'inline'
+        ? 'disabled' : 'auto';
+      // A Run attaches to a runtime generation only once. A plan-driven
+      // surface change discovered here must attach *after* replacement.
+      const deferDelegationGeneration = warmDelegation !== undefined &&
+        (warmDelegation !== requestedDelegation || (activePlan && admittanceMode !== undefined));
+      if (!conversationChat && !externalAgent && orchId && orchId !== 'off' && requestedDelegation !== 'disabled') {
         try {
           const config = await context.loadConfig();
           const knownProfileIds = await context.listKnownSubagentProfileIds();
@@ -290,7 +308,7 @@ export async function handleSessionPromptCommand(
         }
         const resumeCheckpointId =
           command.input.source === 'resume' ? command.input.resumeCheckpointId : undefined;
-        const registerOptions = requiresModelRuntimeReplacement
+        const registerOptions = requiresModelRuntimeReplacement || deferDelegationGeneration
           ? { deferRuntimeGeneration: true }
           : undefined;
         // Recheck ownership synchronously immediately before register/replace

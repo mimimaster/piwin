@@ -96,7 +96,7 @@ function runStatusLabel(run: SubagentControlRunDisplay, locale: 'zh-CN' | 'en'):
     case 'running':
       return zh ? '运行中' : 'Running';
     case 'completed':
-      return zh ? '已完成' : 'Completed';
+      return zh ? '已完成运行' : 'Run finished';
     case 'failed':
       return zh ? '失败' : 'Failed';
     case 'cancelled':
@@ -110,7 +110,7 @@ function runStatusTone(run: SubagentControlRunDisplay): StatusTone {
     case 'queued':
       return 'running';
     case 'completed':
-      return 'success';
+      return 'neutral';
     case 'failed':
       return 'danger';
     case 'cancelled':
@@ -131,6 +131,7 @@ export function SubagentControlRow(props: SubagentControlRowProps): ReactElement
     typeof props.durationMs === 'number' && props.durationMs > 0
       ? formatToolDuration(props.durationMs)
       : undefined;
+  const zh = props.locale === 'zh-CN';
   const isLive = control.phase === 'waiting' || control.phase === 'cancelling';
 
   const toggleExpanded = (): void => {
@@ -205,6 +206,39 @@ export function SubagentControlRow(props: SubagentControlRowProps): ReactElement
                   label={runStatusLabel(run, props.locale)}
                   testId="subagent-control-run-status"
                 />
+                {run.taskOutcome?.status === 'blocked' || run.taskOutcome?.status === 'escalate' ? (
+                  <StatusBadge
+                    tone="warning"
+                    label={run.taskOutcome.status === 'blocked'
+                      ? (zh ? '任务受阻' : 'Blocked')
+                      : (zh ? '需要介入' : 'Escalated')}
+                    testId="subagent-control-outcome"
+                  />
+                ) : null}
+                {run.taskOutcome?.reason ? (
+                  <span className="muted" title={run.taskOutcome.reason}>{run.taskOutcome.reason}</span>
+                ) : null}
+                {run.summaryStatus === 'merged' ? (
+                  <StatusBadge tone="neutral" label={zh ? '已报告' : 'Reported'} />
+                ) : null}
+                {run.integrationStatus === 'applied' ? (
+                  <StatusBadge tone="success" label={zh ? '代码已应用' : 'Code applied'} />
+                ) : run.noChanges ? (
+                  <StatusBadge tone="neutral" label={zh ? '无代码改动' : 'No code changes'} />
+                ) : null}
+                {run.reviewDecision === 'blocked' ? (
+                  <StatusBadge tone="warning" label={zh ? '评审受阻' : 'Review blocked'} />
+                ) : null}
+                {run.integrationStatus === 'applied' ? (
+                  <StatusBadge
+                    tone={run.verificationStatus === 'failed' ? 'danger' : 'neutral'}
+                    label={run.verificationStatus === 'passed'
+                      ? (zh ? '验证通过' : 'Verified')
+                      : run.verificationStatus === 'failed'
+                        ? (zh ? '验证失败' : 'Verification failed')
+                        : (zh ? '未记录验证' : 'Verification not recorded')}
+                  />
+                ) : null}
               </li>
             );
           })}

@@ -429,7 +429,7 @@ export function createSubagentResultService(
 }
 
 function isPending(summary: SubagentResultSummary): boolean {
-  return summary.integrationStatus !== 'applied' && summary.integrationStatus !== 'discarded';
+  return summary.noChanges !== true && summary.integrationStatus !== 'applied' && summary.integrationStatus !== 'discarded';
 }
 
 function buildResolutionText(

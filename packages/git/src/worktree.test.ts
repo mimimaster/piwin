@@ -135,6 +135,28 @@ describe('writer slot safety', () => {
     );
   });
 
+  it('does not move a user branch checked out by the previous task', async () => {
+    const projectPath = await createRepository();
+    const base = await runGit(projectPath, ['rev-parse', 'HEAD']);
+    const slot = await createWorktree({ projectPath, name: 'slot-0', baseRef: base });
+    await runGit(slot.worktreePath, ['checkout', '-b', 'user-authored']);
+    await writeFile(join(slot.worktreePath, 'new.txt'), 'user-owned branch\n');
+    await runGit(slot.worktreePath, ['add', 'new.txt']);
+    await runGit(slot.worktreePath, ['commit', '-m', 'user-authored change']);
+    const userHead = await runGit(slot.worktreePath, ['rev-parse', 'HEAD']);
+
+    await resetWorktreeToBase({
+      worktreePath: slot.worktreePath,
+      baseCommit: base,
+      worktreeBranch: slot.branch,
+    });
+
+    expect(await runGit(projectPath, ['rev-parse', 'user-authored'])).toBe(userHead);
+    expect(await runGit(projectPath, ['rev-parse', 'HEAD'])).toBe(base);
+    expect(await runGit(slot.worktreePath, ['rev-parse', 'HEAD'])).toBe(base);
+    expect(await runGit(slot.worktreePath, ['branch', '--show-current'])).toBe(slot.branch);
+  });
+
   it('never treats a plain directory inside another repository as a checkout to reset', async () => {
     // A slot whose `.git` file vanished, sitting inside some enclosing repo.
     const enclosing = await createRepository();
@@ -145,9 +167,9 @@ describe('writer slot safety', () => {
 
     expect(await isWorktreeUsable(enclosing)).toBe(true);
     expect(await isWorktreeUsable(orphanSlot)).toBe(false);
-    await expect(resetWorktreeToBase({ worktreePath: orphanSlot, baseCommit: base })).rejects.toThrow(
-      /not its own git checkout/,
-    );
+    await expect(
+      resetWorktreeToBase({ worktreePath: orphanSlot, baseCommit: base }),
+    ).rejects.toThrow(/not its own git checkout/);
     // The enclosing repository's work is untouched.
     expect(await readFile(join(enclosing, 'README.md'), 'utf8')).toBe('uncommitted user work\n');
   });
@@ -163,7 +185,9 @@ describe('pruneOrphanedBranches', () => {
   });
 
   async function branches(repositoryPath: string): Promise<string[]> {
-    return (await runGit(repositoryPath, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']))
+    return (
+      await runGit(repositoryPath, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])
+    )
       .split('\n')
       .sort();
   }
@@ -186,13 +210,9 @@ describe('pruneOrphanedBranches', () => {
     });
 
     expect(removed).toEqual(['piwin/subagent/slot-slot-0']);
-    expect(await branches(repositoryPath)).toEqual([
-      'feat/mine',
-      'main',
-      slot.branch,
-      'piwin/subagent/slot-9',
-      'piwin/subagent/task-1',
-    ].sort());
+    expect(await branches(repositoryPath)).toEqual(
+      ['feat/mine', 'main', slot.branch, 'piwin/subagent/slot-9', 'piwin/subagent/task-1'].sort(),
+    );
   });
 
   it('does nothing outside a repository', async () => {

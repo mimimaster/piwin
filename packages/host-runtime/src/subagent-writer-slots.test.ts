@@ -62,6 +62,10 @@ function createFakeGit(storageRoot: string, usable = true): FakeGit {
       // `this` binding would see a stale copy of `liveTree`.
       return { tree: fake.liveTree };
     },
+    async writeWorkspaceSnapshotTree(input) {
+      calls.push('freeze-live:' + input.treeBaseCommit);
+      return { tree: fake.liveTree, parentHeadCommit: 'head0' };
+    },
     async commitResultSnapshot(input) {
       calls.push(`preserve:${input.resultId}`);
       return { tree: input.tree, commit: 'c0ffee', ref: `refs/piwin/results/${input.resultId}` };
@@ -145,21 +149,33 @@ describe('writer slot pool', () => {
 
     const first = await pool.acquire({ projectPath: '/repo', storageRoot, baseCommit: 'aaaa1111' });
     await pool.release({ projectPath: '/repo', storageRoot, slotId: first.slotId });
-    const reused = await pool.acquire({ projectPath: '/repo', storageRoot, baseCommit: 'bbbb2222' });
+    const reused = await pool.acquire({
+      projectPath: '/repo',
+      storageRoot,
+      baseCommit: 'bbbb2222',
+    });
     await pool.release({ projectPath: '/repo', storageRoot, slotId: reused.slotId, dirty: true });
-    const rebuilt = await pool.acquire({ projectPath: '/repo', storageRoot, baseCommit: 'cccc3333' });
+    const rebuilt = await pool.acquire({
+      projectPath: '/repo',
+      storageRoot,
+      baseCommit: 'cccc3333',
+    });
 
     expect(reused.worktreeBranch).toBe(first.worktreeBranch);
     expect(rebuilt.worktreeBranch).toBe(first.worktreeBranch);
     // Build reset, reuse reset, rebuild reset — all onto the one branch.
-    expect(git.resetBranches).toEqual([first.worktreeBranch, first.worktreeBranch, first.worktreeBranch]);
+    expect(git.resetBranches).toEqual([
+      first.worktreeBranch,
+      first.worktreeBranch,
+      first.worktreeBranch,
+    ]);
     // Rebuild removes the branch it will recreate, not a differently named one.
     expect(git.removeBranches.at(-1)).toBe(first.worktreeBranch);
     const record = await pool.read({ projectPath: '/repo', storageRoot });
     expect(record?.worktreeBranch).toBe(first.worktreeBranch);
   });
 
-  it('prunes slot branches an older build orphaned, keeping the slot\'s own', async () => {
+  it("prunes slot branches an older build orphaned, keeping the slot's own", async () => {
     const storageRoot = await temporaryRoot();
     const git = createFakeGit(storageRoot);
     git.prunable = ['piwin/subagent/slot-slot-0'];
@@ -201,7 +217,10 @@ describe('writer slot pool', () => {
     await pool.release({ projectPath: '/repo', storageRoot, slotId: first.slotId });
     const recordPath = join(storageRoot, 'repo-key', `${first.slotId}.json`);
     const legacy = JSON.parse(await readFile(recordPath, 'utf8')) as Record<string, unknown>;
-    await writeFile(recordPath, JSON.stringify({ ...legacy, worktreeBranch: 'piwin/subagent/slot-slot-0' }));
+    await writeFile(
+      recordPath,
+      JSON.stringify({ ...legacy, worktreeBranch: 'piwin/subagent/slot-slot-0' }),
+    );
 
     await pool.acquire({ projectPath: '/repo', storageRoot, baseCommit: 'bbbb2222' });
 
@@ -215,7 +234,12 @@ describe('writer slot pool', () => {
     const pool = createWriterSlotPool({ git });
 
     await pool.acquire({ projectPath: '/repo', storageRoot, baseCommit: 'aaaa1111' });
-    await pool.release({ projectPath: '/repo', storageRoot, slotId: DEFAULT_WRITER_SLOT_ID, dirty: true });
+    await pool.release({
+      projectPath: '/repo',
+      storageRoot,
+      slotId: DEFAULT_WRITER_SLOT_ID,
+      dirty: true,
+    });
 
     const record = await pool.read({ projectPath: '/repo', storageRoot });
     expect(record?.state).toBe('dirty');
@@ -313,6 +337,39 @@ describe('writer slot pool', () => {
     expect(warnings[0]).toContain('refs/piwin/results/recovered-slot-0-');
   });
 
+  it('refuses to recycle a live-baseline slot when interrupted work cannot be preserved', async () => {
+    const storageRoot = await temporaryRoot();
+    const git = createFakeGit(storageRoot);
+    const warnings: string[] = [];
+    const pool = createWriterSlotPool({
+      onWarning: (warning) => warnings.push(warning),
+      git: {
+        ...git,
+        writeWorkspaceSnapshotTree: async () => {
+          throw new Error('snapshot failed');
+        },
+      },
+    });
+    await pool.acquire({
+      projectPath: '/repo',
+      storageRoot,
+      baseCommit: 'S0',
+      parentHeadCommit: 'HEAD',
+    });
+    git.calls.length = 0;
+
+    await expect(
+      pool.acquire({ projectPath: '/repo', storageRoot, baseCommit: 'other' }),
+    ).rejects.toThrow(/snapshot failed/);
+    expect(git.calls).toEqual([]);
+    expect(await pool.read({ projectPath: '/repo', storageRoot })).toMatchObject({
+      state: 'leased',
+      baseCommit: 'S0',
+      parentHeadCommit: 'HEAD',
+    });
+    expect(warnings).toHaveLength(1);
+  });
+
   it('does not preserve a clean stale slot or touch a released one', async () => {
     const storageRoot = await temporaryRoot();
     const git = createFakeGit(storageRoot);
@@ -337,7 +394,11 @@ describe('writer slot pool', () => {
     await writeFile(join(slotPath, 'leftover.txt'), 'x', 'utf8');
     const pool = createWriterSlotPool({ git, onWarning: () => undefined });
 
-    const acquired = await pool.acquire({ projectPath: '/repo', storageRoot, baseCommit: 'aaaa1111' });
+    const acquired = await pool.acquire({
+      projectPath: '/repo',
+      storageRoot,
+      baseCommit: 'aaaa1111',
+    });
     expect(acquired.rebuilt).toBe(true);
     await expect(readFile(join(slotPath, 'leftover.txt'), 'utf8')).rejects.toThrow();
   });

@@ -62,6 +62,7 @@ export type PlanExecutionSeam = {
 };
 
 export type HostCommandContext = {
+  getPlanModeSwitchBlocker?: import('../plan-execution-selection.js').PlanModeSwitchBlocker;
   piwinRoot?: string;
   turnChangeRuntime?: TurnChangeRuntime | null;
   /** Test knob: undo/redo lock wait (default TURN_CHANGE_LOCK_WAIT_MS). */
