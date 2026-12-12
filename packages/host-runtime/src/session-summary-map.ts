@@ -106,12 +106,13 @@ export function indexRecordToSummary(
     if (snapshot.thinkingLevel) summary.subagentThinkingLevel = snapshot.thinkingLevel;
     if (!summary.subagentMode) summary.subagentMode = snapshot.isolation;
   }
-  // CE-SUB-LIFE: orthogonal state axes.
+  // CE-SUB-LIFE: orthogonal state axes + full blob (taskOutcome lives here).
   const lifecycle = record.subagentLifecycle;
   if (lifecycle) {
     summary.subagentExecutionStatus = lifecycle.executionStatus;
     summary.subagentSummaryStatus = lifecycle.summaryStatus;
     summary.subagentIntegrationStatus = lifecycle.integrationStatus;
+    summary.subagentLifecycle = lifecycle;
   }
   if (record.origin) {
     summary.origin = record.origin;

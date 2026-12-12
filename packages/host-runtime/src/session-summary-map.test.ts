@@ -66,12 +66,17 @@ describe('indexRecordToSummary', () => {
         executionStatus: 'completed',
         summaryStatus: 'merged',
         integrationStatus: 'applied',
+        taskOutcome: { status: 'blocked', reason: 'needs human' },
       },
     };
     const summary = indexRecordToSummary(record);
     expect(summary.subagentExecutionStatus).toBe('completed');
     expect(summary.subagentSummaryStatus).toBe('merged');
     expect(summary.subagentIntegrationStatus).toBe('applied');
+    expect(summary.subagentLifecycle?.taskOutcome).toEqual({
+      status: 'blocked',
+      reason: 'needs human',
+    });
   });
 
   it('projects mounted knowledge base ids', () => {

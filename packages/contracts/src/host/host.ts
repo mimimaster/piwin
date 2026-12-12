@@ -9,6 +9,7 @@ import type { SubagentRuntimeSnapshot } from '../subagent/subagent-profile.js';
 import type {
   SubagentExecutionStatus,
   SubagentIntegrationStatus,
+  SubagentLifecycleState,
   SubagentSummaryStatus,
 } from '../subagent/subagent-lifecycle.js';
 import type { CompactionFileOps } from '../session/compaction-fileops.js';
@@ -469,6 +470,11 @@ export type SessionSummary = {
   subagentSummaryStatus?: SubagentSummaryStatus;
   /** CE-SUB-LIFE: orthogonal code-integration state axis. */
   subagentIntegrationStatus?: SubagentIntegrationStatus;
+  /**
+   * CE-SUB-LIFE: full lifecycle blob when present on the index record.
+   * Carries `taskOutcome` plus the three orthogonal axes already flattened above.
+   */
+  subagentLifecycle?: SubagentLifecycleState;
   /** SF-*: product-level session origin (duplicate or fork). Absent on legacy records. */
   origin?: import('../session/session-origin.js').ProductSessionOrigin;
   /**
