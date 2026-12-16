@@ -3,15 +3,14 @@
  * Only filters that would show something are rendered — no zero-count chips.
  */
 import type { ReactElement, ReactNode, RefObject } from 'react';
-import type { MarketplaceCategory } from '@piwin/contracts';
 import type { DesktopLocale } from '../../i18n/desktop-locale.js';
 import { IconClose, IconSearch } from '../../tool-cards/shell-icons.js';
-import { categoryLabel, kindLabel } from './marketplace-copy.js';
-import type { MarketCategoryFilter, MarketKindFilter } from './marketplace-types.js';
+import { kindLabel } from './marketplace-copy.js';
+import type { MarketKindFilter } from './marketplace-types.js';
 
 const KIND_ORDER: readonly Exclude<MarketKindFilter, 'all'>[] = [
+  'official-module',
   'extension',
-  'piwin-extension',
   'skill',
   'mcp',
   'agent',
@@ -24,10 +23,6 @@ export type MarketplaceDiscoverControlsProps = {
   totalCount: number;
   kindFilter: MarketKindFilter;
   onKindFilterChange: (kind: MarketKindFilter) => void;
-  /** Categories present in the catalog; orthogonal to kind chips. Strip hides below two. */
-  categories?: readonly MarketplaceCategory[] | undefined;
-  categoryFilter?: MarketCategoryFilter | undefined;
-  onCategoryFilterChange?: ((category: MarketCategoryFilter) => void) | undefined;
   search: string;
   onSearchChange: (value: string) => void;
   onSearchSubmit?: (() => void) | undefined;
@@ -44,8 +39,6 @@ export function MarketplaceDiscoverControls(props: MarketplaceDiscoverControlsPr
   const kinds = KIND_ORDER.filter(
     (kind) => (props.kindCounts[kind] ?? 0) > 0 || props.kindFilter === kind,
   );
-  const categories = props.categories ?? [];
-  const showCategories = categories.length > 1 && props.onCategoryFilterChange !== undefined;
 
   const chip = (key: string, label: string, on: boolean, onClick: () => void, count?: number) => (
     <button
@@ -97,7 +90,7 @@ export function MarketplaceDiscoverControls(props: MarketplaceDiscoverControlsPr
           </kbd>
         )}
       </div>
-      {kinds.length > 0 || showCategories || props.trailing ? (
+      {kinds.length > 0 || props.trailing ? (
         <div className="market-filter-row">
           <div
             className="market-category-strip"
@@ -120,22 +113,6 @@ export function MarketplaceDiscoverControls(props: MarketplaceDiscoverControlsPr
                 props.kindCounts[kind] ?? 0,
               ),
             )}
-            {showCategories ? (
-              <>
-                <span className="market-filter-divider" aria-hidden="true" />
-                {categories.map((category) =>
-                  chip(
-                    category,
-                    categoryLabel(category, props.locale),
-                    props.categoryFilter === category,
-                    () =>
-                      props.onCategoryFilterChange?.(
-                        props.categoryFilter === category ? 'all' : category,
-                      ),
-                  ),
-                )}
-              </>
-            ) : null}
           </div>
           {props.trailing ? <div className="market-filter-trailing">{props.trailing}</div> : null}
         </div>

@@ -12,9 +12,35 @@ import type {
 import { MARKETPLACE_CATEGORIES } from '@piwin/contracts';
 import type { MarketCategoryFilter, MarketKindFilter } from './marketplace-types.js';
 
+const PIWIN_OFFICIAL_SOURCE = 'piwin-official';
 const PIWIN_REGISTRY_LABEL = 'piwin-extensions';
+const OFFICIAL_MODULE_PRIORITY: readonly string[] = [
+  'knowledge',
+  'study',
+  'creative',
+  'automation',
+  'personalization',
+  'health',
+  'agent-backends',
+];
 
 type KindCounts = Partial<Record<Exclude<MarketKindFilter, 'all'>, number>>;
+
+export function isOfficialModuleEntry(entry: MarketplaceCatalogEntry): boolean {
+  return entry.install.kind === 'official-module' || entry.sourceLabel === PIWIN_OFFICIAL_SOURCE;
+}
+
+export function isOfficialModuleItem(item: MarketplaceInstalledItem): boolean {
+  return item.source === 'official-bundled' || item.source === 'official-module';
+}
+
+function officialModuleRank(entry: MarketplaceCatalogEntry): number {
+  if (entry.install.kind === 'official-module') {
+    const idx = OFFICIAL_MODULE_PRIORITY.indexOf(entry.install.moduleId);
+    return idx === -1 ? OFFICIAL_MODULE_PRIORITY.length : idx;
+  }
+  return OFFICIAL_MODULE_PRIORITY.length;
+}
 
 function matchesQuery(values: readonly (string | undefined)[], query: string): boolean {
   if (!query) return true;
@@ -23,7 +49,8 @@ function matchesQuery(values: readonly (string | undefined)[], query: string): b
 
 function entryInKind(entry: MarketplaceCatalogEntry, kind: MarketKindFilter): boolean {
   if (kind === 'all') return true;
-  if (kind === 'piwin-extension') return entry.sourceLabel === PIWIN_REGISTRY_LABEL;
+  if (kind === 'official-module') return isOfficialModuleEntry(entry);
+  if (kind === 'extension') return entry.kind === 'extension' && !isOfficialModuleEntry(entry);
   return entry.kind === kind;
 }
 
@@ -56,22 +83,35 @@ export function filterCatalogEntries(
           query,
         ),
     )
-    .sort(
-      (left, right) =>
+    .sort((left, right) => {
+      const leftOfficial = isOfficialModuleEntry(left);
+      const rightOfficial = isOfficialModuleEntry(right);
+      if (leftOfficial !== rightOfficial) return leftOfficial ? -1 : 1;
+      if (leftOfficial && rightOfficial) {
+        return officialModuleRank(left) - officialModuleRank(right);
+      }
+      const leftPiwin = left.sourceLabel === PIWIN_REGISTRY_LABEL;
+      const rightPiwin = right.sourceLabel === PIWIN_REGISTRY_LABEL;
+      if (leftPiwin !== rightPiwin) return leftPiwin ? -1 : 1;
+      if (left.featured !== right.featured) return left.featured ? -1 : 1;
+      return (
         kindOrder[left.kind] - kindOrder[right.kind] ||
         MARKETPLACE_CATEGORIES.indexOf(left.category) -
           MARKETPLACE_CATEGORIES.indexOf(right.category) ||
-        left.name.en.localeCompare(right.name.en),
-    );
+        left.name.en.localeCompare(right.name.en)
+      );
+    });
 }
 
 export function countCatalogKinds(entries: readonly MarketplaceCatalogEntry[]): KindCounts {
   const counts: KindCounts = {};
   for (const entry of entries) {
     if (entry.withdrawn) continue;
-    counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
-    if (entry.sourceLabel === PIWIN_REGISTRY_LABEL)
-      counts['piwin-extension'] = (counts['piwin-extension'] ?? 0) + 1;
+    if (isOfficialModuleEntry(entry)) {
+      counts['official-module'] = (counts['official-module'] ?? 0) + 1;
+    } else {
+      counts[entry.kind] = (counts[entry.kind] ?? 0) + 1;
+    }
   }
   return counts;
 }
@@ -121,9 +161,11 @@ export function filterInstalledItems(
     const entry = catalogEntryFor(item, lookup);
     const inKind =
       filter.kind === 'all' ||
-      (filter.kind === 'piwin-extension'
-        ? entry?.sourceLabel === PIWIN_REGISTRY_LABEL
-        : item.kind === filter.kind);
+      (filter.kind === 'official-module'
+        ? isOfficialModuleItem(item)
+        : filter.kind === 'extension'
+          ? item.kind === 'extension' && !isOfficialModuleItem(item)
+          : item.kind === filter.kind);
     return (
       inKind &&
       matchesQuery(
@@ -136,13 +178,14 @@ export function filterInstalledItems(
 
 export function countInstalledKinds(
   items: readonly MarketplaceInstalledItem[],
-  lookup: ReadonlyMap<string, MarketplaceCatalogEntry>,
+  _lookup: ReadonlyMap<string, MarketplaceCatalogEntry>,
 ): KindCounts {
   const counts: KindCounts = {};
   for (const item of items) {
-    counts[item.kind] = (counts[item.kind] ?? 0) + 1;
-    if (catalogEntryFor(item, lookup)?.sourceLabel === PIWIN_REGISTRY_LABEL) {
-      counts['piwin-extension'] = (counts['piwin-extension'] ?? 0) + 1;
+    if (isOfficialModuleItem(item)) {
+      counts['official-module'] = (counts['official-module'] ?? 0) + 1;
+    } else {
+      counts[item.kind] = (counts[item.kind] ?? 0) + 1;
     }
   }
   return counts;
@@ -155,25 +198,34 @@ const ATTENTION = new Set<MarketplaceInstalledItem['availability']>([
   'pending-apply',
 ]);
 
+export type InstalledGroupKind = 'official-module' | MarketplaceCapabilityKind;
+
 export type InstalledGroups = {
   attention: MarketplaceInstalledItem[];
-  byKind: { kind: MarketplaceCapabilityKind; items: MarketplaceInstalledItem[] }[];
+  byKind: { kind: InstalledGroupKind; items: MarketplaceInstalledItem[] }[];
 };
 
 export function groupInstalledItems(items: readonly MarketplaceInstalledItem[]): InstalledGroups {
   const attention = items.filter((item) => ATTENTION.has(item.availability));
   const rest = items.filter((item) => !ATTENTION.has(item.availability));
+  const officialItems = rest.filter(isOfficialModuleItem);
+  const nonOfficial = rest.filter((item) => !isOfficialModuleItem(item));
   const kinds: MarketplaceCapabilityKind[] = ['extension', 'skill', 'mcp', 'agent'];
   return {
     attention,
-    byKind: kinds
-      .map((kind) => ({
-        kind,
-        items: rest
-          .filter((item) => item.kind === kind)
-          .sort((left, right) => left.name.localeCompare(right.name)),
-      }))
-      .filter((group) => group.items.length > 0),
+    byKind: [
+      ...(officialItems.length > 0
+        ? [{ kind: 'official-module' as const, items: officialItems }]
+        : []),
+      ...kinds
+        .map((kind) => ({
+          kind,
+          items: nonOfficial
+            .filter((item) => item.kind === kind)
+            .sort((left, right) => left.name.localeCompare(right.name)),
+        }))
+        .filter((group) => group.items.length > 0),
+    ],
   };
 }
 
@@ -183,8 +235,16 @@ export function hasCatalogUpdate(
   entry: Pick<MarketplaceCatalogEntry, 'version' | 'withdrawn'> | undefined,
   installed: Pick<MarketplaceInstalledItem, 'version' | 'source'>,
 ): boolean {
-  return Boolean(entry && installed.source !== 'bundled' && !entry.withdrawn &&
-    entry.version && installed.version && entry.version !== installed.version);
+  return Boolean(
+    entry &&
+    installed.source !== 'bundled' &&
+    installed.source !== 'official-bundled' &&
+    installed.source !== 'official-module' &&
+    !entry.withdrawn &&
+    entry.version &&
+    installed.version &&
+    entry.version !== installed.version,
+  );
 }
 
 /** Installed items whose curated entry pins a different, still-listed version. */

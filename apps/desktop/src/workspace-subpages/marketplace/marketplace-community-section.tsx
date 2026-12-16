@@ -31,7 +31,7 @@ function matchesKind(hit: MarketplaceSearchHit, kind: MarketKindFilter | undefin
     case undefined:
     case 'all':
       return true;
-    case 'piwin-extension':
+    case 'official-module':
     case 'agent':
       return false;
     case 'mcp':
@@ -60,9 +60,12 @@ export function MarketplaceCommunitySection(props: MarketplaceCommunitySectionPr
       ),
     [props.installedItems],
   );
+  const installedIdList = useMemo(() => [...installedIds], [installedIds]);
   const isInstalled = (hit: MarketplaceSearchHit): boolean => {
     const namespace = normalizeResourceId(hit.name);
-    return [...installedIds].some((id) => id === namespace || id.startsWith(`${namespace}-`));
+    if (installedIds.has(namespace)) return true;
+    const prefix = `${namespace}-`;
+    return installedIdList.some((id) => id.startsWith(prefix));
   };
 
   const visibleHits = useMemo(

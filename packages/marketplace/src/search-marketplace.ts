@@ -146,6 +146,47 @@ async function searchMcpCards(
 }
 
 const SKIPPED: Promise<never[]> = Promise.resolve([]);
+const SEARCH_CACHE_TTL_MS = 5 * 60_000;
+const SEARCH_CACHE_MAX_KEYS = 60;
+
+type CachedSearchResult = {
+  expiresAt: number;
+  result: MarketplaceSearchResult;
+};
+
+const searchResultCache = new Map<string, CachedSearchResult>();
+const inFlightSearches = new Map<string, Promise<MarketplaceSearchResult>>();
+
+function buildSearchCacheKey(options: SearchMarketplaceOptions, query: string): string {
+  const sourcesKey = options.sources ? [...new Set(options.sources)].sort().join(',') : '*';
+  const authTag = options.githubToken ? 'auth' : 'anon';
+  return `${query.toLowerCase()}\0${options.limit ?? ''}\0${sourcesKey}\0${authTag}`;
+}
+
+function readCachedSearch(key: string): MarketplaceSearchResult | undefined {
+  const entry = searchResultCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    searchResultCache.delete(key);
+    return undefined;
+  }
+  searchResultCache.delete(key);
+  searchResultCache.set(key, entry);
+  return entry.result;
+}
+
+function writeCachedSearch(key: string, result: MarketplaceSearchResult): void {
+  if (searchResultCache.size >= SEARCH_CACHE_MAX_KEYS) {
+    const oldestKey = searchResultCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      searchResultCache.delete(oldestKey);
+    }
+  }
+  searchResultCache.set(key, {
+    expiresAt: Date.now() + SEARCH_CACHE_TTL_MS,
+    result,
+  });
+}
 
 /**
  * One marketplace query: npm `pi-package` + GitHub `topic:pi-package` +
@@ -157,6 +198,40 @@ export async function searchMarketplaceSources(
   options: SearchMarketplaceOptions,
 ): Promise<MarketplaceSearchResult> {
   const query = options.query.trim();
+  // Bypass process cache when a caller injects a custom fetch (tests/proxies)
+  // or already aborted the request.
+  const canUseCache = options.fetch === undefined && options.signal?.aborted !== true;
+  const cacheKey = canUseCache ? buildSearchCacheKey(options, query) : undefined;
+  if (cacheKey !== undefined) {
+    const cached = readCachedSearch(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    if (options.signal === undefined) {
+      const pending = inFlightSearches.get(cacheKey);
+      if (pending) {
+        return pending;
+      }
+    }
+  }
+
+  const run = executeMarketplaceSearch(options, query, cacheKey);
+  if (cacheKey !== undefined && options.signal === undefined) {
+    inFlightSearches.set(cacheKey, run);
+    void run.finally(() => {
+      if (inFlightSearches.get(cacheKey) === run) {
+        inFlightSearches.delete(cacheKey);
+      }
+    });
+  }
+  return run;
+}
+
+async function executeMarketplaceSearch(
+  options: SearchMarketplaceOptions,
+  query: string,
+  cacheKey: string | undefined,
+): Promise<MarketplaceSearchResult> {
   const shared = {
     query,
     ...(options.limit !== undefined ? { limit: options.limit } : {}),
@@ -246,6 +321,8 @@ export async function searchMarketplaceSources(
   };
   if (errors.length > 0) {
     result.remoteError = errors.join('; ');
+  } else if (cacheKey !== undefined && options.signal?.aborted !== true) {
+    writeCachedSearch(cacheKey, result);
   }
   return result;
 }

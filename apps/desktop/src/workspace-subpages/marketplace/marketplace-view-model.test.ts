@@ -53,6 +53,14 @@ const entries = [
   entry({ entryId: 'skill:doc', name: { en: 'Doc', zhCN: '文档协作' } }),
   entry({ entryId: 'skill:old', withdrawn: { reason: { en: 'gone', zhCN: '下架' } } }),
   entry({
+    entryId: 'extension:piwin-module-knowledge',
+    capabilityId: 'piwin-module-knowledge',
+    kind: 'extension',
+    sourceLabel: 'piwin-official',
+    install: { kind: 'official-module', moduleId: 'knowledge' },
+    category: 'docs-research',
+  }),
+  entry({
     entryId: 'extension:goal',
     kind: 'extension',
     sourceLabel: 'piwin-extensions',
@@ -61,26 +69,40 @@ const entries = [
 ];
 
 describe('catalog filtering', () => {
-  it('hides withdrawn entries and matches Chinese names', () => {
+  it('lists official core modules first and hides withdrawn entries', () => {
     expect(
       filterCatalogEntries(entries, { kind: 'all', category: 'all', query: '' }).map(
         (e) => e.entryId,
       ),
-    ).toEqual(['extension:goal', 'extension:lens', 'skill:doc']);
+    ).toEqual([
+      'extension:piwin-module-knowledge',
+      'extension:goal',
+      'extension:lens',
+      'skill:doc',
+    ]);
     expect(
       filterCatalogEntries(entries, { kind: 'all', category: 'all', query: '文档' }).map(
         (e) => e.entryId,
       ),
     ).toEqual(['skill:doc']);
     expect(
-      filterCatalogEntries(entries, { kind: 'piwin-extension', category: 'all', query: '' }).map(
+      filterCatalogEntries(entries, { kind: 'official-module', category: 'all', query: '' }).map(
         (e) => e.entryId,
       ),
-    ).toEqual(['extension:goal']);
+    ).toEqual(['extension:piwin-module-knowledge']);
+    expect(
+      filterCatalogEntries(entries, { kind: 'extension', category: 'all', query: '' }).map(
+        (e) => e.entryId,
+      ),
+    ).toEqual(['extension:goal', 'extension:lens']);
   });
 
   it('counts only kinds and categories that have live entries', () => {
-    expect(countCatalogKinds(entries)).toEqual({ extension: 2, skill: 1, 'piwin-extension': 1 });
+    expect(countCatalogKinds(entries)).toEqual({
+      'official-module': 1,
+      extension: 2,
+      skill: 1,
+    });
     expect(presentCategories(entries, 'all')).toEqual(['code-development', 'docs-research']);
     expect(presentCategories(entries, 'extension')).toEqual(['code-development']);
   });
@@ -110,10 +132,18 @@ describe('installed grouping', () => {
     expect(pendingUpdates(items, lookup).map((u) => u.item.capabilityId)).toEqual(['doc']);
   });
 
-  it('keeps built-in revisions on the application version instead of offering a registry downgrade', () => {
+  it('keeps built-in revisions and official modules on the application version instead of offering a registry downgrade', () => {
     const bundled = item({ capabilityId: 'doc', catalogEntryId: 'skill:doc', source: 'bundled', version: '9.0.0' });
+    const official = item({
+      capabilityId: 'piwin-module-knowledge',
+      catalogEntryId: 'extension:piwin-module-knowledge',
+      kind: 'extension',
+      source: 'official-bundled',
+      version: '0.1.0',
+    });
     expect(hasCatalogUpdate(lookup.get('skill:doc'), bundled)).toBe(false);
-    expect(pendingUpdates([bundled], lookup)).toEqual([]);
+    expect(hasCatalogUpdate(lookup.get('extension:piwin-module-knowledge'), official)).toBe(false);
+    expect(pendingUpdates([bundled, official], lookup)).toEqual([]);
   });
 
   it('filters installed items by kind and catalog names', () => {

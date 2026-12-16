@@ -31,6 +31,15 @@ export type MarketplaceData = {
   refreshInventory: () => Promise<void>;
 };
 
+function catalogEntriesFingerprint(entries: readonly MarketplaceCatalogEntry[]): string {
+  return entries
+    .map(
+      (entry) =>
+        `${entry.entryId}:${entry.version}:${entry.withdrawn ? entry.withdrawn.replacementEntryId ?? '1' : '0'}`,
+    )
+    .join('|');
+}
+
 export function useMarketplaceData(options: {
   request: (command: HostCommand) => Promise<HostResponse>;
   sessionId?: string | null | undefined;
@@ -52,28 +61,45 @@ export function useMarketplaceData(options: {
   subscribeRef.current = subscribeHostMessages;
   const canSubscribe = subscribeHostMessages !== undefined;
 
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshQueuedRef = useRef(false);
+
   const refreshInventory = useCallback(async (): Promise<void> => {
-    const generation = generationRef.current;
-    try {
-      // Host-global scope only: remote Hosts reject client-supplied paths, and
-      // project-local resources belong to the repository, not the marketplace.
-      const response = await requestRef.current({
-        type: 'marketplace/installed-list',
-        ...(sessionId ? { sessionId } : {}),
-      });
-      if (!mountedRef.current || generation !== generationRef.current) return;
-      if (!response.success) {
-        setError(response.error);
-        return;
-      }
-      const data = response.data as MarketplaceInstalledListData;
-      setItems(data.items);
-      setError(null);
-    } catch (caught: unknown) {
-      if (mountedRef.current && generation === generationRef.current) {
-        setError(formatError(caught));
-      }
+    if (refreshInFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return refreshInFlightRef.current;
     }
+    const generation = generationRef.current;
+    const run = (async () => {
+      try {
+        // Host-global scope only: remote Hosts reject client-supplied paths, and
+        // project-local resources belong to the repository, not the marketplace.
+        const response = await requestRef.current({
+          type: 'marketplace/installed-list',
+          ...(sessionId ? { sessionId } : {}),
+        });
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        if (!response.success) {
+          setError(response.error);
+          return;
+        }
+        const data = response.data as MarketplaceInstalledListData;
+        setItems(data.items);
+        setError(null);
+      } catch (caught: unknown) {
+        if (mountedRef.current && generation === generationRef.current) {
+          setError(formatError(caught));
+        }
+      } finally {
+        refreshInFlightRef.current = null;
+        if (refreshQueuedRef.current && mountedRef.current && generation === generationRef.current) {
+          refreshQueuedRef.current = false;
+          void refreshInventory();
+        }
+      }
+    })();
+    refreshInFlightRef.current = run;
+    return run;
   }, [sessionId]);
 
   useEffect(() => {
@@ -93,8 +119,11 @@ export function useMarketplaceData(options: {
           refreshInventory(),
         ]);
         if (cancelled) return;
+        let cachedFingerprint: string | null = null;
         if (catalog.success) {
-          setEntries((catalog.data as MarketplaceCatalogListData).entries);
+          const cachedEntries = (catalog.data as MarketplaceCatalogListData).entries;
+          cachedFingerprint = catalogEntriesFingerprint(cachedEntries);
+          setEntries(cachedEntries);
         } else {
           setError(catalog.error);
         }
@@ -106,9 +135,13 @@ export function useMarketplaceData(options: {
         });
         if (cancelled) return;
         if (refreshed.success) {
-          setEntries((refreshed.data as MarketplaceCatalogListData).entries);
-          // Newly fetched entries can identify installed resources and updates.
-          await refreshInventory();
+          const refreshedEntries = (refreshed.data as MarketplaceCatalogListData).entries;
+          const refreshedFingerprint = catalogEntriesFingerprint(refreshedEntries);
+          if (refreshedFingerprint !== cachedFingerprint) {
+            setEntries(refreshedEntries);
+            // Newly fetched entries can identify installed resources and updates.
+            await refreshInventory();
+          }
         } else {
           setError(refreshed.error);
         }
@@ -122,6 +155,8 @@ export function useMarketplaceData(options: {
       cancelled = true;
       mountedRef.current = false;
       generationRef.current += 1;
+      refreshInFlightRef.current = null;
+      refreshQueuedRef.current = false;
     };
   }, [refreshInventory]);
 
@@ -129,7 +164,7 @@ export function useMarketplaceData(options: {
     const subscribe = subscribeRef.current;
     if (!canSubscribe || !subscribe) return undefined;
     return subscribe((message) => {
-      if (message.type === 'marketplace/inventory-updated') {
+      if (message.type === 'marketplace/inventory-updated' || message.type === 'modules/updated') {
         // Session-scoped availability can differ from the global revision,
         // so equal revisions are not a reason to skip the re-read.
         void refreshInventory();

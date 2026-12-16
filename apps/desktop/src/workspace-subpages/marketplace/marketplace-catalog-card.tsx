@@ -17,7 +17,7 @@ import {
 } from './marketplace-copy.js';
 import { MarketplaceKindSeal } from './marketplace-kind-seal.js';
 import type { MarketOperation } from './marketplace-types.js';
-import { hasCatalogUpdate } from './marketplace-view-model.js';
+import { hasCatalogUpdate, isOfficialModuleEntry } from './marketplace-view-model.js';
 export { hasCatalogUpdate } from './marketplace-view-model.js';
 
 export type MarketplaceCatalogCardProps = {
@@ -28,6 +28,7 @@ export type MarketplaceCatalogCardProps = {
   onOpen: (entry: MarketplaceCatalogEntry) => void;
   onUpdate?:
     ((entry: MarketplaceCatalogEntry, installed: MarketplaceInstalledItem) => void) | undefined;
+  onToggle?: ((installed: MarketplaceInstalledItem) => void) | undefined;
 };
 
 /** Enter / Space on a focused card behaves like a click, as on a button. */
@@ -44,6 +45,7 @@ export function MarketplaceCatalogCard(props: MarketplaceCatalogCardProps): Reac
   const zh = locale === 'zh-CN';
   const name = entryName(entry, locale);
   const open = () => props.onOpen(entry);
+  const isOfficial = isOfficialModuleEntry(entry);
   const updatable = installed !== undefined && hasCatalogUpdate(entry, installed);
 
   return (
@@ -64,12 +66,16 @@ export function MarketplaceCatalogCard(props: MarketplaceCatalogCardProps): Reac
               {name}
             </strong>
             <span className="market-card-kind">
-              {kindLabel(entry.kind, locale)}
+              {isOfficial
+                ? kindLabel('official-module', locale)
+                : kindLabel(entry.kind, locale)}
               <span aria-hidden="true"> · </span>
               {entry.author}
             </span>
           </div>
-          {isPiwinTested(entry.verification) ? (
+          {isOfficial ? (
+            <span className="market-tested-badge">{zh ? '官方' : 'Official'}</span>
+          ) : isPiwinTested(entry.verification) ? (
             <span className="market-tested-badge">{zh ? 'piwin 实测' : 'piwin tested'}</span>
           ) : null}
         </div>
@@ -105,13 +111,30 @@ export function MarketplaceCatalogCard(props: MarketplaceCatalogCardProps): Reac
               {zh ? `更新至 v${entry.version}` : `Update to v${entry.version}`}
             </Button>
           ) : installed ? (
-            <span className={`market-status-pill is-${installed.availability}`}>
-              {installed.availability === 'available'
-                ? zh
-                  ? '已安装'
-                  : 'Installed'
-                : availabilityLabel(installed.availability, locale)}
-            </span>
+            installed.canToggle && !installed.enabled && props.onToggle ? (
+              <Button
+                variant="secondary"
+                size="compact"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onToggle?.(installed);
+                }}
+              >
+                {zh ? '启用' : 'Enable'}
+              </Button>
+            ) : (
+              <span className={`market-status-pill is-${installed.availability}`}>
+                {installed.availability === 'available'
+                  ? isOfficial
+                    ? zh
+                      ? '已启用'
+                      : 'Enabled'
+                    : zh
+                      ? '已安装'
+                      : 'Installed'
+                  : availabilityLabel(installed.availability, locale)}
+              </span>
+            )
           ) : (
             <Button
               variant="secondary"

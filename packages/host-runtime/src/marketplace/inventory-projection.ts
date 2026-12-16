@@ -9,6 +9,8 @@ import type {
   ExtensionDeploymentRecord,
   AgentPluginInstallation,
   ExtensionSummary,
+  FeatureModuleSnapshot,
+  FeatureModuleState,
   InstalledExtensionRecord,
   MarketplaceAvailability,
   MarketplaceCapabilityKind,
@@ -24,6 +26,7 @@ import {
   canToggleSkill,
   canUninstallSkill,
   isExtensionBlueprintEligible,
+  isOptionalFeatureModuleId,
   isPinnedSkillOrigin,
   isRemoteMcpServerConfig,
 } from '@piwin/contracts';
@@ -65,6 +68,7 @@ export type InventorySessionView = {
 };
 
 export type InventoryProjectionInput = {
+  featureModules?: FeatureModuleSnapshot;
   agents?: readonly AgentPluginInstallation[];
   extensions: readonly ExtensionSummary[];
   managedRecords: readonly InstalledExtensionRecord[];
@@ -279,12 +283,55 @@ export function computeInventoryRevision(items: readonly MarketplaceInstalledIte
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex').slice(0, 16);
 }
 
+function projectOfficialModule(mod: FeatureModuleState): MarketplaceInstalledItem | null {
+  if (!isOptionalFeatureModuleId(mod.id) || !mod.installed) return null;
+  const capabilityId = `piwin-module-${mod.id}`;
+  const catalogEntryId = `extension:${capabilityId}`;
+  const projection: AvailabilityProjection = !mod.compatible
+    ? {
+        availability: 'failed',
+        message: 'Incompatible with this Host version.',
+        messageCode: 'module-incompatible',
+      }
+    : mod.restartRequired
+      ? {
+          availability: 'pending-apply',
+          message: 'Restart the Host for this change to take effect.',
+          messageCode: 'module-restart-required',
+        }
+      : mod.effectiveEnabled
+        ? { availability: 'available' }
+        : { availability: 'disabled' };
+  return {
+    installationKey: catalogEntryId,
+    capabilityId,
+    kind: 'extension',
+    name: mod.displayName,
+    description: mod.summary,
+    ...(mod.version ? { version: mod.version } : {}),
+    catalogEntryId,
+    availability: projection.availability,
+    enabled: mod.configuredEnabled,
+    source: mod.installOrigin === 'bundled' ? 'official-bundled' : 'official-module',
+    ...messageFields(projection),
+    canToggle: mod.installed && mod.compatible,
+    ...(mod.installOrigin === 'installed-package'
+      ? { removal: { command: 'modules/uninstall' as const, moduleId: mod.id } }
+      : {}),
+  };
+}
+
 export function projectMarketplaceInventory(
   input: InventoryProjectionInput,
 ): MarketplaceInstalledListData {
   const recordsById = new Map(input.managedRecords.map((record) => [record.id, record]));
   const healthById = new Map(input.mcpHealth.map((health) => [health.serverId, health]));
+  const officialModules = (input.featureModules?.modules ?? []).flatMap((mod) => {
+    const projected = projectOfficialModule(mod);
+    return projected ? [projected] : [];
+  });
   const items: MarketplaceInstalledItem[] = [
+    ...officialModules,
     ...(input.agents ?? []).map((plugin): MarketplaceInstalledItem => ({
       installationKey: `agent:${plugin.agentId}`, capabilityId: plugin.agentId,
       kind: 'agent', name: plugin.manifest.name, version: plugin.manifest.version,

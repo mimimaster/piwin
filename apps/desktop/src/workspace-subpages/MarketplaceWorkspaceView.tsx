@@ -33,8 +33,8 @@ import {
   filterCatalogEntries,
   filterInstalledItems,
   indexCatalogEntries,
+  isOfficialModuleEntry,
   pendingUpdates,
-  presentCategories,
 } from './marketplace/marketplace-view-model.js';
 import {
   MarketplaceEntryDialog,
@@ -46,7 +46,6 @@ import {
   useMarketplaceData,
   useMarketplaceEcosystemSearch,
   useMarketplacePackageInstall,
-  type MarketCategoryFilter,
   type MarketKindFilter,
   type MarketplaceToast,
   type MarketTab,
@@ -81,7 +80,6 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
 
   const [tab, setTab] = useState<MarketTab>('discover');
   const [kindFilter, setKindFilter] = useState<MarketKindFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<MarketCategoryFilter>('all');
   // Each tab keeps its own query: a Discover search means nothing on Installed.
   const [searchByTab, setSearchByTab] = useState<Record<MarketTab, string>>({
     discover: '',
@@ -154,10 +152,6 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
     },
   });
 
-  useEffect(() => {
-    void ecosystem.browse();
-  }, [ecosystem.browse]);
-
   // "/" focuses search from anywhere on the page, as in most catalogs.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -187,7 +181,6 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
   const clearFilters = () => {
     setSearch('');
     setKindFilter('all');
-    setCategoryFilter('all');
     if (tab === 'discover') ecosystem.reset();
   };
 
@@ -205,27 +198,27 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
     return map;
   }, [data.items]);
 
-  // Category chips stay stable across kind filters so the strip does not
-  // collapse when the selected kind only spans one category (e.g. MCP).
-  const categories = useMemo(() => presentCategories(liveEntries, 'all'), [liveEntries]);
-  const effectiveCategory =
-    categoryFilter !== 'all' && categories.includes(categoryFilter) ? categoryFilter : 'all';
   const visibleEntries = useMemo(
-    () =>
-      filterCatalogEntries(liveEntries, { kind: kindFilter, category: effectiveCategory, query }),
-    [liveEntries, kindFilter, effectiveCategory, query],
+    () => filterCatalogEntries(liveEntries, { kind: kindFilter, category: 'all', query }),
+    [liveEntries, kindFilter, query],
   );
-  const browsing = !query && kindFilter === 'all' && effectiveCategory === 'all';
-  const featuredEntries = useMemo(
-    () => (browsing ? visibleEntries.filter((entry) => entry.featured) : []),
-    [browsing, visibleEntries],
+  const coreModuleEntries = useMemo(
+    () =>
+      !query && kindFilter === 'all'
+        ? visibleEntries.filter(isOfficialModuleEntry)
+        : [],
+    [query, kindFilter, visibleEntries],
   );
   const catalogEntries = useMemo(
     () =>
-      featuredEntries.length > 0
-        ? visibleEntries.filter((entry) => !entry.featured)
+      coreModuleEntries.length > 0
+        ? visibleEntries.filter((entry) => !isOfficialModuleEntry(entry))
         : visibleEntries,
-    [featuredEntries, visibleEntries],
+    [coreModuleEntries, visibleEntries],
+  );
+  const hasModuleRestartPending = useMemo(
+    () => data.items.some((item) => item.messageCode === 'module-restart-required'),
+    [data.items],
   );
   const packageKeys = useMemo(() => catalogPackageKeys(data.entries), [data.entries]);
   const communityHits = useMemo(
@@ -239,6 +232,11 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
   );
   const updates = useMemo(
     () => pendingUpdates(data.items, catalogLookup),
+    [data.items, catalogLookup],
+  );
+  const catalogKindCounts = useMemo(() => countCatalogKinds(liveEntries), [liveEntries]);
+  const installedKindCounts = useMemo(
+    () => countInstalledKinds(data.items, catalogLookup),
     [data.items, catalogLookup],
   );
 
@@ -267,7 +265,6 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
           onClick={() => {
             setTab(id);
             setKindFilter('all');
-            setCategoryFilter('all');
           }}
         >
           <span>{id === 'discover' ? t('Discover', '发现') : t('Installed', '已安装')}</span>
@@ -311,6 +308,14 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
               {data.error}
             </Notice>
           ) : null}
+          {hasModuleRestartPending ? (
+            <Notice tone="info" testId="marketplace-modules-restart-banner">
+              {t(
+                'Core module changes are pending. Restart the Host after current work finishes (for local Host, quit Piwin completely and reopen).',
+                '核心模块变更待生效。等当前任务结束后重启 Host；本机可完全退出 Piwin 再重新打开。',
+              )}
+            </Notice>
+          ) : null}
           <MarketplaceDiscoverControls
             locale={props.locale}
             searchRef={searchRef}
@@ -335,14 +340,11 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
             }
             {...(tab === 'discover'
               ? {
-                  kindCounts: countCatalogKinds(liveEntries),
+                  kindCounts: catalogKindCounts,
                   totalCount: liveEntries.length,
-                  categories,
-                  categoryFilter: effectiveCategory,
-                  onCategoryFilterChange: setCategoryFilter,
                 }
               : {
-                  kindCounts: countInstalledKinds(data.items, catalogLookup),
+                  kindCounts: installedKindCounts,
                   totalCount: data.items.length,
                 })}
           />
@@ -352,7 +354,7 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
               loading={data.loading}
               query={search.trim()}
               kindFilter={kindFilter}
-              featuredEntries={featuredEntries}
+              coreModuleEntries={coreModuleEntries}
               catalogEntries={catalogEntries}
               installedByEntry={installedByEntry}
               operations={actions.operations}
@@ -362,6 +364,7 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
               installStates={packageInstall.states}
               onOpenEntry={(entry) => setOpenEntryId(entry.entryId)}
               onUpdate={(entry, installed) => void actions.update(entry, installed)}
+              onToggle={(installed) => void actions.toggle(installed)}
               onOpenHit={setOpenHit}
               onInstallHit={packageInstall.select}
               onSearchEcosystem={searchEcosystem}
@@ -399,7 +402,8 @@ export function MarketplaceWorkspaceView(props: MarketplaceWorkspaceViewProps): 
         request={props.request}
         replacementName={replacementEntry ? entryName(replacementEntry, props.locale) : undefined}
         onOpenEntry={setOpenEntryId}
-        onInstall={(entry) => void actions.install(entry)}
+        onInstall={(entry, options) => void actions.install(entry, options)}
+        onToggle={(installed) => void actions.toggle(installed)}
         onUpdate={(entry, targetInstalled) => void actions.update(entry, targetInstalled)}
         onRemove={setRemoveTarget}
         onUseExample={props.onUseExample}

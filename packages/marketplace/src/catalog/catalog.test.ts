@@ -139,4 +139,17 @@ describe('curated marketplace catalog', () => {
       'extension:pi-purge',
     ]);
   });
+
+  it('lists all 7 official core modules first in priority order', () => {
+    const all = listCatalogEntries();
+    expect(all.slice(0, 7).map((entry) => entry.entryId)).toEqual([
+      'extension:piwin-module-knowledge',
+      'extension:piwin-module-study',
+      'extension:piwin-module-creative',
+      'extension:piwin-module-automation',
+      'extension:piwin-module-personalization',
+      'extension:piwin-module-health',
+      'extension:piwin-module-agent-backends',
+    ]);
+  });
 });

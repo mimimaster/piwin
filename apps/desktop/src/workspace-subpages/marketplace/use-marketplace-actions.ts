@@ -15,16 +15,22 @@ import type {
   McpServerHealth,
   SkillsUpdateData,
 } from '@piwin/contracts';
+import { isOptionalFeatureModuleId } from '@piwin/contracts';
+import { isDesktopShellRuntime, pickProjectDirectory } from '../../files/pick-project-directory.js';
 import type { DesktopLocale } from '../../i18n/desktop-locale.js';
 import { describeSkillSourceUpdate, entryName } from './marketplace-copy.js';
 import { applyExtensionsToSession, describeExtensionChange } from './marketplace-session-apply.js';
 import type { MarketOperation, MarketplaceToast } from './marketplace-types.js';
+import { isOfficialModuleItem } from './marketplace-view-model.js';
 
 type Request = (command: HostCommand) => Promise<HostResponse>;
 
 export type MarketplaceActions = {
   operations: Readonly<Record<string, MarketOperation>>;
-  install: (entry: MarketplaceCatalogEntry) => Promise<void>;
+  install: (
+    entry: MarketplaceCatalogEntry,
+    installOptions?: { packagePath?: string },
+  ) => Promise<void>;
   update: (entry: MarketplaceCatalogEntry, installed?: MarketplaceInstalledItem) => Promise<void>;
   remove: (item: MarketplaceInstalledItem) => Promise<void>;
   /** Re-install a git-installed skill from its recorded source (`item.sourceUpdate`). */
@@ -111,16 +117,55 @@ export function useMarketplaceActions(options: {
     }
   }
 
-  async function install(entry: MarketplaceCatalogEntry): Promise<void> {
+  async function install(
+    entry: MarketplaceCatalogEntry,
+    installOptions?: { packagePath?: string },
+  ): Promise<void> {
     const { request, sessionId, locale } = optionsRef.current;
     const name = entryName(entry, locale);
     const descriptor = entry.install;
+    let resolvedPackagePath = installOptions?.packagePath?.trim();
+    if (descriptor.kind === 'official-module' && !resolvedPackagePath) {
+      if (!isDesktopShellRuntime()) {
+        optionsRef.current.showToast({
+          type: 'info',
+          title: zh ? `[${name}] 需要模块目录` : `[${name}] requires package path`,
+          text: zh
+            ? '请在详情弹窗中输入已解压的官方模块包目录。'
+            : 'Enter the extracted official module folder path in the detail dialog.',
+        });
+        return;
+      }
+      const picked = await pickProjectDirectory({
+        title: zh ? '选择解压后的官方模块包文件夹' : 'Select the extracted official module folder',
+      });
+      if (!picked) return;
+      resolvedPackagePath = picked;
+    }
     await run(
       entry.entryId,
       name,
       async (phase) => {
         phase('installing');
         switch (descriptor.kind) {
+          case 'official-module': {
+            const data = (await send(request, {
+              type: 'modules/install',
+              packagePath: resolvedPackagePath!,
+              expectedModuleId: descriptor.moduleId,
+            })) as { restartRequired?: boolean };
+            return {
+              type: 'success',
+              title: zh ? `[${name}] 模块包已安装` : `[${name}] module installed`,
+              text: data.restartRequired
+                ? zh
+                  ? '等当前任务结束后，重启 Host 即可生效；本机可完全退出 Piwin 再重新打开。'
+                  : 'Restart the Host after current work completes to activate.'
+                : zh
+                  ? '模块配置已保存。'
+                  : 'Module configuration saved.',
+            };
+          }
           case 'agent':
             await installAgentArtifact(
               request,
@@ -239,6 +284,12 @@ export function useMarketplaceActions(options: {
             text: zh
               ? '已有会话不会自动迁移到不同修订。'
               : 'Existing sessions are not silently migrated to another revision.',
+          };
+        case 'official-module':
+          return {
+            type: 'info',
+            title: zh ? `[${name}] 随应用版本管理` : `[${name}] follows app release`,
+            text: zh ? '官方核心模块随 Piwin 版本更新。' : 'Core modules update with Piwin releases.',
           };
         case 'pi-package': {
           await send(request, { type: 'marketplace/package-install', source: descriptor.source });
@@ -378,6 +429,23 @@ export function useMarketplaceActions(options: {
             title: zh ? `[${item.name}] 已移除` : `[${item.name}] removed`,
             text: zh ? '服务已停止并从配置中删除。' : 'Server stopped and removed from config.',
           };
+        case 'modules/uninstall': {
+          const data = (await send(request, {
+            type: 'modules/uninstall',
+            moduleId: route.moduleId,
+          })) as { restartRequired?: boolean };
+          return {
+            type: 'success',
+            title: zh ? `[${item.name}] 已卸载` : `[${item.name}] uninstalled`,
+            text: data.restartRequired
+              ? zh
+                ? '已有本地数据已保留；重启 Host 后生效。'
+                : 'Local data is preserved; takes effect after restarting the Host.'
+              : zh
+                ? '已有本地数据已保留。'
+                : 'Local data is preserved.',
+          };
+        }
       }
     });
   }
@@ -425,6 +493,30 @@ export function useMarketplaceActions(options: {
             ? `[${item.name}] ${enabled ? '已启用' : '已停用'}`
             : `[${item.name}] ${enabled ? 'enabled' : 'disabled'}`,
           text: '',
+        };
+      }
+      if (isOfficialModuleItem(item)) {
+        const rawModuleId = item.capabilityId.replace(/^piwin-module-/, '');
+        if (!isOptionalFeatureModuleId(rawModuleId)) {
+          throw new MarketplaceRequestError(`Unknown official module: ${item.capabilityId}`);
+        }
+        const data = (await send(request, {
+          type: 'modules/set-enabled',
+          moduleId: rawModuleId,
+          enabled,
+        })) as { restartRequired?: boolean };
+        return {
+          type: 'success',
+          title: zh
+            ? `[${item.name}] ${enabled ? '已启用' : '已停用'}`
+            : `[${item.name}] ${enabled ? 'enabled' : 'disabled'}`,
+          text: data.restartRequired
+            ? zh
+              ? '等当前任务结束后，重启 Host 即可生效（不会删除已有数据）。'
+              : 'Restart the Host after current work completes (local data preserved).'
+            : zh
+              ? '模块配置已保存。'
+              : 'Module configuration saved.',
         };
       }
       await send(request, {

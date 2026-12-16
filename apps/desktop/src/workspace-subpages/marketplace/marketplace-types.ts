@@ -6,7 +6,7 @@ import type { MarketplaceCapabilityKind, MarketplaceCategory } from '@piwin/cont
 
 export type MarketTab = 'discover' | 'installed';
 
-export type MarketKindFilter = 'all' | MarketplaceCapabilityKind | 'piwin-extension';
+export type MarketKindFilter = 'all' | 'official-module' | MarketplaceCapabilityKind;
 
 export type MarketCategoryFilter = 'all' | MarketplaceCategory;
 

@@ -35,28 +35,54 @@ function latestDeploymentFor(
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
 }
 
+const inFlightInventoryReads = new Map<string, Promise<MarketplaceInstalledListData>>();
+
 export async function readMarketplaceInventory(
   context: HostCommandContext,
   options: ReadInventoryOptions = {},
 ): Promise<MarketplaceInstalledListData> {
   const rootDir = getPiwinRoot(context.piwinRoot);
+  const key = `${rootDir}\0${options.sessionId ?? ''}\0${options.projectPath ?? ''}`;
+  const pending = inFlightInventoryReads.get(key);
+  if (pending) {
+    return pending;
+  }
+  const task = computeMarketplaceInventory(context, rootDir, options).finally(() => {
+    if (inFlightInventoryReads.get(key) === task) {
+      inFlightInventoryReads.delete(key);
+    }
+  });
+  inFlightInventoryReads.set(key, task);
+  return task;
+}
+
+async function computeMarketplaceInventory(
+  context: HostCommandContext,
+  rootDir: string,
+  options: ReadInventoryOptions,
+): Promise<MarketplaceInstalledListData> {
   const store = createExtensionRevisionStore(rootDir);
   await purgeUnreferencedExtensions(context);
-  const [resources, managedRecords, mcpConfig, mcpHealth, catalog] = await Promise.all([
-    loadCatalogResources(rootDir, options.projectPath),
-    store.listRecords(),
-    loadMcpConfig(rootDir),
-    context.getMcpManager().listHealth(),
-    // Inventory reads must remain local even when remote indexes are slow.
-    listMarketplaceWithExtensions({ cachedOnly: true }),
-  ]);
-  let session: InventorySessionView | undefined;
-  if (options.sessionId) {
-    const loadedExtensions = context.getLoadedExtensions?.(options.sessionId);
-    const [deployments, record] = await Promise.all([
-      store.listDeployments(),
-      getSessionRecord(getPiwinSessionIndexPath(rootDir), options.sessionId),
+  const [resources, managedRecords, mcpConfig, mcpHealth, catalog, agents, sessionPair] =
+    await Promise.all([
+      loadCatalogResources(rootDir, options.projectPath),
+      store.listRecords(),
+      loadMcpConfig(rootDir),
+      context.getMcpManager().listHealth(),
+      // Inventory reads must remain local even when remote indexes are slow.
+      listMarketplaceWithExtensions({ cachedOnly: true }),
+      createAgentPluginInventory(rootDir).list(),
+      options.sessionId
+        ? Promise.all([
+            store.listDeployments(),
+            getSessionRecord(getPiwinSessionIndexPath(rootDir), options.sessionId),
+          ])
+        : Promise.resolve(null),
     ]);
+  let session: InventorySessionView | undefined;
+  if (options.sessionId && sessionPair) {
+    const loadedExtensions = context.getLoadedExtensions?.(options.sessionId);
+    const [deployments, record] = sessionPair;
     const latestDeployment = latestDeploymentFor(deployments, options.sessionId);
     session = {
       ...(loadedExtensions ? { loadedExtensions } : {}),
@@ -64,8 +90,10 @@ export async function readMarketplaceInventory(
       ...(record && isConversationIndexRecord(record) ? { conversationOnly: true } : {}),
     };
   }
+  const featureModules = context.getFeatureModuleSnapshot?.();
   return projectMarketplaceInventory({
-    agents: await createAgentPluginInventory(rootDir).list(),
+    ...(featureModules ? { featureModules } : {}),
+    agents,
     extensions: resources.extensions,
     managedRecords,
     skills: resources.skills,
@@ -135,6 +163,9 @@ const INVENTORY_MUTATIONS: ReadonlyMap<HostCommand['type'], MarketplaceCapabilit
   ['mcp/stop', ['mcp']],
   ['mcp/remove', ['mcp']],
   ['mcp/registry-install-draft', ['mcp']],
+  ['modules/set-enabled', ['extension']],
+  ['modules/install', ['extension']],
+  ['modules/uninstall', ['extension']],
 ]);
 
 export function inventoryKindsChangedBy(

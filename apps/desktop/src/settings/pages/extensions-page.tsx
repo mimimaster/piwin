@@ -44,7 +44,9 @@ export function ExtensionsPage(): ReactElement {
       <div className="settings-hub-tabs">
         <SegmentedControl
           value={activeTab}
-          onChange={(val) => setActiveTab(val as ExtensionsSubTab)}
+          onChange={(val) => {
+            setActiveTab(val as ExtensionsSubTab);
+          }}
           data={[
             { value: 'extensions', label: isChinese ? '扩展' : 'Extensions' },
             {
@@ -107,6 +109,7 @@ export function ExtensionsPage(): ReactElement {
           />
         </div>
       )}
+
       </div>
     </div>
   );

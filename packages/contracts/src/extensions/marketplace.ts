@@ -17,6 +17,7 @@ import type { ExtensionCompatibilityTier } from './extension-compatibility.js';
 import type { InstallSource, McpServerConfig } from '../tools/mcp.js';
 import type { MarketplacePiPackageSource } from './marketplace-search.js';
 import type { AgentPluginSource } from '../agent/agent-plugin.js';
+import type { OptionalFeatureModuleId } from '../modules/feature-modules.js';
 
 /** 集市支持的能力大类（如 `extension` 扩展、`skill` 技能、`mcp` 服务、`agent` 代理）；插件包暂未纳入。 */
 /** Plugin bundles stay out of the market until the owner re-scopes them (2026-09-14). */
@@ -98,7 +99,8 @@ export type MarketplaceInstallDescriptor =
   | { kind: 'managed-extension'; source: InstallSource; name?: string }
   | { kind: 'skill'; source: InstallSource; name?: string }
   | { kind: 'mcp'; serverId: string; draft: McpServerConfig }
-  | { kind: 'agent'; source: AgentPluginSource };
+  | { kind: 'agent'; source: AgentPluginSource }
+  | { kind: 'official-module'; moduleId: OptionalFeatureModuleId };
 
 /** 目录条目的试用示例（提示词与预期效果），方便用户安装后快速上手。 */
 export type MarketplaceExample = {
@@ -164,7 +166,8 @@ export type MarketplaceRemovalRoute =
   | { command: 'marketplace/package-remove'; packageSource: string }
   | { command: 'skills/uninstall' }
   | { command: 'mcp/remove' }
-  | { command: 'agents/uninstall' };
+  | { command: 'agents/uninstall' }
+  | { command: 'modules/uninstall'; moduleId: OptionalFeatureModuleId };
 
 /** 已安装清单条目的状态码（如 `mcp-missing-env` 缺环境变量、`incompatible` 不兼容），供前端按语言渲染提示。 */
 export type MarketplaceInventoryMessageCode =
@@ -176,7 +179,9 @@ export type MarketplaceInventoryMessageCode =
   | 'mcp-missing-env'
   | 'mcp-start-failed'
   | 'mcp-idle'
-  | 'agent-adapter-installed';
+  | 'agent-adapter-installed'
+  | 'module-restart-required'
+  | 'module-incompatible';
 
 /** Host 实时汇总出的单个已安装能力项。 */
 export type MarketplaceInstalledItem = {

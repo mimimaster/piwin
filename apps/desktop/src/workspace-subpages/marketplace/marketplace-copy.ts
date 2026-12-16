@@ -37,16 +37,16 @@ export function entryName(
   return localizedText(entry.name, locale) || entry.name.en;
 }
 
-const KIND_LABELS: Record<MarketplaceCapabilityKind | 'piwin-extension', Pair> = {
+const KIND_LABELS: Record<MarketplaceCapabilityKind | 'official-module', Pair> = {
+  'official-module': ['Core Modules', '核心模块'],
   extension: ['Extension', '扩展'],
-  'piwin-extension': ['piwin extensions', 'piwin 扩展'],
   skill: ['Skill', '技能'],
   mcp: ['MCP server', 'MCP 服务'],
   agent: ['Agent', 'Agent'],
 };
 
 export function kindLabel(
-  kind: MarketplaceCapabilityKind | 'piwin-extension',
+  kind: MarketplaceCapabilityKind | 'official-module',
   locale: DesktopLocale | undefined,
 ): string {
   return pick(locale, KIND_LABELS[kind]);
@@ -177,6 +177,16 @@ export function inventoryMessage(
         'Adapter installed; CLI dependency and login are checked separately in Agent Backends.',
         '适配插件已安装；CLI 依赖与登录在 Agent 后端设置中单独检查。',
       ]);
+    case 'module-restart-required':
+      return pick(locale, [
+        'Restart the Host for this change to take effect.',
+        '需重启 Host 后生效；本机可完全退出 Piwin 再重开。',
+      ]);
+    case 'module-incompatible':
+      return pick(locale, [
+        'Incompatible with this Host version.',
+        '与当前 Host 版本不兼容。',
+      ]);
     case undefined:
       return item.message;
   }
@@ -240,6 +250,11 @@ export function installRiskNotice(
       return pick(locale, [
         'The MCP server runs as a separate process with the Host user’s permissions and is not covered by piwin permission rules.',
         'MCP 服务作为独立进程以 Host 当前用户权限运行，不受 piwin 权限规则约束。',
+      ]);
+    case 'official-module':
+      return pick(locale, [
+        'Official Piwin core module. Local user data is preserved when disabling or uninstalling; changes take effect after restarting the Host.',
+        'Piwin 官方核心模块。停用或卸载均保留本地数据，变更将在重启 Host 后生效。',
       ]);
   }
 }

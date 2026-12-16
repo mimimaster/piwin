@@ -223,8 +223,8 @@ describe('MarketplaceWorkspaceView', () => {
       includeWithdrawn: true,
     });
     expect(container.querySelector('[data-testid="marketplace-catalog"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="marketplace-featured"]')).toBeNull();
-    expect(container.querySelector('.market-hero-carousel')).not.toBeNull();
+    expect(container.querySelector('[data-testid="marketplace-core-modules"]')).toBeNull();
+    expect(container.querySelector('.market-hero-carousel')).toBeNull();
     expect(
       container
         .querySelector('[data-testid="marketplace-search-input"]')
@@ -246,181 +246,84 @@ describe('MarketplaceWorkspaceView', () => {
     expect(container.textContent).not.toContain('Runtime Gen');
   });
 
-  it('hides the hero carousel while searching, keeps it for kind filters including piwin extensions', async () => {
+  it('lists official core modules first and filters them with 核心模块 chip', async () => {
+    const knowledgeEntry: MarketplaceCatalogEntry = {
+      ...EXTENSION_ENTRY,
+      entryId: 'extension:piwin-module-knowledge',
+      capabilityId: 'piwin-module-knowledge',
+      name: { en: 'Knowledge Space & Wiki', zhCN: '知识空间' },
+      summary: { en: 'Knowledge bases', zhCN: '本地知识库与笔记' },
+      author: 'piwin',
+      sourceLabel: 'piwin-official',
+      install: { kind: 'official-module', moduleId: 'knowledge' },
+      featured: true,
+    };
     const host = createFakeHost({
       'marketplace/catalog-list': (command) =>
         ok(command.type, {
-          entries: [
-            { ...EXTENSION_ENTRY, featured: false },
-            COMMAND_CODE_ENTRY,
-          ],
+          entries: [{ ...EXTENSION_ENTRY, featured: false }, knowledgeEntry],
         }),
     });
     render(host);
     await flush();
 
-    expect(container.querySelector('.market-hero-carousel')).not.toBeNull();
+    expect(container.querySelector('[data-testid="marketplace-core-modules"]')).not.toBeNull();
+    expect(
+      Array.from(container.querySelectorAll('[data-testid^="market-entry-"]')).map((node) =>
+        node.getAttribute('data-testid'),
+      ),
+    ).toEqual(['market-entry-extension:piwin-module-knowledge', 'market-entry-extension:pi-lens']);
 
     act(() => {
-      setInputValue(
-        container.querySelector('[data-testid="marketplace-search-input"]'),
-        'lens',
-      );
-    });
-    expect(container.querySelector('.market-hero-carousel')).toBeNull();
-
-    act(() => {
-      setInputValue(
-        container.querySelector('[data-testid="marketplace-search-input"]'),
-        '',
-      );
-    });
-    expect(container.querySelector('.market-hero-carousel')).not.toBeNull();
-
-    act(() => {
-      findButton(container, 'piwin 扩展')?.click();
-    });
-    expect(container.querySelector('.market-hero-carousel')).not.toBeNull();
-  });
-
-  it('shows only registry entries in the piwin extension filter', async () => {
-    const host = createFakeHost({
-      'marketplace/catalog-list': (command) =>
-        ok(command.type, {
-          entries: [EXTENSION_ENTRY, SKILL_ENTRY, COMMAND_CODE_ENTRY],
-        }),
-    });
-    render(host);
-    await flush();
-    act(() => {
-      findButton(container, 'piwin 扩展')?.click();
+      findButton(container, '核心模块')?.click();
     });
     expect(
       Array.from(container.querySelectorAll('[data-testid^="market-entry-"]')).map((node) =>
         node.getAttribute('data-testid'),
       ),
-    ).toEqual(['market-entry-extension:mimimaster/commandcode-provider']);
+    ).toEqual(['market-entry-extension:piwin-module-knowledge']);
   });
 
-  it('keeps category chips visible when a kind spans only one category', async () => {
-    const mcpEntry: MarketplaceCatalogEntry = {
-      ...SKILL_ENTRY,
-      entryId: 'mcp:memory',
-      capabilityId: 'memory',
-      kind: 'mcp',
-      category: 'docs-research',
-      name: { en: 'memory', zhCN: '实体记忆' },
-      summary: { en: 'Memory MCP', zhCN: '记忆 MCP' },
-      install: {
-        kind: 'mcp',
-        serverId: 'memory',
-        draft: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] },
-      },
-      featured: false,
-    };
+  it('does not auto-browse community packages on initial Discover render', async () => {
     const host = createFakeHost({
       'marketplace/catalog-list': (command) =>
         ok(command.type, {
           entries: [
             { ...EXTENSION_ENTRY, featured: false },
             { ...SKILL_ENTRY, featured: false },
-            mcpEntry,
           ],
         }),
     });
     render(host);
     await flush();
 
-    expect(findButton(container, '代码开发')).toBeDefined();
-    expect(findButton(container, '文档与研究')).toBeDefined();
-
-    act(() => {
-      findButton(container, 'MCP 服务')?.click();
-    });
-
-    // Kind-scoped categories would collapse to one chip and hide the strip;
-    // chips stay catalog-wide so the row does not jump away.
-    expect(findButton(container, '代码开发')).toBeDefined();
-    expect(findButton(container, '文档与研究')).toBeDefined();
-    expect(
-      Array.from(container.querySelectorAll('[data-testid^="market-entry-"]')).map((node) =>
-        node.getAttribute('data-testid'),
-      ),
-    ).toEqual(['market-entry-mcp:memory']);
+    expect(host.commands().some((command) => command.type === 'marketplace/search')).toBe(false);
+    expect(container.querySelector('[data-testid="marketplace-ecosystem"]')).toBeNull();
   });
 
-  it('shows a small real community preview on opening Discover', async () => {
+  it('truncates curated extensions beyond 6 entries in default browsing and expands on click', async () => {
+    const manyExtensions: MarketplaceCatalogEntry[] = Array.from({ length: 8 }, (_, index) => ({
+      ...EXTENSION_ENTRY,
+      entryId: `extension:ext-${index}`,
+      capabilityId: `ext-${index}`,
+      name: { en: `Ext ${index}`, zhCN: `扩展 ${index}` },
+      featured: false,
+    }));
     const host = createFakeHost({
-      'marketplace/search': (command) =>
-        ok(command.type, {
-          query: '',
-          hits: [
-            {
-              entryId: 'npm:pi-example',
-              name: 'pi-example',
-              version: '1.0.0',
-              description: 'Example package',
-              source: 'npm-pi-package',
-              installCommand: 'pi install npm:pi-example',
-            },
-            {
-              entryId: 'github:missing-source',
-              name: 'missing-source',
-              version: '',
-              description: 'Repository URL is missing',
-              source: 'github',
-              installCommand: 'pi install git:missing-source',
-            },
-            {
-              entryId: 'npm:pi-third',
-              name: 'pi-third',
-              version: '1.0.0',
-              description: 'Third',
-              source: 'npm-pi-package',
-              installCommand: 'pi install npm:pi-third',
-            },
-            {
-              // Already curated: the community list must not repeat it.
-              entryId: 'npm:pi-lens',
-              name: 'pi-lens',
-              version: '4.2.1',
-              description: 'Duplicate',
-              source: 'npm-pi-package',
-              installCommand: 'pi install npm:pi-lens',
-            },
-          ],
-        }),
+      'marketplace/catalog-list': (command) => ok(command.type, { entries: manyExtensions }),
     });
     render(host);
     await flush();
 
-    expect(host.commands()).toContainEqual({ type: 'marketplace/search', query: '', limit: 4 });
-    expect(container.querySelector('[data-testid="market-npm-pi-lens"]')).toBeNull();
-    expect(container.querySelector('[data-testid="marketplace-ecosystem"]')?.textContent).toContain(
-      'pi-example',
+    expect(container.querySelectorAll('[data-testid^="market-entry-"]').length).toBe(6);
+    const toggleBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="marketplace-toggle-all-curated"]',
     );
-    expect(container.querySelector('.market-community-grid .market-community-card')).not.toBeNull();
-    expect(container.querySelector('.market-community-name')?.textContent).toBe('pi-example');
-    expect(
-      container.querySelector<HTMLButtonElement>(
-        '[data-testid="market-github-missing-source-install"]',
-      )?.disabled,
-    ).toBe(true);
-    // Curated entries come before unreviewed community results.
-    expect(
-      (container
-        .querySelector('[data-testid="marketplace-ecosystem"]')
-        ?.compareDocumentPosition(
-          container.querySelector('[data-testid="marketplace-featured"]') ?? container,
-        ) ?? 0) & Node.DOCUMENT_POSITION_PRECEDING,
-    ).toBeTruthy();
+    expect(toggleBtn).not.toBeNull();
     act(() => {
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="marketplace-ecosystem-more"]')
-        ?.click();
+      toggleBtn?.click();
     });
-    await flush();
-    expect(host.commands()).toContainEqual({ type: 'marketplace/search', query: '', limit: 20 });
+    expect(container.querySelectorAll('[data-testid^="market-entry-"]').length).toBe(8);
   });
 
   it('installs a Skill through skills/install and shows the Host-reported state afterwards', async () => {
@@ -663,8 +566,8 @@ describe('MarketplaceWorkspaceView', () => {
       container.querySelector('[data-testid="market-entry-skill:doc-coauthoring"]'),
     ).toBeNull();
     expect(container.querySelector('.market-page-intro')).toBeNull();
-    // The page loads a community preview; typing does not launch another request.
-    expect(host.commands().filter((c) => c.type === 'marketplace/search')).toHaveLength(1);
+    // Typing filters local catalog only without launching an ecosystem search.
+    expect(host.commands().filter((c) => c.type === 'marketplace/search')).toHaveLength(0);
     expect(container.querySelector('[data-testid="marketplace-ecosystem"]')).toBeNull();
 
     // Submit search via Enter key:
@@ -674,7 +577,7 @@ describe('MarketplaceWorkspaceView', () => {
     await flush();
 
     // Enter runs the fast sources and the slow MCP registry as two requests.
-    expect(host.commands().filter((c) => c.type === 'marketplace/search')).toHaveLength(3);
+    expect(host.commands().filter((c) => c.type === 'marketplace/search')).toHaveLength(2);
     expect(container.querySelector('[data-testid="marketplace-ecosystem"]')?.textContent).toContain(
       'pi-lens-extra',
     );
@@ -720,7 +623,7 @@ describe('MarketplaceWorkspaceView', () => {
     const host = createFakeHost({
       'marketplace/search': (command) =>
         ok(command.type, {
-          query: '',
+          query: 'pi-example',
           hits: [
             {
               entryId: 'npm:pi-example',
@@ -734,6 +637,17 @@ describe('MarketplaceWorkspaceView', () => {
         }),
     });
     render(host);
+    await flush();
+
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-testid="marketplace-search-input"]',
+    );
+    act(() => {
+      setInputValue(input, 'pi-example');
+    });
+    act(() => {
+      input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
     await flush();
 
     act(() => {
@@ -867,15 +781,15 @@ describe('MarketplaceWorkspaceView', () => {
     render(host);
     await flush();
 
-    const featuredSection = container.querySelector('[data-testid="marketplace-featured"]');
-    expect(featuredSection).not.toBeNull();
-    expect(featuredSection?.textContent).toContain('精选');
+    const catalogSection = container.querySelector('[data-testid="marketplace-catalog"]');
+    expect(catalogSection).not.toBeNull();
+    expect(catalogSection?.textContent).toContain('精选拓展');
 
-    const featuredCards = featuredSection?.querySelectorAll('.market-card');
-    expect(featuredCards?.length).toBe(5);
+    const catalogCards = catalogSection?.querySelectorAll('.market-card');
+    expect(catalogCards?.length).toBe(6);
     // One seal per kind, never a per-entry glyph or a Latin initial.
-    const seals = Array.from(featuredSection?.querySelectorAll('.market-card-mark') ?? []);
-    expect(seals.length).toBe(5);
+    const seals = Array.from(catalogSection?.querySelectorAll('.market-card-mark') ?? []);
+    expect(seals.length).toBe(6);
     const sealByKind: Record<string, string> = { extension: '器', skill: '法', mcp: '通' };
     for (const seal of seals) {
       const kind = Object.keys(sealByKind).find((name) => seal.classList.contains(`is-${name}`));
@@ -883,23 +797,9 @@ describe('MarketplaceWorkspaceView', () => {
       expect(seal.textContent).toBe(sealByKind[kind ?? '']);
     }
 
-    const ecosystemSection = container.querySelector('[data-testid="marketplace-ecosystem"]');
-    if (ecosystemSection && featuredSection) {
-      expect(
-        (featuredSection.compareDocumentPosition(ecosystemSection) &
-          Node.DOCUMENT_POSITION_FOLLOWING) !==
-          0,
-      ).toBe(true);
-    }
-
-    const catalogSection = container.querySelector('[data-testid="marketplace-catalog"]');
-    expect(catalogSection).not.toBeNull();
-    expect(catalogSection?.textContent).toContain('全部');
     // Withdrawn entries are not offered for new installs.
     expect(container.querySelector('[data-testid="market-entry-skill:retired"]')).toBeNull();
-    const catalogCards = catalogSection?.querySelectorAll('.market-card');
-    expect(catalogCards?.length).toBe(1);
-    expect(catalogCards?.[0]?.textContent).toContain('skill-creator');
+    expect(catalogSection?.textContent).toContain('skill-creator');
   });
   it('searches, installs, enables, and applies a registry extension to the current session', async () => {
     const host = createFakeHost({
@@ -1052,7 +952,7 @@ describe('MarketplaceWorkspaceView', () => {
     const host = createFakeHost({
       'marketplace/search': (command) =>
         ok(command.type, {
-          query: '',
+          query: 'pi-example',
           hits: [
             {
               entryId: 'npm:pi-example',
@@ -1072,6 +972,17 @@ describe('MarketplaceWorkspaceView', () => {
         }),
     });
     render(host);
+    await flush();
+
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-testid="marketplace-search-input"]',
+    );
+    act(() => {
+      setInputValue(input, 'pi-example');
+    });
+    act(() => {
+      input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
     await flush();
 
     act(() => {
@@ -1157,5 +1068,97 @@ describe('MarketplaceWorkspaceView', () => {
     expect(
       document.querySelector('[data-testid="marketplace-requirement-missing"]')?.textContent,
     ).toBe('Host 缺少');
+  });
+
+  it('toggles an installed official core module and installs an uninstalled one via folder path', async () => {
+    const knowledgeEntry: MarketplaceCatalogEntry = {
+      ...EXTENSION_ENTRY,
+      entryId: 'extension:piwin-module-knowledge',
+      capabilityId: 'piwin-module-knowledge',
+      name: { en: 'Knowledge Space & Wiki', zhCN: '知识空间' },
+      summary: { en: 'Knowledge bases', zhCN: '本地知识库与笔记' },
+      author: 'piwin',
+      sourceLabel: 'piwin-official',
+      install: { kind: 'official-module', moduleId: 'knowledge' },
+      featured: true,
+    };
+    const studyEntry: MarketplaceCatalogEntry = {
+      ...EXTENSION_ENTRY,
+      entryId: 'extension:piwin-module-study',
+      capabilityId: 'piwin-module-study',
+      name: { en: 'Study & Flashcards', zhCN: '学习与闪卡' },
+      summary: { en: 'FSRS flashcards', zhCN: 'FSRS 闪卡复习' },
+      author: 'piwin',
+      sourceLabel: 'piwin-official',
+      install: { kind: 'official-module', moduleId: 'study' },
+      featured: true,
+    };
+    const host = createFakeHost({
+      'marketplace/catalog-list': (command) =>
+        ok(command.type, { entries: [knowledgeEntry, studyEntry] }),
+      'marketplace/installed-list': (command) =>
+        ok(command.type, {
+          revision: 'rev-1',
+          items: [
+            installedItem({
+              installationKey: 'extension:piwin-module-knowledge',
+              capabilityId: 'piwin-module-knowledge',
+              kind: 'extension',
+              name: 'Knowledge Space & Wiki',
+              catalogEntryId: 'extension:piwin-module-knowledge',
+              availability: 'disabled',
+              enabled: false,
+              source: 'official-bundled',
+              canToggle: true,
+            }),
+          ],
+        }),
+      'modules/set-enabled': (command) => ok(command.type, { restartRequired: true }),
+      'modules/install': (command) => ok(command.type, { restartRequired: true }),
+    });
+    render(host);
+    await flush();
+
+    // Enable disabled core module directly from card button
+    const knowledgeCard = container.querySelector(
+      '[data-testid="market-entry-extension:piwin-module-knowledge"]',
+    );
+    act(() => {
+      findButton(knowledgeCard ?? container, '启用')?.click();
+    });
+    await flush();
+    expect(host.commands()).toContainEqual({
+      type: 'modules/set-enabled',
+      moduleId: 'knowledge',
+      enabled: true,
+    });
+
+    // Open uninstalled study module dialog and install via manual folder path
+    act(() => {
+      container
+        .querySelector<HTMLElement>('[data-testid="market-entry-extension:piwin-module-study"]')
+        ?.click();
+    });
+    await flush();
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>('[data-testid="marketplace-official-path-toggle"]')
+        ?.click();
+    });
+    act(() => {
+      setInputValue(
+        document.querySelector('[data-testid="marketplace-official-path-input"]'),
+        '/tmp/piwin-module-study',
+      );
+    });
+    act(() => {
+      findButton(document.body, '校验安装')?.click();
+    });
+    await flush();
+    expect(host.commands()).toContainEqual({
+      type: 'modules/install',
+      packagePath: '/tmp/piwin-module-study',
+      expectedModuleId: 'study',
+    });
   });
 });

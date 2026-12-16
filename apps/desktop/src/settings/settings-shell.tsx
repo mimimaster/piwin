@@ -40,6 +40,11 @@ import { SettingsProvider, type SettingsContextValue } from './settings-context'
 import { SettingsFeedbackToast, type SettingsFeedbackTone } from './settings-feedback-toast';
 import { ensureSettingsLazyLoaded } from './settings-lazy-load';
 import { SETTINGS_SECTION_ICONS } from './settings-section-icons';
+import {
+  getAvailableFeatureModuleSet,
+  getFeatureModuleState,
+} from '../modules/feature-module-availability';
+import { ModuleUnavailableView } from '../modules/ModuleUnavailableView';
 // Chromium Basic bundle: first-paint section only.
 import './pages/basic.js';
 
@@ -49,6 +54,8 @@ export type SettingsShellProps = {
   contextValue: SettingsContextValue;
   /** Callback to leave the settings route. */
   onClose?: (() => void) | undefined;
+  /** Open the Marketplace subpage from a disabled module recovery view. */
+  onOpenMarketplace?: (() => void) | undefined;
   feedback?: {
     error: string | null;
     info: string | null;
@@ -57,7 +64,7 @@ export type SettingsShellProps = {
 };
 
 export function SettingsShell(props: SettingsShellProps): ReactElement {
-  const { activeSection, onSelectSection, contextValue, onClose, feedback } = props;
+  const { activeSection, onSelectSection, contextValue, onClose, onOpenMarketplace, feedback } = props;
   const [searchQuery, setSearchQuery] = useState('');
   const { locale, translator } = useDesktopLocale();
   const isChinese = locale === 'zh-CN';
@@ -113,18 +120,21 @@ export function SettingsShell(props: SettingsShellProps): ReactElement {
     });
   }, []);
 
+  const availableModules = getAvailableFeatureModuleSet(contextValue.hostStatus);
   const query = searchQuery.trim().toLowerCase();
   const activeSectionMeta = SETTINGS_SECTIONS.find((section) => section.id === activeSection);
   const activeSectionLabel = activeSectionMeta
     ? translator.settings.nav[activeSectionMeta.labelKey]
     : copy.settings;
   const hasSearchResults = SETTINGS_GROUPS.some((group) =>
-    visibleSettingsSections().filter((item) => item.group === group.id).some((item) => {
-      if (!query) return true;
-      const label = translator.settings.nav[item.labelKey]?.toLowerCase() ?? '';
-      const groupLabel = translator.settings[group.labelKey]?.toLowerCase() ?? '';
-      return matchesSettingsSearch(query, item, [label, groupLabel]);
-    }),
+    visibleSettingsSections(availableModules)
+      .filter((item) => item.group === group.id)
+      .some((item) => {
+        if (!query) return true;
+        const label = translator.settings.nav[item.labelKey]?.toLowerCase() ?? '';
+        const groupLabel = translator.settings[group.labelKey]?.toLowerCase() ?? '';
+        return matchesSettingsSearch(query, item, [label, groupLabel]);
+      }),
   );
 
   // Clicking a nav icon/section should always land at the top of the page.
@@ -222,7 +232,7 @@ export function SettingsShell(props: SettingsShellProps): ReactElement {
           </div>
           <nav className="settings-nav-list" aria-label={copy.settings}>
             {SETTINGS_GROUPS.map((group) => {
-              const groupSections = visibleSettingsSections()
+              const groupSections = visibleSettingsSections(availableModules)
                 .filter((item) => item.group === group.id)
                 .filter((item) => {
                   if (!query) return true;
@@ -336,7 +346,19 @@ export function SettingsShell(props: SettingsShellProps): ReactElement {
                 : ''
             }`}
           >
-            {PageComponent ? (
+            {activeSectionMeta?.requiredModule &&
+            !availableModules.has(activeSectionMeta.requiredModule) ? (
+              <ModuleUnavailableView
+                moduleId={activeSectionMeta.requiredModule}
+                moduleState={getFeatureModuleState(
+                  contextValue.hostStatus,
+                  activeSectionMeta.requiredModule,
+                )}
+                locale={locale}
+                onBack={() => onSelectSection('general')}
+                onOpenModules={onOpenMarketplace ?? (() => onSelectSection('extensions'))}
+              />
+            ) : PageComponent ? (
               <SettingsProvider value={contextValue}>
                 <SettingsPageErrorBoundary section={activeSection}>
                   <PageComponent />

@@ -8,6 +8,7 @@
  * pages register through `ensureSettingsLazyLoaded()` (Chromium lazy_load).
  */
 import type { ComponentType } from 'react';
+import type { FeatureModuleId } from '@piwin/contracts';
 import type { DesktopTranslator } from '../i18n/desktop-locale';
 
 export type SettingsSectionId =
@@ -60,6 +61,7 @@ export const LEGACY_SETTINGS_REDIRECTS: Readonly<Record<string, SettingsSectionI
   tools: 'extensions',
   plugins: 'extensions',
   prompts: 'extensions',
+  modules: 'extensions',
 
   // Consolidated sections into Agent
   automation: 'agent',
@@ -83,6 +85,8 @@ export type SettingsSectionMeta = {
   beta?: boolean;
   /** Registered and deep-linkable, but omitted from the settings sidebar. */
   hidden?: boolean;
+  /** ADR 0106: optional official feature module required to show this section. */
+  requiredModule?: FeatureModuleId;
 };
 
 /** Nav order within each group follows array order. */
@@ -94,15 +98,15 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
   { id: 'models', group: 'agent', labelKey: 'models' },
   { id: 'oauth', group: 'agent', labelKey: 'oauth' },
   { id: 'system-prompts', group: 'agent', labelKey: 'systemPrompts' },
-  { id: 'hooks', group: 'agent', labelKey: 'hooks' },
+  { id: 'hooks', group: 'agent', labelKey: 'hooks', requiredModule: 'automation' },
   { id: 'subagents', group: 'agent', labelKey: 'subagents' },
-  { id: 'agent-backends', group: 'agent', labelKey: 'agentBackends' },
+  { id: 'agent-backends', group: 'agent', labelKey: 'agentBackends', requiredModule: 'agent-backends' },
   { id: 'agent', group: 'agent', labelKey: 'agent', hidden: true },
   { id: 'artifact', group: 'agent', labelKey: 'artifact' },
   { id: 'extensions', group: 'integrations', labelKey: 'extensions' },
   { id: 'web', group: 'integrations', labelKey: 'web' },
   { id: 'code-search', group: 'integrations', labelKey: 'codeSearch' },
-  { id: 'knowledge', group: 'integrations', labelKey: 'knowledge' },
+  { id: 'knowledge', group: 'integrations', labelKey: 'knowledge', requiredModule: 'knowledge' },
   { id: 'session', group: 'system', labelKey: 'session' },
   { id: 'cold-storage', group: 'system', labelKey: 'coldStorage' },
   { id: 'usage', group: 'system', labelKey: 'usage' },
@@ -147,9 +151,21 @@ export function sectionsForGroup(group: SettingsGroupId): SettingsSectionMeta[] 
   return SETTINGS_SECTIONS.filter((section) => section.group === group);
 }
 
-/** Sidebar entries. Hidden sections stay registered for deep links. */
-export function visibleSettingsSections(): SettingsSectionMeta[] {
-  return SETTINGS_SECTIONS.filter((section) => section.hidden !== true);
+/** Sidebar entries. Hidden or module-gated sections stay registered for deep links. */
+export function visibleSettingsSections(
+  availableModules?: ReadonlySet<FeatureModuleId>,
+): SettingsSectionMeta[] {
+  return SETTINGS_SECTIONS.filter((section) => {
+    if (section.hidden === true) return false;
+    if (
+      section.requiredModule !== undefined &&
+      availableModules !== undefined &&
+      !availableModules.has(section.requiredModule)
+    ) {
+      return false;
+    }
+    return true;
+  });
 }
 
 /**

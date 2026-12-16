@@ -9,10 +9,11 @@ import type {
   MarketplaceCatalogEntry,
   MarketplaceCategory,
 } from '@piwin/contracts';
-import { isRemoteMcpServerConfig, normalizeResourceId } from '@piwin/contracts';
+import { isOptionalFeatureModuleId, isRemoteMcpServerConfig, normalizeResourceId } from '@piwin/contracts';
 import { isExactNpmVersion, isNpmPackageName } from '../search-pi-packages.js';
 import { EXTENSION_CATALOG } from './extensions.js';
 import { MCP_CATALOG } from './mcp.js';
+import { OFFICIAL_MODULE_CATALOG, OFFICIAL_MODULE_ORDER } from './official-modules.js';
 import { SKILL_CATALOG } from './skills.js';
 import { AGENT_CATALOG } from './agents.js';
 
@@ -47,7 +48,11 @@ export function validateCatalogEntry(entry: MarketplaceCatalogEntry): string[] {
   switch (install.kind) {
     case 'pi-package':
     case 'managed-extension':
+    case 'official-module':
       if (entry.kind !== 'extension') issues.push(`${entry.entryId}: ${install.kind} installs an extension`);
+      if (install.kind === 'official-module' && !isOptionalFeatureModuleId(install.moduleId)) {
+        issues.push(`${entry.entryId}: invalid official moduleId`);
+      }
       break;
     case 'agent':
       if (entry.kind !== 'agent') issues.push(`${entry.entryId}: agent descriptor must install an agent`);
@@ -99,7 +104,13 @@ export function validateCatalogEntry(entry: MarketplaceCatalogEntry): string[] {
 }
 
 function composeCatalog(): readonly MarketplaceCatalogEntry[] {
-  const entries = [...EXTENSION_CATALOG, ...SKILL_CATALOG, ...MCP_CATALOG, ...AGENT_CATALOG];
+  const entries = [
+    ...OFFICIAL_MODULE_CATALOG,
+    ...EXTENSION_CATALOG,
+    ...SKILL_CATALOG,
+    ...MCP_CATALOG,
+    ...AGENT_CATALOG,
+  ];
   const issues = entries.flatMap(validateCatalogEntry);
   const seen = new Set<string>();
   for (const entry of entries) {
@@ -145,6 +156,15 @@ export function listCatalogEntries(
     .filter((entry) => options.category === undefined || entry.category === options.category)
     .filter((entry) => needle === '' || entryMatchesQuery(entry, needle))
     .sort((left, right) => {
+      const leftOfficial = left.install.kind === 'official-module';
+      const rightOfficial = right.install.kind === 'official-module';
+      if (leftOfficial !== rightOfficial) return leftOfficial ? -1 : 1;
+      if (left.install.kind === 'official-module' && right.install.kind === 'official-module') {
+        return (
+          OFFICIAL_MODULE_ORDER.indexOf(left.install.moduleId) -
+          OFFICIAL_MODULE_ORDER.indexOf(right.install.moduleId)
+        );
+      }
       if (left.featured !== right.featured) return left.featured ? -1 : 1;
       return left.name.en.localeCompare(right.name.en);
     });

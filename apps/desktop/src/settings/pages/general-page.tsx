@@ -23,6 +23,7 @@ import { createTauriScreenCaptureOs } from '../../screen-capture/screen-capture-
 import { AppVersionSettings } from '../../platform/app-version-settings';
 import { isMobileTauriRuntime } from '../../tool-cards/shell-runtime';
 import { useResetSettingsMainScroll } from '../use-reset-settings-scroll.js';
+import { isFeatureModuleAvailable } from '../../modules/feature-module-availability';
 
 type GeneralSubTab = 'appearance' | 'general' | 'shortcuts' | 'health' | 'pets';
 
@@ -177,7 +178,10 @@ export function GeneralPage(): ReactElement {
   const { requestPet, onPetActiveChanged } = settings;
   // A phone has no keyboard shortcuts or desktop companion to configure.
   const onPhone = isMobileTauriRuntime();
-  const petsAvailable = settingsHostSupportsCommand(settings, 'pet/list');
+  const healthAvailable = isFeatureModuleAvailable(settings.hostStatus, 'health');
+  const petsAvailable =
+    isFeatureModuleAvailable(settings.hostStatus, 'personalization') &&
+    settingsHostSupportsCommand(settings, 'pet/list');
   const [activeTab, setActiveTab] = useState<GeneralSubTab>('general');
   useResetSettingsMainScroll(activeTab);
 
@@ -197,8 +201,10 @@ export function GeneralPage(): ReactElement {
             ...(onPhone
               ? []
               : [{ value: 'shortcuts', label: isChinese ? '快捷键' : 'Shortcuts' }]),
-            { value: 'health', label: isChinese ? '健康' : 'Health' },
-            ...(onPhone
+            ...(healthAvailable
+              ? [{ value: 'health', label: isChinese ? '健康' : 'Health' }]
+              : []),
+            ...(onPhone || !isFeatureModuleAvailable(settings.hostStatus, 'personalization')
               ? []
               : [
                   {

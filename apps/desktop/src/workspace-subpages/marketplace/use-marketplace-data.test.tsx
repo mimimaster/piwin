@@ -166,6 +166,29 @@ describe('useMarketplaceData progressive loading', () => {
     ).toHaveLength(1);
   });
 
+  it('skips redundant inventory refresh when the background catalog refresh is unchanged', async () => {
+    const remote = deferred<HostResponse>();
+    const request = vi.fn(async (command: HostCommand): Promise<HostResponse> => {
+      if (command.type === 'marketplace/catalog-list') {
+        return command.cachedOnly
+          ? ok(command.type, { entries: [SNAPSHOT_ENTRY] })
+          : remote.promise;
+      }
+      return ok(command.type, { revision: '0', items: [] });
+    });
+    render(request);
+    await flush();
+    expect(
+      request.mock.calls.filter(([command]) => command.type === 'marketplace/installed-list'),
+    ).toHaveLength(1);
+
+    remote.resolve(ok('marketplace/catalog-list', { entries: [SNAPSHOT_ENTRY] }));
+    await flush();
+    expect(
+      request.mock.calls.filter(([command]) => command.type === 'marketplace/installed-list'),
+    ).toHaveLength(1);
+  });
+
   it('does not start another inventory refresh after leaving the page', async () => {
     const remote = deferred<HostResponse>();
     const request = vi.fn(async (command: HostCommand): Promise<HostResponse> => {

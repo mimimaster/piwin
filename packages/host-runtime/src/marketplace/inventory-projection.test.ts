@@ -301,3 +301,104 @@ describe('skill source updates', () => {
     expect(only(catalog).sourceUpdate).toBeUndefined();
   });
 });
+
+describe('projectMarketplaceInventory — official core modules', () => {
+  it('projects installed optional modules first with toggle and package uninstall metadata', () => {
+    const data = projectMarketplaceInventory(
+      input({
+        featureModules: {
+          apiVersion: 1,
+          distributionEdition: 'full',
+          restartRequired: true,
+          effectiveModuleIds: ['browser', 'knowledge'],
+          modules: [
+            {
+              id: 'browser',
+              displayName: 'Embedded Browser',
+              displayNameZh: '内置浏览器',
+              summary: 'Browser',
+              summaryZh: '浏览器',
+              installed: true,
+              installOrigin: 'bundled',
+              compatible: true,
+              configuredEnabled: true,
+              effectiveEnabled: true,
+              restartRequired: false,
+              inactiveReasons: [],
+              dependencies: [],
+              preservesUserData: true,
+            },
+            {
+              id: 'knowledge',
+              displayName: 'Knowledge Space & Wiki',
+              displayNameZh: '知识空间',
+              summary: 'Knowledge',
+              summaryZh: '知识空间',
+              installed: true,
+              installOrigin: 'bundled',
+              compatible: true,
+              configuredEnabled: true,
+              effectiveEnabled: true,
+              restartRequired: false,
+              inactiveReasons: [],
+              dependencies: [],
+              preservesUserData: true,
+            },
+            {
+              id: 'study',
+              displayName: 'Study & Flashcards',
+              displayNameZh: '学习与闪卡',
+              summary: 'Study',
+              summaryZh: '闪卡',
+              installed: true,
+              installOrigin: 'installed-package',
+              version: '1.0.0',
+              compatible: true,
+              configuredEnabled: true,
+              effectiveEnabled: false,
+              restartRequired: true,
+              inactiveReasons: ['pending-restart'],
+              dependencies: [],
+              preservesUserData: true,
+            },
+            {
+              id: 'creative',
+              displayName: 'Creative Studio',
+              displayNameZh: '媒体创作',
+              summary: 'Creative',
+              summaryZh: '创作',
+              installed: false,
+              installOrigin: 'missing',
+              compatible: true,
+              configuredEnabled: false,
+              effectiveEnabled: false,
+              restartRequired: false,
+              inactiveReasons: ['not-installed'],
+              dependencies: [],
+              preservesUserData: true,
+            },
+          ],
+        },
+      }),
+    );
+    expect(data.items.map((item) => item.capabilityId)).toEqual([
+      'piwin-module-knowledge',
+      'piwin-module-study',
+    ]);
+    expect(data.items[0]).toMatchObject({
+      catalogEntryId: 'extension:piwin-module-knowledge',
+      availability: 'available',
+      source: 'official-bundled',
+      canToggle: true,
+    });
+    expect(data.items[0]?.removal).toBeUndefined();
+    expect(data.items[1]).toMatchObject({
+      catalogEntryId: 'extension:piwin-module-study',
+      availability: 'pending-apply',
+      messageCode: 'module-restart-required',
+      source: 'official-module',
+      canToggle: true,
+      removal: { command: 'modules/uninstall', moduleId: 'study' },
+    });
+  });
+});

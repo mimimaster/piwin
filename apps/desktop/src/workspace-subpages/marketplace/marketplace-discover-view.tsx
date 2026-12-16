@@ -1,8 +1,8 @@
 /**
- * Discover tab body: curated Featured / All sections first, then unreviewed
- * community results. Everything shown comes from Host responses.
+ * Discover tab body: Core Modules first, streamlined Curated extensions next,
+ * and community search results only on explicit search.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import type {
   MarketplaceCatalogEntry,
   MarketplaceInstalledItem,
@@ -13,17 +13,18 @@ import type { DesktopLocale } from '../../i18n/desktop-locale.js';
 import { IconExtension, IconSearch } from '../../tool-cards/shell-icons.js';
 import { MarketplaceCatalogCard } from './marketplace-catalog-card.js';
 import { MarketplaceCommunitySection } from './marketplace-community-section.js';
-import { MarketplaceHeroCarousel } from './marketplace-hero-carousel.js';
 import type { MarketKindFilter, MarketOperation } from './marketplace-types.js';
 import type { MarketplaceEcosystemSearch } from './use-marketplace-ecosystem-search.js';
 import type { MarketplacePackageInstallState } from './use-marketplace-package-install.js';
+
+const STREAMLINED_CURATED_LIMIT = 6;
 
 export type MarketplaceDiscoverViewProps = {
   locale?: DesktopLocale | undefined;
   loading: boolean;
   query: string;
   kindFilter: MarketKindFilter;
-  featuredEntries: readonly MarketplaceCatalogEntry[];
+  coreModuleEntries: readonly MarketplaceCatalogEntry[];
   catalogEntries: readonly MarketplaceCatalogEntry[];
   installedByEntry: ReadonlyMap<string, MarketplaceInstalledItem>;
   operations: Readonly<Record<string, MarketOperation>>;
@@ -33,6 +34,7 @@ export type MarketplaceDiscoverViewProps = {
   installStates: Record<string, MarketplacePackageInstallState>;
   onOpenEntry: (entry: MarketplaceCatalogEntry) => void;
   onUpdate: (entry: MarketplaceCatalogEntry, installed: MarketplaceInstalledItem) => void;
+  onToggle?: ((installed: MarketplaceInstalledItem) => void) | undefined;
   onOpenHit: (hit: MarketplaceSearchHit) => void;
   onInstallHit: (hit: MarketplaceSearchHit) => void;
   onSearchEcosystem: () => void;
@@ -42,6 +44,7 @@ export type MarketplaceDiscoverViewProps = {
 export function MarketplaceDiscoverView(props: MarketplaceDiscoverViewProps): ReactElement {
   const zh = props.locale === 'zh-CN';
   const t = (en: string, zhText: string) => (zh ? zhText : en);
+  const [showAllCurated, setShowAllCurated] = useState(false);
   const { ecosystem } = props;
   const communityKind =
     props.kindFilter === 'all' ||
@@ -53,7 +56,8 @@ export function MarketplaceDiscoverView(props: MarketplaceDiscoverViewProps): Re
   // With a query, community results only show once that exact query was sent to the Host.
   const showCommunity =
     communityKind &&
-    (props.query ? searchedThisQuery : true) &&
+    Boolean(props.query) &&
+    searchedThisQuery &&
     Boolean(
       ecosystem.searchedQuery ||
       ecosystem.loading ||
@@ -63,7 +67,7 @@ export function MarketplaceDiscoverView(props: MarketplaceDiscoverViewProps): Re
   const showSearchPrompt = Boolean(props.query) && communityKind && !searchedThisQuery;
   const nothing =
     !props.loading &&
-    props.featuredEntries.length === 0 &&
+    props.coreModuleEntries.length === 0 &&
     props.catalogEntries.length === 0 &&
     !showSearchPrompt &&
     !(showCommunity && (ecosystem.loading || props.communityHits.length > 0));
@@ -79,23 +83,35 @@ export function MarketplaceDiscoverView(props: MarketplaceDiscoverViewProps): Re
           locale={props.locale}
           onOpen={props.onOpenEntry}
           onUpdate={props.onUpdate}
+          onToggle={props.onToggle}
         />
       ))}
     </div>
   );
 
-  // Hero is a page banner, not kind-specific — only hide while searching.
-  const showHero = !props.query;
+  const isDefaultAll = !props.query && props.kindFilter === 'all';
+  const shouldTruncateCatalog =
+    isDefaultAll && !showAllCurated && props.catalogEntries.length > STREAMLINED_CURATED_LIMIT;
+  const visibleCatalogEntries = shouldTruncateCatalog
+    ? props.catalogEntries.slice(0, STREAMLINED_CURATED_LIMIT)
+    : props.catalogEntries;
 
   return (
     <>
-      {showHero ? <MarketplaceHeroCarousel locale={props.locale} /> : null}
-      {props.featuredEntries.length > 0 ? (
-        <section className="market-category-section" data-testid="marketplace-featured">
+      {props.coreModuleEntries.length > 0 ? (
+        <section className="market-category-section" data-testid="marketplace-core-modules">
           <header className="market-section-header">
-            <h2 className="market-ecosystem-title">{t('Featured', '精选')}</h2>
+            <div className="market-ecosystem-title-row">
+              <h2 className="market-ecosystem-title">{t('Core Modules', '核心模块')}</h2>
+              <span className="market-section-caption">
+                {t(
+                  `${props.coreModuleEntries.length} official modules`,
+                  `${props.coreModuleEntries.length} 项官方模块`,
+                )}
+              </span>
+            </div>
           </header>
-          {grid(props.featuredEntries)}
+          {grid(props.coreModuleEntries)}
         </section>
       ) : null}
       {props.catalogEntries.length > 0 ? (
@@ -103,7 +119,7 @@ export function MarketplaceDiscoverView(props: MarketplaceDiscoverViewProps): Re
           <header className="market-section-header">
             <div className="market-ecosystem-title-row">
               <h2 className="market-ecosystem-title">
-                {props.query ? t('Catalog', '目录') : t('All', '全部')}
+                {props.query ? t('Catalog', '目录') : t('Curated Extensions', '精选拓展')}
               </h2>
               <span className="market-section-caption">
                 {props.query
@@ -117,8 +133,20 @@ export function MarketplaceDiscoverView(props: MarketplaceDiscoverViewProps): Re
                     )}
               </span>
             </div>
+            {isDefaultAll && props.catalogEntries.length > STREAMLINED_CURATED_LIMIT ? (
+              <button
+                type="button"
+                className="market-view-all"
+                onClick={() => setShowAllCurated((value) => !value)}
+                data-testid="marketplace-toggle-all-curated"
+              >
+                {showAllCurated
+                  ? t('Collapse', '收起')
+                  : t(`Show all ${props.catalogEntries.length}`, `展开全部 ${props.catalogEntries.length} 项`)}
+              </button>
+            ) : null}
           </header>
-          {grid(props.catalogEntries)}
+          {grid(visibleCatalogEntries)}
         </section>
       ) : null}
       {showSearchPrompt ? (

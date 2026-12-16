@@ -30,7 +30,7 @@ import {
   requirementStatusLabel,
   verificationLabel,
 } from './marketplace-copy.js';
-import { hasCatalogUpdate } from './marketplace-catalog-card.js';
+import { hasCatalogUpdate, isOfficialModuleEntry } from './marketplace-view-model.js';
 import { MarketplaceKindSeal } from './marketplace-kind-seal.js';
 import type { MarketOperation } from './marketplace-types.js';
 
@@ -39,7 +39,8 @@ export type MarketplaceEntryDialogProps = {
   installed: MarketplaceInstalledItem | undefined;
   operation: MarketOperation | undefined;
   locale?: DesktopLocale | undefined;
-  onInstall: (entry: MarketplaceCatalogEntry) => void;
+  onInstall: (entry: MarketplaceCatalogEntry, options?: { packagePath?: string }) => void;
+  onToggle?: ((installed: MarketplaceInstalledItem) => void) | undefined;
   onUpdate?:
     ((entry: MarketplaceCatalogEntry, installed: MarketplaceInstalledItem) => void) | undefined;
   onRemove?: ((item: MarketplaceInstalledItem) => void) | undefined;
@@ -102,7 +103,14 @@ export function MarketplaceEntryDialog(props: MarketplaceEntryDialogProps): Reac
   const zh = locale === 'zh-CN';
   const t = (en: string, zhText: string) => (zh ? zhText : en);
   const checks = useRequirementChecks(entry, props.request);
+  const [showPathInput, setShowPathInput] = useState(false);
+  const [packagePath, setPackagePath] = useState('');
+  useEffect(() => {
+    setShowPathInput(false);
+    setPackagePath('');
+  }, [entry?.entryId]);
   if (!entry) return null;
+  const isOfficial = isOfficialModuleEntry(entry);
   const tested = isPiwinTested(entry.verification);
   const name = entryName(entry, locale);
   const installedMessage = props.installed ? inventoryMessage(props.installed, locale) : undefined;
@@ -187,7 +195,7 @@ export function MarketplaceEntryDialog(props: MarketplaceEntryDialogProps): Reac
               </dd>
             </div>
           </dl>
-          {entry.kind === 'extension' && !tested ? (
+          {entry.kind === 'extension' && !tested && !isOfficial ? (
             <p className="market-entry-note">
               {t(
                 'piwin has not run this exact version yet; compatibility is checked after install.',
@@ -273,6 +281,35 @@ export function MarketplaceEntryDialog(props: MarketplaceEntryDialogProps): Reac
                 testId="marketplace-entry-progress"
               />
             ) : null}
+            {isOfficial && !props.installed && showPathInput ? (
+              <form
+                className="market-entry-path-form"
+                style={{ display: 'flex', gap: 8, marginTop: 10 }}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const trimmed = packagePath.trim();
+                  if (trimmed) props.onInstall(entry, { packagePath: trimmed });
+                }}
+              >
+                <input
+                  type="text"
+                  value={packagePath}
+                  placeholder={t('Extracted module folder path…', '已解压的官方模块包目录…')}
+                  aria-label={t('Module package folder', '模块包目录')}
+                  onChange={(event) => setPackagePath(event.target.value)}
+                  style={{ flex: 1 }}
+                  data-testid="marketplace-official-path-input"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="compact"
+                  disabled={!packagePath.trim() || props.operation !== undefined}
+                >
+                  {t('Verify & install', '校验安装')}
+                </Button>
+              </form>
+            ) : null}
           </div>
         </div>
 
@@ -306,7 +343,22 @@ export function MarketplaceEntryDialog(props: MarketplaceEntryDialogProps): Reac
                   {t('Uninstall', '卸载')}
                 </Button>
               ) : null}
-              {hasCatalogUpdate(entry, props.installed) ? (
+              {isOfficial && props.installed.canToggle && props.onToggle ? (
+                <Button
+                  variant={props.installed.enabled ? 'secondary' : 'primary'}
+                  size="compact"
+                  disabled={props.operation !== undefined}
+                  aria-busy={props.operation !== undefined}
+                  onClick={() => props.onToggle?.(props.installed!)}
+                  data-testid="marketplace-entry-toggle"
+                >
+                  {props.operation
+                    ? operationLabel(props.operation, locale)
+                    : props.installed.enabled
+                      ? t('Disable', '停用')
+                      : t('Enable', '启用')}
+                </Button>
+              ) : hasCatalogUpdate(entry, props.installed) ? (
                 <Button
                   variant="primary"
                   size="compact"
@@ -325,7 +377,7 @@ export function MarketplaceEntryDialog(props: MarketplaceEntryDialogProps): Reac
                     ? operationLabel(props.operation, locale)
                     : t(`Update to v${entry.version}`, `更新至 v${entry.version}`)}
                 </Button>
-              ) : entry.withdrawn ? null : (
+              ) : entry.withdrawn || isOfficial ? null : (
                 <Button
                   variant="secondary"
                   size="compact"
@@ -346,7 +398,31 @@ export function MarketplaceEntryDialog(props: MarketplaceEntryDialogProps): Reac
                 </Button>
               )}
             </>
-          ) : entry.withdrawn ? null : (
+          ) : entry.withdrawn ? null : isOfficial ? (
+            <>
+              <Button
+                variant="ghost"
+                size="compact"
+                disabled={props.operation !== undefined}
+                onClick={() => setShowPathInput((prev) => !prev)}
+                data-testid="marketplace-official-path-toggle"
+              >
+                {showPathInput ? t('Hide path', '收起目录') : t('Enter folder', '输入目录')}
+              </Button>
+              <Button
+                variant="primary"
+                size="compact"
+                disabled={props.operation !== undefined}
+                aria-busy={props.operation !== undefined}
+                onClick={() => props.onInstall(entry)}
+                data-testid="marketplace-entry-install"
+              >
+                {props.operation
+                  ? operationLabel(props.operation, locale)
+                  : t('Install module package…', '选择模块包…')}
+              </Button>
+            </>
+          ) : (
             <Button
               variant="primary"
               size="compact"

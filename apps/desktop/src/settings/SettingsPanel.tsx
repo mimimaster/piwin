@@ -73,6 +73,8 @@ type SettingsPanelProps = {
   seedConfig?: PiwinConfig;
   /** Callback to leave the settings route. */
   onClose?: (() => void) | undefined;
+  /** Open the Marketplace subpage (e.g. from a disabled module recovery view). */
+  onOpenMarketplace?: (() => void) | undefined;
   /** Keep the shell route in sync when a settings nav item is selected. */
   onSectionChange?: (section: SettingsSectionId) => void;
 };
@@ -105,6 +107,7 @@ export const SettingsPanel = memo(function SettingsPanel({
   hostStatus = null,
   seedConfig,
   onClose,
+  onOpenMarketplace,
   onSectionChange,
 }: SettingsPanelProps) {
   const { locale } = useDesktopLocale();
@@ -693,6 +696,7 @@ export const SettingsPanel = memo(function SettingsPanel({
       onSelectSection={selectSection}
       contextValue={contextValue}
       onClose={onClose}
+      onOpenMarketplace={onOpenMarketplace}
       feedback={{ error, info, tone: infoTone }}
     />
   );
