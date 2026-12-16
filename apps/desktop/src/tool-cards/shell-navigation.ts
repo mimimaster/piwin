@@ -15,6 +15,7 @@ export type ShellSettingsSection =
   | 'permissions'
   | 'skills'
   | 'extensions'
+  | 'modules'
   | 'plugins'
   | 'prompts'
   | 'tools'

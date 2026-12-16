@@ -5,7 +5,7 @@ import type {
   ResolvedOrchestrationScheme,
   SessionHandle,
 } from '@piwin/contracts';
-import { COMPLETED_STOP_OUTCOME, failedAgentPromptOutcome } from '@piwin/contracts';
+import { COMPLETED_STOP_OUTCOME, failedAgentPromptOutcome, fusionExecutorSelection } from '@piwin/contracts';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1760,6 +1760,22 @@ describe('session live control commands', () => {
         success: false,
         error: expect.stringContaining('unknown orchestration scheme'),
       });
+      expect(context.getForegroundRun(session.id)).toBeUndefined();
+    });
+
+    it('blocks an unavailable Fusion executor before starting the turn', async () => {
+      const session = createDelayedSessionHandle();
+      const { context } = createPromptContext(session);
+      context.listKnownSubagentProfileIds = async () => ['implementer'];
+      context.loadConfig = async () => createDefaultPiwinConfig();
+      const pin = fusionExecutorSelection({ providerId: 'missing', modelId: 'worker' })!;
+
+      const response = await handleSessionLiveCommand({
+        type: 'session/prompt', sessionId: session.id,
+        input: { text: 'make a change', orchestrationSchemeId: pin },
+      }, undefined, context);
+
+      expect(response).toMatchObject({ success: false, error: expect.stringMatching(/Fusion executor is unavailable/) });
       expect(context.getForegroundRun(session.id)).toBeUndefined();
     });
 

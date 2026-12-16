@@ -11,6 +11,7 @@
  * freehand. No "set as default".
  */
 import { useState, type ReactElement } from 'react';
+import { isFusionExecutorSelection } from '@piwin/contracts';
 import { Popover } from '@piwin/ui-kit';
 import { useDesktopLocale } from '../i18n/desktop-locale-context';
 import { usePhoneShellLayout } from '../hooks/use-phone-shell-layout';
@@ -48,7 +49,13 @@ export function OrchestrationSchemeControl({
   const [open, setOpen] = useState(false);
   const phone = usePhoneShellLayout();
   const isActive = value !== 'off' && value !== '';
-  const selectedLabel = orchestrationSchemeLabel(selectedOrchestrationScheme(options, value), isZh);
+  const selected = selectedOrchestrationScheme(options, value);
+  const baseLabel = orchestrationSchemeLabel(selected, isZh);
+  const executorLabel = isFusionExecutorSelection(value)
+    ? selected?.executorChoices?.find((item) => item.token === value)?.label
+      ?? (isZh ? '执行模型不可用' : 'Executor unavailable')
+    : undefined;
+  const selectedLabel = executorLabel ? `${baseLabel} · ${executorLabel}` : baseLabel;
   const unpinnedHint = unpinnedSchemeHint(options, value, isZh);
 
   return (

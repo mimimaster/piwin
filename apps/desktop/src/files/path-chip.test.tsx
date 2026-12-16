@@ -462,4 +462,131 @@ describe('PathChip context menu (CM-06)', () => {
       'info',
     );
   });
+
+  it('reveals <piwinRoot>/sessions/<id>/plan.json for the active session logical plan chip', async () => {
+    const onNotify = vi.fn();
+    const calls: string[] = [];
+    revealOverride.impl = async (path) => {
+      calls.push(path);
+      return { ok: true };
+    };
+
+    const rendered = renderPathChip(
+      <LocalFileActionsProvider
+        request={async () => ({ type: 'response', success: false } as never)}
+        piwinRoot="/Users/me/.piwin"
+        activeSessionId="session-mxk2eagr"
+      >
+        <PathChip
+          fullPath="plans/session-mxk2eagr.md"
+          projectPath="/Volumes/BigDisk/Projects/piwin"
+          data-testid="path-chip-plan"
+          onOpen={() => undefined}
+          onNotify={onNotify}
+        />
+      </LocalFileActionsProvider>,
+    );
+    root = rendered.root;
+    container = rendered.container;
+
+    const trigger = container.querySelector('[data-testid="path-chip-plan"]') as HTMLElement;
+    expect(trigger.textContent).toBe('plans/session-mxk2eagr.md');
+    expect(trigger.getAttribute('data-full-path')).toBe(
+      '/Users/me/.piwin/sessions/session-mxk2eagr/plan.json',
+    );
+
+    openContextMenu(trigger);
+    act(() => {
+      menuItem('context-menu-reveal')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(calls).toEqual(['/Users/me/.piwin/sessions/session-mxk2eagr/plan.json']);
+    expect(onNotify).not.toHaveBeenCalled();
+  });
+
+  it('falls back to another session plan.json when plans/<other>.md is not in the project', async () => {
+    const onNotify = vi.fn();
+    const calls: string[] = [];
+    revealOverride.impl = async (path) => {
+      calls.push(path);
+      if (path === '/p/plans/session-old.md') {
+        return { ok: false, reason: 'missing' };
+      }
+      return { ok: true };
+    };
+
+    const rendered = renderPathChip(
+      <LocalFileActionsProvider
+        request={async () => ({ type: 'response', success: false } as never)}
+        piwinRoot="/Users/me/.piwin"
+        activeSessionId="session-current"
+      >
+        <PathChip
+          fullPath="plans/session-old.md"
+          projectPath="/p"
+          data-testid="path-chip-old-plan"
+          onOpen={() => undefined}
+          onNotify={onNotify}
+        />
+      </LocalFileActionsProvider>,
+    );
+    root = rendered.root;
+    container = rendered.container;
+
+    openContextMenu(container.querySelector('[data-testid="path-chip-old-plan"]') as HTMLElement);
+    act(() => {
+      menuItem('context-menu-reveal')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(calls).toEqual([
+      '/p/plans/session-old.md',
+      '/Users/me/.piwin/sessions/session-old/plan.json',
+    ]);
+    expect(onNotify).not.toHaveBeenCalled();
+  });
+
+  it('still reveals a real project file under plans/ directly without hijacking it', async () => {
+    const onNotify = vi.fn();
+    const calls: string[] = [];
+    revealOverride.impl = async (path) => {
+      calls.push(path);
+      return { ok: true };
+    };
+
+    const rendered = renderPathChip(
+      <LocalFileActionsProvider
+        request={async () => ({ type: 'response', success: false } as never)}
+        piwinRoot="/Users/me/.piwin"
+        activeSessionId="session-current"
+      >
+        <PathChip
+          fullPath="plans/001-roadmap.md"
+          projectPath="/p"
+          data-testid="path-chip-real-plan"
+          onOpen={() => undefined}
+          onNotify={onNotify}
+        />
+      </LocalFileActionsProvider>,
+    );
+    root = rendered.root;
+    container = rendered.container;
+
+    openContextMenu(container.querySelector('[data-testid="path-chip-real-plan"]') as HTMLElement);
+    act(() => {
+      menuItem('context-menu-reveal')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(calls).toEqual(['/p/plans/001-roadmap.md']);
+    expect(onNotify).not.toHaveBeenCalled();
+  });
 });

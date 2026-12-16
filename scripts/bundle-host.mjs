@@ -8,7 +8,10 @@
  *   dist-host/bundled-assets/ (S0 layout)
  */
 import { build } from 'esbuild';
-import { bundleCliEntry } from './lib/bundle-cli-entry.mjs';
+import {
+  bundleCliEntry,
+  createStandardModulePrunePlugin,
+} from './lib/bundle-cli-entry.mjs';
 import { cp, lstat, mkdir, readFile, readdir, rm, writeFile, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +20,21 @@ import {
   formatPruneReport,
   pruneHostNodeModules,
 } from './lib/prune-host-node-modules.mjs';
+import {
+  buildDistributionManifest,
+  filterExternalDepsForEdition,
+  resolveBuildEdition,
+  shouldIncludeBundledAsset,
+} from './lib/edition-manifest.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const distHost = join(root, 'dist-host');
+const cliArgs = process.argv.slice(2);
+const edition = resolveBuildEdition(cliArgs, process.env);
+const outdirIdx = cliArgs.indexOf('--outdir');
+const distHost =
+  outdirIdx !== -1 && cliArgs[outdirIdx + 1]
+    ? join(root, cliArgs[outdirIdx + 1])
+    : join(root, 'dist-host');
 const workerOutfile = join(distHost, 'agent-worker.mjs');
 
 /** Keep on disk for assets / WASM / native / dynamic loads (ADR 0017). */
@@ -63,9 +78,23 @@ async function pathExists(path) {
   }
 }
 
-async function copyDir(from, to) {
-  await mkdir(dirname(to), { recursive: true });
-  await cp(from, to, { recursive: true, force: true });
+async function copyDirFiltered(from, to, baseRelPrefix) {
+  const entries = await readdir(from, { withFileTypes: true });
+  for (const entry of entries) {
+    const childRel = baseRelPrefix ? `${baseRelPrefix}/${entry.name}` : entry.name;
+    if (!shouldIncludeBundledAsset(childRel, edition)) {
+      continue;
+    }
+    const src = join(from, entry.name);
+    const dest = join(to, entry.name);
+    if (entry.isDirectory()) {
+      await mkdir(dest, { recursive: true });
+      await copyDirFiltered(src, dest, childRel);
+    } else {
+      await mkdir(dirname(dest), { recursive: true });
+      await cp(src, dest, { force: true });
+    }
+  }
 }
 
 
@@ -98,12 +127,22 @@ async function dirSize(dir) {
 }
 
 async function main() {
+  const externalDeps = filterExternalDepsForEdition(EXTERNAL_DEPS, edition);
+  const externalNames = Object.keys(externalDeps);
+  console.log(
+    `[bundle-host] edition=${edition} outdir=${relative(root, distHost)} externals=${externalNames.length}/${Object.keys(EXTERNAL_DEPS).length}`,
+  );
   console.log('[bundle-host] cleaning dist-host…');
   await rm(distHost, { recursive: true, force: true });
   await mkdir(distHost, { recursive: true });
 
   console.log('[bundle-host] esbuild entry apps/cli/src/index.ts…');
-  const result = await bundleCliEntry({ root, outdir: distHost, external: Object.keys(EXTERNAL_DEPS) });
+  const result = await bundleCliEntry({
+    root,
+    outdir: distHost,
+    external: Object.keys(EXTERNAL_DEPS),
+    edition,
+  });
 
   console.log('[bundle-host] esbuild internal agent worker…');
   await build({
@@ -128,6 +167,7 @@ async function main() {
     outfile: join(distHost, 'host-listen.mjs'),
     packages: 'bundle',
     external: Object.keys(EXTERNAL_DEPS),
+    plugins: edition === 'standard' ? [createStandardModulePrunePlugin(root)] : [],
     banner: {
       js: "import { createRequire as __piwinCreateRequire } from 'node:module'; const require = __piwinCreateRequire(import.meta.url);",
     },
@@ -148,7 +188,7 @@ async function main() {
         name: 'piwin-host-bundle',
         type: 'module',
         private: true,
-        dependencies: EXTERNAL_DEPS,
+        dependencies: externalDeps,
       },
       null,
       2,
@@ -166,6 +206,11 @@ async function main() {
   console.log('[bundle-host] copying bundled assets (S0 layout)…');
   const assetsRoot = join(distHost, 'bundled-assets');
   await mkdir(assetsRoot, { recursive: true });
+  await writeFile(
+    join(assetsRoot, 'distribution-manifest.json'),
+    `${JSON.stringify(buildDistributionManifest(edition), null, 2)}\n`,
+    'utf8',
+  );
   const assetCopies = [
     ['packages/agent-host/bundled-prompts', 'agent-host/bundled-prompts'],
     ['packages/agent-host/bundled-extensions', 'agent-host/bundled-extensions'],
@@ -175,16 +220,20 @@ async function main() {
     ['skills', 'skills'],
   ];
   for (const [fromRel, toRel] of assetCopies) {
+    if (!shouldIncludeBundledAsset(toRel, edition)) {
+      console.log(`[bundle-host] skip optional module asset (${edition}): ${toRel}`);
+      continue;
+    }
     const from = join(root, fromRel);
     if (!(await pathExists(from))) {
       console.warn(`[bundle-host] skip missing asset source: ${fromRel}`);
       continue;
     }
-    await copyDir(from, join(assetsRoot, toRel));
+    await copyDirFiltered(from, join(assetsRoot, toRel), toRel);
   }
 
   console.log('[bundle-host] verify critical external paths…');
-  for (const dependency of Object.keys(EXTERNAL_DEPS)) {
+  for (const dependency of externalNames) {
     const packagePath = join(distHost, 'node_modules', dependency, 'package.json');
     if (!(await pathExists(packagePath))) {
       throw new Error(

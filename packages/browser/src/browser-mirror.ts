@@ -36,6 +36,7 @@ export type BrowserMirrorDeps = {
   maxDimension: number;
   maxFps: number;
   getPage: () => Promise<Page>;
+  isCurrentPage: (page: Page) => boolean;
   hasActiveMirrorLease: () => boolean;
   resolveDeviceScaleFactor: (page: Page) => Promise<number>;
   screencastQuality?: number;
@@ -59,6 +60,7 @@ function sameScreencastSize(left: BrowserScreencastSize, right: BrowserScreencas
 export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
   let screencastHandle: ScreencastHandle | undefined;
   let livePage: Page | undefined;
+  let documentEpoch = 0;
   let liveSize: BrowserScreencastSize | undefined;
   let liveDpr: number | undefined;
   let lastScreencastFrame:
@@ -92,6 +94,7 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
   const frameLoop: FrameLoop = createFrameLoop({
     capture: async () => {
       const activePage = await deps.getPage();
+      const epoch = documentEpoch;
       const buffer = await activePage.screenshot({
         type: 'jpeg',
         quality: BROWSER_SCREENSHOT_QUALITY,
@@ -100,6 +103,8 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
         width: deps.maxDimension,
         height: deps.maxDimension,
       };
+      const sourceDpr = await deps.resolveDeviceScaleFactor(activePage);
+      if (epoch !== documentEpoch || !deps.isCurrentPage(activePage)) return undefined;
       const bytes = new Uint8Array(buffer);
       const encoded = readJpegSize(bytes) ?? {
         width: viewport.width,
@@ -111,7 +116,7 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
         height: viewport.height,
         encodedWidth: encoded.width,
         encodedHeight: encoded.height,
-        sourceDpr: await deps.resolveDeviceScaleFactor(activePage),
+        sourceDpr,
       };
     },
     // HostRuntime keeps one event subscriber for the service lifetime so tool
@@ -176,7 +181,7 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
         quality: screencastQuality,
         maxFps,
         emit: (frame) => {
-          if (!deps.hasActiveMirrorLease()) return;
+          if (!deps.hasActiveMirrorLease() || !deps.isCurrentPage(activePage)) return;
           const result: BrowserFrameResult = {
             bytes: frame.bytes,
             width: frame.width,
@@ -208,8 +213,8 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
   }
 
   async function replayLastFrame(activePage: Page): Promise<boolean> {
-    if (!deps.hasActiveMirrorLease() || lastScreencastFrame === undefined) return false;
-    if (lastScreencastFrame.page !== activePage) return false;
+    const cached = lastScreencastFrame;
+    if (!deps.hasActiveMirrorLease() || cached?.page !== activePage) return false;
     const viewport = activePage.viewportSize() ?? {
       width: deps.maxDimension,
       height: deps.maxDimension,
@@ -222,16 +227,21 @@ export function createBrowserMirror(deps: BrowserMirrorDeps): BrowserMirror {
     });
     if (
       size === null ||
-      !sameScreencastSize(lastScreencastFrame.size, size) ||
-      lastScreencastFrame.dpr !== deviceScaleFactor
+      // Navigation, a new frame, or lease release can win the asynchronous
+      // DPR read. Never replay the old picture over the new target.
+      lastScreencastFrame !== cached || !deps.hasActiveMirrorLease() || !deps.isCurrentPage(activePage) ||
+      !sameScreencastSize(cached.size, size) ||
+      cached.dpr !== deviceScaleFactor
     ) {
       return false;
     }
-    deps.onFrame(lastScreencastFrame.frame);
+    deps.onFrame(cached.frame);
     return true;
   }
 
   function clearLastFrame(): void {
+    documentEpoch += 1;
+    screencastHandle?.discardPending();
     lastScreencastFrame = undefined;
   }
 

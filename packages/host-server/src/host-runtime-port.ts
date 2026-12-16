@@ -10,4 +10,6 @@ export type HostRuntimePort = Pick<
   healthSummarySync?: HostRuntime['healthSummarySync'];
   /** Present on runtimes that can run the terminal shell for phones (ADR 0102). */
   runsEmbeddedTui?: HostRuntime['runsEmbeddedTui'];
+  /** Present on runtimes exposing official feature module availability (ADR 0106). */
+  getEffectiveFeatureModules?: HostRuntime['getEffectiveFeatureModules'];
 };

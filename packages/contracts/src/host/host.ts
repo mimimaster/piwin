@@ -801,6 +801,8 @@ export type AgentEvent =
       durationMs?: number;
       /** Pi-native retained-entry boundary, when exposed by the adapter. */
       firstKeptEntryId?: string;
+      /** Host-only ordered replay keys; never contains prompt or tool content. */
+      retainedRowKeys?: string[];
       /** CE-COMP: deterministic file touch lists from Pi FileOperations. */
       fileOps?: CompactionFileOps;
       /** True when Pi rejected the request because there was no eligible history. */
@@ -844,6 +846,8 @@ export type SessionCompactResult = {
   durationMs?: number;
   /** Pi-native retained-entry boundary, when exposed by the adapter. */
   firstKeptEntryId?: string;
+  /** Host-only ordered replay keys; never contains prompt or tool content. */
+  retainedRowKeys?: string[];
   fileOps?: CompactionFileOps;
 };
 

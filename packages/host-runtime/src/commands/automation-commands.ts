@@ -79,10 +79,16 @@ export async function handleAutomationCommand(
           return ok(requestId, 'hooks/set', doc);
         }
         case 'todo/get': {
+          if (!context.todoStore) {
+            return fail(requestId, 'todo/get', 'todo store unavailable');
+          }
           const list = context.todoStore.get(command.sessionId);
           return ok(requestId, 'todo/get', list);
         }
         case 'todo/set': {
+          if (!context.todoStore) {
+            return fail(requestId, 'todo/set', 'todo store unavailable');
+          }
           const current = context.todoStore.get(command.sessionId);
           if (
             command.expectedRevision !== undefined &&

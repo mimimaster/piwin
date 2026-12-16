@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { BrowserContext } from 'playwright-core';
 import { BrowserUnavailableError, isDeadBrowserError } from './browser-errors.js';
+import { importPlaywrightCore, resolvePlaywrightCorePackageJson } from './external-deps.js';
 import { browserChromiumInstallHint, classifyBrowserLaunchError } from './install-status.js';
 
 export type BrowserPersistentLaunchOptions = {
@@ -46,8 +46,7 @@ export function readPlaywrightChromiumVersion(): string | undefined {
     return cachedPlaywrightChromiumVersion ?? undefined;
   }
   try {
-    const require = createRequire(import.meta.url);
-    const packageJsonPath = require.resolve('playwright-core/package.json');
+    const packageJsonPath = resolvePlaywrightCorePackageJson();
     const browsersJsonPath = join(dirname(packageJsonPath), 'browsers.json');
     const parsed = JSON.parse(readFileSync(browsersJsonPath, 'utf8')) as {
       browsers?: Array<{ name?: string; browserVersion?: string }>;
@@ -225,7 +224,7 @@ export function defaultLaunchPersistentContext(
   userDataDir: string,
   launchOptions: BrowserPersistentLaunchOptions,
 ): Promise<BrowserContext> {
-  return import('playwright-core').then(({ chromium }) => {
+  return importPlaywrightCore().then(({ chromium }) => {
     const target = resolveDefaultBrowserLaunchTarget({
       headless: launchOptions.headless,
       ...(launchOptions.channel !== undefined ? { channel: launchOptions.channel } : {}),

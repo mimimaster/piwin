@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { fusionExecutorSelection } from '@piwin/contracts';
 import type { HostCommand, HostResponse, PiwinConfig } from '@piwin/contracts';
 import { useComposerOrchestrationControls } from './use-composer-orchestration-controls';
 
@@ -142,6 +143,22 @@ describe('useComposerOrchestrationControls', () => {
 
     expect(current().schemeId).toBe('ultra-code');
     expect(current().delegationDisabled).toBe(true);
+    expect(profileCommands()).toEqual([]);
+  });
+
+  it('restores independent Fusion executor pins after switching and opening', () => {
+    const pinA = fusionExecutorSelection({ providerId: 'one', modelId: 'executor-A' })!;
+    const pinB = fusionExecutorSelection({ providerId: 'two', modelId: 'executor-B' })!;
+    render('s1');
+    act(() => current().controls.restoreSessionOrchestration({ sessionId: 's1', orchestrationSchemeId: pinA }));
+    expect(current().schemeId).toBe(pinA);
+    act(() => current().controls.resetOrchestrationForSessionChange({ previousSessionId: 's1', nextSessionId: 's2' }));
+    render('s2');
+    act(() => current().controls.restoreSessionOrchestration({ sessionId: 's2', orchestrationSchemeId: pinB }));
+    expect(current().schemeId).toBe(pinB);
+    act(() => current().controls.resetOrchestrationForSessionChange({ previousSessionId: 's2', nextSessionId: 's1' }));
+    render('s1');
+    expect(current().schemeId).toBe(pinA);
     expect(profileCommands()).toEqual([]);
   });
 

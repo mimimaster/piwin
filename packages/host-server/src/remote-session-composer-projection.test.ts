@@ -1,3 +1,4 @@
+import { fusionExecutorSelection } from '@piwin/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   projectHostSessionForRemoteClient,
@@ -24,6 +25,13 @@ describe('remote composer profile projection', () => {
     expect(
       projectHostSessionForRemoteClient({ id: 's1', scope: 'general', model, thinkingLevel: 'low' }),
     ).toMatchObject({ id: 's1', model: { modelId: 'deepseek-v4' }, thinkingLevel: 'low' });
+  });
+
+  it('preserves a canonical Fusion executor session selection through remote resume', () => {
+    const pin = fusionExecutorSelection({ providerId: 'my-provider', modelId: 'org/worker:v2' });
+    expect(pin).toBeDefined();
+    expect(projectSessionResume({ sessionId: 's1', live: false, messages: [], orchestrationSchemeId: pin }, {}))
+      .toMatchObject({ orchestrationSchemeId: pin });
   });
 
   it('resumes with the conversation orchestration scheme and delegation switch', () => {

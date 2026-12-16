@@ -7,6 +7,9 @@ import type { BrowserDialogInfo, BrowserPageKind, BrowserTabInfo } from '@piwin/
 import { BrowserSessionError, BrowserStaleTargetError } from './browser-errors.js';
 
 const DEFAULT_DIALOG_TIMEOUT_MS = 8_000;
+// Metadata must not stall the serial Agent queue behind a modal dialog or
+// a renderer with a blocked main thread. This is not an action timeout.
+const TAB_TITLE_BUDGET_MS = 150;
 
 export type { BrowserDialogInfo, BrowserPageKind, BrowserTabInfo };
 
@@ -22,6 +25,7 @@ export type BrowserPageRegistry = {
   unbind(page: Page): PageEntry | undefined;
   get(pageId: string): PageEntry | undefined;
   entryFor(page: Page): PageEntry | undefined;
+  invalidateTitle(page: Page): void;
   list(activePageId: string | undefined): Promise<BrowserTabInfo[]>;
   attachPopupListener(
     context: BrowserContext,
@@ -77,6 +81,51 @@ export function createBrowserPageRegistry(options: {
     return entry;
   }
 
+  // One outstanding Playwright call per live document, shared by simultaneous
+  // select/list/state requests. A timed-out call cannot overwrite a new tab.
+  type TitleRecord = { url: string; title: string; reading?: Promise<string> };
+  const titles = new WeakMap<Page, TitleRecord>();
+
+  async function readTitle(entry: PageEntry, url: string): Promise<string> {
+    const cached = titles.get(entry.page);
+    const record: TitleRecord = cached?.url === url ? cached : { url, title: '' };
+    titles.set(entry.page, record);
+    if (pending?.pageId === entry.pageId && !pending.timedOut) return record.title;
+    if (!record.reading) {
+      record.reading = Promise.resolve()
+        .then(() => entry.page.title())
+        .then((title) => {
+          record.title = title;
+          return title;
+        }, () => record.title)
+        .finally(() => { delete record.reading; });
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        record.reading,
+        new Promise<string>((resolve) => {
+          timer = setTimeout(() => resolve(record.title), TAB_TITLE_BUDGET_MS);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  async function describeTab(entry: PageEntry, activePageId?: string): Promise<BrowserTabInfo | undefined> {
+    try {
+      if (entry.page.isClosed?.()) return undefined;
+      const url = await Promise.resolve(entry.page.url());
+      const title = await readTitle(entry, url);
+      if (byId.get(entry.pageId) !== entry || entry.page.isClosed?.()) return undefined;
+      return { pageId: entry.pageId, url, title, kind: entry.kind, active: entry.pageId === activePageId };
+    } catch {
+      // A page closing during metadata collection must not drop its siblings.
+      return undefined;
+    }
+  }
+
   function clearPending(dismiss = false): void {
     if (pending === undefined) return;
     clearTimeout(pending.timer);
@@ -99,21 +148,12 @@ export function createBrowserPageRegistry(options: {
     entryFor(page) {
       return byPage.get(page);
     },
+    invalidateTitle(page) {
+      titles.delete(page);
+    },
     async list(activePageId) {
-      const tabs: BrowserTabInfo[] = [];
-      for (const entry of byId.values()) {
-        if (typeof entry.page.isClosed === 'function' && entry.page.isClosed()) continue;
-        const url = await Promise.resolve(entry.page.url());
-        const title = await Promise.resolve(entry.page.title());
-        tabs.push({
-          pageId: entry.pageId,
-          url: typeof url === 'string' ? url : '',
-          title: typeof title === 'string' ? title : '',
-          kind: entry.kind,
-          active: entry.pageId === activePageId,
-        });
-      }
-      return tabs;
+      const tabs = await Promise.all(Array.from(byId.values(), (entry) => describeTab(entry, activePageId)));
+      return tabs.filter((tab): tab is BrowserTabInfo => tab !== undefined);
     },
     attachPopupListener(context, onPage) {
       if (popupContexts.has(context)) return;

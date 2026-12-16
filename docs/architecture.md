@@ -1167,3 +1167,40 @@ Key invariants:
 
 See [ADR 0032](./adr/0032-side-chat-context-branch.md) and
 [spec](./specs/side-chat-session.md) for full details.
+
+## Official Feature Modules & Shared-Kernel Editions (ADR 0106)
+
+piwin maintains a single Host kernel and codebase that produces two distribution
+install manifests (`standard` and `full`) plus 7 standalone official optional
+module packages (`health`, `study`, `knowledge`, `creative`,
+`personalization`, `automation`, `agent-backends`).
+
+Key invariants:
+
+- **Core stays permanently built-in**: coding tools, Artifact runtime/sandbox,
+  image paste/drop & native multimodal input, native Browser, web search/fetch, Skills/MCP/Pi
+  Extensions, **Fusion & multi-agent orchestration**, and **mobile pairing /
+  content-blind relay / remote sessions** are always present in both `standard`
+  and `full`.
+- **Single authority & no edition branching**: `@piwin/contracts` declares the
+  catalog and ownership mappings (including the v1 Browser capability ID for existing clients); `@piwin/host-runtime`
+  (`FeatureModuleManager`) resolves effective modules once at Host boot, gates
+  startup services/hooks, direct `HostCommand` dispatch (before side effects),
+  Agent tool factories, bundled skill/extension discovery, and system prompts,
+  and projects availability onto `HostStatusData` and `RemoteCapabilitySummary`.
+- **Restart-to-apply & lossless migration**: toggling, installing, or
+  uninstalling an official module sets `restartRequired: true` and applies on
+  the next Host restart without interrupting active runs, orchestration, or
+  remote sessions. Legacy `~/.piwin/config.json` upgrades create a timestamped
+  backup first (`config.json.pre-modules-<timestamp>.bak`), preserve explicit
+  opt-outs, and never delete user data on disable/uninstall.
+- **Edition-aware packaging**: `scripts/bundle-host.mjs --edition standard|full`,
+  and `scripts/package-desktop.mjs --edition standard|full` keep the native
+  Browser and its Playwright dependencies in both editions. Standard keeps
+  optional Host code/assets out of the default installation. Both editions
+  include deferred Desktop UI that activates only when the connected Host
+  supports the feature. **Settings → Official Modules** accepts optional packs
+  built by `scripts/build-official-modules.mjs` with release signatures.
+
+See [ADR 0106](./adr/0106-official-feature-modules-and-editions.md) and
+[M0–M5 Plan & Verification Record](./plans/2026-12-01-official-feature-modules-plan.md).

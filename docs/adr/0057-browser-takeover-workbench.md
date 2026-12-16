@@ -132,8 +132,10 @@ Do not grow the session file past the 1000-line cap.
   As of 2026-11-05, only actual agent activity requests this reveal. Passive
   page state/frame updates and mirror-start echoes never recreate a Browser
   tool tab the reader closed, even when another right-side tool remains open.
-  Explicit reopening and new agent browser activity still reveal the surface;
-  this presentation rule does not close Chromium or its pages.
+  As of 2026-12-15, the first foreground page read or write in a new run
+  reveals the desktop Browser even from a collapsed rail. Manual close is
+  respected through subsequent actions of that run. There is no floating mini.
+  See ADR 0020 for capability gates, phone behavior and retained-page semantics.
 - Screencast at ~15 fps is more IPC than 4 fps screenshots. Cap dimension and
   quality; drop frames if the panel is hidden; ack CDP frames or Chrome stops.
 - Models that ignore `browser-user-has-control` will retry and fail until the

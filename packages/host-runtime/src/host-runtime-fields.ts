@@ -27,11 +27,11 @@ import {
   type SessionColdStoragePlan,
   type SessionRuntimeRetentionConfig,
 } from '@piwin/contracts';
-import { HealthToolRunBudget } from './health-tool-run-budget.js';
+import type { HealthToolRunBudget } from './health-tool-run-budget.js';
 import type { HealthSummaryService } from './health-summary-service.js';
 import { createExtensionRevisionStore } from '@piwin/extensions';
 import { type McpGenerationSnapshot, type McpLifecycleManager } from '@piwin/mcp';
-import { SessionTodoStore } from '@piwin/automation';
+import type { SessionTodoStore } from '@piwin/automation';
 import { type PetStateStore } from './pet-state-store.js';
 import type { BrowserFrameBytesSink } from './host-browser-sessions.js';
 
@@ -51,8 +51,8 @@ import { SessionRuntimeController } from './sessions/session-runtime-controller.
 import { type SessionRuntimeResidencyController } from './sessions/session-runtime-residency-controller.js';
 import { SessionRuntimeReplacementEngine } from './session-runtime-replacement.js';
 import { WalkthroughGenerationRegistry } from './commands/walkthrough-commands.js';
-import { createDoccardsIngestionRegistry } from './commands/doccards-job-commands.js';
-import { createDoccardsGenerationRegistry } from './commands/doccards-generation-jobs.js';
+import type { createDoccardsIngestionRegistry } from './commands/doccards-job-commands.js';
+import type { createDoccardsGenerationRegistry } from './commands/doccards-generation-jobs.js';
 import { RunEventCorrelator } from './run-event-correlator.js';
 import { type SessionHostToolExecutionPort } from './tools/session-host-tool-port.js';
 import { SubagentOrchestrator } from './subagent-orchestrator.js';
@@ -179,7 +179,7 @@ export class HostRuntimeFields {
   assistantTextBuffers = new Map<string, string>();
   /** Runtime-only session override for auto-compaction (not persisted). */
   sessionAutoCompactionOverrides = new Map<string, boolean>();
-  todoStore = new SessionTodoStore();
+  todoStore: SessionTodoStore | undefined = undefined;
   /** CE-COMP: last files-touched block per session for prompt inject. */
   sessionFilesTouched = new Map<string, string>();
   /** SIDE: last injected side-chat context version per session (§7.5(5)). */
@@ -189,13 +189,9 @@ export class HostRuntimeFields {
   /** Auto tester: detached subagents per session and their pending reports. */
   detachedSubagents = new DetachedSubagentRegistry();
   pendingBranchCalibrationBySession = new Map<string, import('@piwin/contracts').WorkspaceWrites>();
-  compactExportOperations = new Map<
+  compactionOperations = new Map<
     string,
-    {
-      sourceSessionId: string;
-      temporarySession?: import('@piwin/contracts').SessionHandle;
-      abortRequested: boolean;
-    }
+    import('./commands/session-live-context.js').SessionCompactionOperation
   >();
   /** Structured lifecycle authority for every foreground and descendant Run. */
   runRegistry = undefined as unknown as RunRegistry;
@@ -215,9 +211,13 @@ export class HostRuntimeFields {
   stopRunForToolLoopStall:
     | ((sessionId: string, runId: string, message: string) => void)
     | undefined;
-  healthToolRunBudget = new HealthToolRunBudget();
-  /** Stored health summaries and the scheduled digest; set during init. */
+  healthToolRunBudget: HealthToolRunBudget | undefined = undefined;
+  /** Stored health summaries and the scheduled digest; set during init when `health` is effective. */
   healthSummaries: HealthSummaryService | undefined = undefined;
+  /** ADR 0106: single Host authority for official optional feature modules. */
+  featureModules = undefined as unknown as import('./modules/feature-module-manager.js').FeatureModuleManager;
+  /** ADR 0106: dynamic runtime loader for bundled vs installed module entries. */
+  moduleLoader = undefined as unknown as import('./modules/module-runtime-loader.js').ModuleRuntimeLoader;
   /** Host-owned normal next-turn and Replace Run authority. */
   queuedTurnController = undefined as unknown as QueuedTurnController;
   /** Preserves the run identity across asynchronous SDK event callbacks. */
@@ -227,8 +227,8 @@ export class HostRuntimeFields {
   walkthroughRegistry = new WalkthroughGenerationRegistry((level, message) =>
     this.push({ type: 'host/log', level, message }),
   );
-  doccardsIngestion = createDoccardsIngestionRegistry();
-  doccardsGeneration = createDoccardsGenerationRegistry();
+  doccardsIngestion: ReturnType<typeof createDoccardsIngestionRegistry> | undefined = undefined;
+  doccardsGeneration: ReturnType<typeof createDoccardsGenerationRegistry> | undefined = undefined;
   petStateStore: PetStateStore | null = null;
   /** Guards first init of `petStateStore` so concurrent callers share one promise. */
   petStateStoreInit: Promise<PetStateStore> | null = null;

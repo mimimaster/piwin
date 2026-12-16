@@ -16,7 +16,6 @@ import {
   USER_AUTHORED_GENERATION,
 } from '@piwin/contracts';
 import { createModelPromptAssembly } from './model-context-assembly.js';
-import { isExplicitAppleHealthTurn } from './health-turn-display.js';
 import { persistAndPushAssembly } from './model-context-record.js';
 
 import {
@@ -230,8 +229,9 @@ export async function recordUserPrompt(
         }
       : {}),
   };
+  const healthEntry = await deps.moduleLoader?.loadEntry('health');
   deps.healthTurnBySession.set(sessionId, {
-    explicit: isExplicitAppleHealthTurn(input.contextRefs),
+    explicit: healthEntry?.isExplicitAppleHealthTurn?.(input.contextRefs) ?? false,
   });
   deps.push(transcriptAppendPush(sessionId, message));
   // Await text naming so name-updated is ordered with the user turn and the

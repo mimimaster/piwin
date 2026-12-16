@@ -10,12 +10,10 @@
  */
 import { MAX_WEB_ELEMENT_HTML_BYTES, MAX_WEB_ELEMENT_TEXT_BYTES } from '@piwin/contracts';
 import type { WebElementPickResult } from '@piwin/contracts';
-import { buildSync } from 'esbuild';
-import { createRequire } from 'node:module';
+import { loadEsbuildBuildSync, resolveFinderEntryFromModules } from './external-deps.js';
 import { matchRefByPoint, parseAriaSnapshot } from './snapshot.js';
 
 const FINDER_GLOBAL = 'FinderModule';
-const requireFromBrowserPackage = createRequire(import.meta.url);
 
 /** The parts of a Playwright Page that pick uses (structural, for easy mocking). */
 export interface PickPage {
@@ -44,14 +42,15 @@ export class PickError extends Error {
 
 let finderBundleCache: string | null = null;
 
-/** Resolve from this package, never from the Host process working directory. */
+/** Resolve from this package or an installed module payload, never from cwd. */
 export function resolveFinderEntryPath(): string {
-  return requireFromBrowserPackage.resolve('@medv/finder');
+  return resolveFinderEntryFromModules();
 }
 
 /** Bundles `@medv/finder` into a self-contained IIFE string, cached after first build. */
 export function getFinderBundle(): string {
   if (finderBundleCache === null) {
+    const buildSync = loadEsbuildBuildSync();
     const result = buildSync({
       entryPoints: [resolveFinderEntryPath()],
       bundle: true,

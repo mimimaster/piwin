@@ -42,7 +42,7 @@ import { nextBrowserAction, readBrowserPageState } from './browser-tool-page-sta
 
 import {
   abortedPreparation,
-  agentWriteOptions,
+  agentOperationOptions,
   createBrowserRegistration,
   normalizeScreenshotPath,
   permissionSpec,
@@ -109,7 +109,7 @@ export function createBrowserToolDefinitions(
     async (args, signal, context) => {
       const url = String(args.url ?? '');
       try {
-        await session.navigate(url, agentWriteOptions(signal, context));
+        await session.navigate(url, agentOperationOptions(signal, context));
       } catch (error) {
         return userControlResult(error);
       }
@@ -159,8 +159,8 @@ export function createBrowserToolDefinitions(
       },
     },
     permissionSpec('browser:snapshot'),
-    async (_args, signal) => {
-      const tree = await session.snapshot({ signal });
+    async (_args, signal, context) => {
+      const tree = await session.snapshot(agentOperationOptions(signal, context));
       return success(tree);
     },
   );
@@ -184,7 +184,7 @@ export function createBrowserToolDefinitions(
     async (args, signal, context) => {
       const target = resolveTarget(args);
       try {
-        await session.click(target, agentWriteOptions(signal, context));
+        await session.click(target, agentOperationOptions(signal, context));
       } catch (error) {
         return mapBrowserExecuteError(error, 'click');
       }
@@ -213,7 +213,7 @@ export function createBrowserToolDefinitions(
       const target = resolveTarget(args);
       const text = String(args.text ?? '');
       try {
-        await session.type(target, text, agentWriteOptions(signal, context));
+        await session.type(target, text, agentOperationOptions(signal, context));
       } catch (error) {
         return userControlResult(error);
       }
@@ -256,7 +256,7 @@ export function createBrowserToolDefinitions(
         fields[target] = String(field.value ?? '');
       }
       try {
-        await session.fillForm(fields, agentWriteOptions(signal, context));
+        await session.fillForm(fields, agentOperationOptions(signal, context));
       } catch (error) {
         return userControlResult(error);
       }
@@ -303,7 +303,7 @@ export function createBrowserToolDefinitions(
       const target = optionalTarget(args);
       try {
         await session.scroll(delta, {
-          ...agentWriteOptions(signal, context),
+          ...agentOperationOptions(signal, context),
           ...(target !== undefined ? { target } : {}),
         });
       } catch (error) {
@@ -351,9 +351,9 @@ export function createBrowserToolDefinitions(
       },
     },
     permissionSpec('browser:screenshot', projectRoot),
-    async (args, signal) => {
+    async (args, signal, context) => {
       const path = normalizeScreenshotPath(args.path, projectRoot);
-      const result = await session.screenshot(path, { signal });
+      const result = await session.screenshot(path, agentOperationOptions(signal, context));
       const base = {
         width: result.width,
         height: result.height,
@@ -404,10 +404,10 @@ export function createBrowserToolDefinitions(
       },
     },
     permissionSpec('browser:find'),
-    async (args, signal) => {
+    async (args, signal, context) => {
       const text = String(args.text ?? '');
       if (!text.trim()) return { ok: false, code: 'invalid-input', message: 'text is required' };
-      const result = await session.find(text, { signal });
+      const result = await session.find(text, agentOperationOptions(signal, context));
       return success(result);
     },
     prepareBrowserFindArgs,
@@ -422,7 +422,7 @@ export function createBrowserToolDefinitions(
     permissionSpec('browser:back'),
     async (_args, signal, context) => {
       try {
-        await session.back(agentWriteOptions(signal, context));
+        await session.back(agentOperationOptions(signal, context));
       } catch (error) {
         return userControlResult(error);
       }
@@ -439,7 +439,7 @@ export function createBrowserToolDefinitions(
     permissionSpec('browser:forward'),
     async (_args, signal, context) => {
       try {
-        await session.forward(agentWriteOptions(signal, context));
+        await session.forward(agentOperationOptions(signal, context));
       } catch (error) {
         return userControlResult(error);
       }
@@ -506,7 +506,7 @@ export function createBrowserToolDefinitions(
     permissionSpec('browser:restart'),
     async (_args, signal, context) => {
       try {
-        const result = await session.restart(agentWriteOptions(signal, context));
+        const result = await session.restart(agentOperationOptions(signal, context));
         return success({ ok: true, ...result }, { pageStateLost: true });
       } catch (error) {
         return mapBrowserExecuteError(error, 'write');
@@ -538,7 +538,7 @@ export function createBrowserToolDefinitions(
       const expectedPageId = typeof args.pageId === 'string' ? args.pageId : '';
       try {
         await session.reload({
-          ...agentWriteOptions(signal, context),
+          ...agentOperationOptions(signal, context),
           ...(expectedUrl !== '' ? { expectedUrl } : {}),
           ...(expectedPageId !== '' ? { expectedPageId } : {}),
         });
@@ -576,7 +576,7 @@ export function createBrowserToolDefinitions(
     async (args, signal, context) => {
       const key = String(args.key ?? '');
       try {
-        await session.pressKey(key, agentWriteOptions(signal, context));
+        await session.pressKey(key, agentOperationOptions(signal, context));
       } catch (error) {
         return mapBrowserExecuteError(error, 'key');
       }
@@ -608,7 +608,7 @@ export function createBrowserToolDefinitions(
       },
     },
     permissionSpec('browser:wait'),
-    async (args, signal) => {
+    async (args, signal, context) => {
       const timeoutMs = clampBrowserWaitForTimeout(args.timeout);
       if (timeoutMs === undefined) {
         return { ok: false, code: 'invalid-input', message: 'timeout must be a non-negative number' };
@@ -620,7 +620,7 @@ export function createBrowserToolDefinitions(
         ...(typeof args.visible === 'boolean' ? { visible: args.visible } : {}),
       };
       try {
-        await session.waitFor(condition, { signal, timeoutMs });
+        await session.waitFor(condition, { ...agentOperationOptions(signal, context), timeoutMs });
       } catch (error) {
         return mapBrowserExecuteError(error, 'wait');
       }
@@ -670,7 +670,7 @@ export function createBrowserToolDefinitions(
       }
       try {
         const size = await session.applyViewport(resolved, {
-          ...agentWriteOptions(signal, context),
+          ...agentOperationOptions(signal, context),
           ...(mode !== undefined ? { mode } : {}),
         });
         return success({ ok: true, ...size }, size);
@@ -704,7 +704,7 @@ export function createBrowserToolDefinitions(
       createRegistration: createBrowserRegistration,
       permissionSpec,
       success,
-      agentWriteOptions,
+      agentOperationOptions,
       resolveTarget,
       mapExecuteError: mapBrowserExecuteError,
       abortedPreparation,

@@ -38,7 +38,7 @@ submits the DMG to Apple notary and staples the ticket. SHA-256 is hashed
 |---------|--------|
 | Actions → `package-macos` → Run workflow | Artifact only. Optional version / Developer ID gate. |
 
-Pushing commits or tags does not trigger this workflow. The release installers are built locally and uploaded separately to GitHub Releases and R2.
+Pushing commits or tags does not trigger this workflow. The release installers are built locally and uploaded separately to GitHub Releases and R2. Alongside a Standard release, stage the separately signed optional-module archives described in the [official module guide](./official-modules.md); the App notarization step does not sign those archives.
 
 ## Runners
 

@@ -261,7 +261,8 @@ export async function handleSessionFork(
 
   try {
     const targetStore = await context.getTranscriptStore(created.id, source.projectPath);
-    const latestCompaction = await sourceStore.readLatestCompaction();
+    // Do not consider summaries from beyond the selected transcript cut.
+    const latestCompaction = await sourceStore.readLatestCompaction(selected.id);
     let messageCount = 0;
     let lastMessage: SessionTranscriptMessage | undefined;
     let historyHasDisplayableResponse = false;
@@ -535,6 +536,7 @@ async function copyDerivedCompaction(input: {
     anchorMessageId: targetAnchor,
     summary: source.summary,
     ...(source.firstKeptEntryId !== undefined ? { firstKeptEntryId: source.firstKeptEntryId } : {}),
+    ...(source.retainedRowKeys ? { retainedRowKeys: source.retainedRowKeys } : {}),
     ...(source.tokensBefore !== undefined ? { tokensBefore: source.tokensBefore } : {}),
     ...(source.tokensAfter !== undefined ? { tokensAfter: source.tokensAfter } : {}),
     ...(source.runtimeGenerationId !== undefined

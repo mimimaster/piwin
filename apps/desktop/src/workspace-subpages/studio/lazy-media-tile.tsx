@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
+import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactElement } from 'react';
 import {
   pickMediaThumbEdge,
   type HostCommand,
@@ -51,7 +51,7 @@ export type LazyMediaTileProps = {
  * Prefers the vault WebP sidecar; if that is missing or 404s, reads via Host
  * (thumb, then original). Guessing a sidecar path is not treated as success.
  */
-export function LazyMediaTile(props: LazyMediaTileProps): ReactElement {
+export const LazyMediaTile = memo(function LazyMediaTile(props: LazyMediaTileProps): ReactElement {
   const { item, request } = props;
   const resolveSrc = useLocalMediaSrc();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -89,8 +89,12 @@ export function LazyMediaTile(props: LazyMediaTileProps): ReactElement {
       }
     };
     if (!visible) {
-      dropOwned();
-      setThumbUrl('');
+      // Only tear down blob ObjectURLs off-screen; local asset URLs hold no JS
+      // blob memory and keeping them prevents decode/flash thrash while scrolling.
+      if (ownedUrlRef.current) {
+        dropOwned();
+        setThumbUrl('');
+      }
       return;
     }
 
@@ -266,4 +270,4 @@ export function LazyMediaTile(props: LazyMediaTileProps): ReactElement {
       )}
     </div>
   );
-}
+});

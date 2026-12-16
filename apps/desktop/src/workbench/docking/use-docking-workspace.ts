@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { HostClient } from '../../host/host-client.js';
 import type { LiveSessionInventory } from '../live-session-inventory.js';
-import { shouldRevealBrowserInspector } from '../../browser/browser-inspector-reveal.js';
 import type { RightPanelTab } from '../../right-panel/right-panel.js';
 import type { SurfaceTitlebar } from '../../conversation/surface-titlebar.js';
 import { PERSIST_DEBOUNCE_MS } from './constants.js';
@@ -61,13 +59,10 @@ export type DockingRightHost = {
 export function useDockingWorkspace(args: {
   enabled: boolean;
   scopeKey?: string;
-  hostClient?: HostClient;
   /** Shared live-session inventory (S04a): this hook contributes, never writes. */
   inventory?: LiveSessionInventory;
   hiddenMruSessionIds?: readonly string[];
   inspectorTab?: RightPanelTab | null;
-  /** The primary conversation; the right group's tools follow it (null: a draft). */
-  followSessionId?: string | null;
   rightPanelOpen?: boolean;
   /** A tool was opened or dropped into the right group: show it there. */
   onRevealRightTool?: (kind: MovableToolKind) => void;
@@ -293,13 +288,6 @@ export function useDockingWorkspace(args: {
       openToolView,
     });
   }, [args.enabled, args.inspectorTab, openToolView]);
-
-  useEffect(() => {
-    if (!args.enabled || !args.hostClient || !rightPanelOpen) return;
-    return args.hostClient.subscribe((message) => {
-      if (shouldRevealBrowserInspector(message, args.followSessionId ?? null)) openToolView('browser');
-    });
-  }, [args.enabled, args.hostClient, args.followSessionId, openToolView, rightPanelOpen]);
 
   const dismissNotice = useCallback(() => setNotice(null), []);
   const pushNotice = useCallback((message: string) => setNotice(message), []);

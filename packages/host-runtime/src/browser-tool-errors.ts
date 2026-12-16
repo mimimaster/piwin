@@ -6,14 +6,6 @@
  * classify them. Messages are bounded and stripped of Playwright Call logs.
  */
 import {
-  AbortOperationError,
-  BrowserRuntimeGoneError,
-  BrowserStaleTargetError,
-  BrowserUnavailableError,
-  BrowserUserHasControlError,
-  NavigateError,
-} from '@piwin/browser';
-import {
   BROWSER_AGENT_HAS_CONTROL,
   BROWSER_RUNTIME_GONE,
   BROWSER_STALE_TARGET,
@@ -85,7 +77,7 @@ export function mapBrowserToolError(error: unknown): MappedBrowserToolError | un
       details: { outcome: 'not-started', pageStateLost: readPageStateLost(error) },
     });
   }
-  if (error instanceof AbortOperationError || isErrorNamed(error, 'AbortOperationError')) {
+  if (isErrorNamed(error, 'AbortOperationError')) {
     return mappedResult('aborted', error, { retryable: false });
   }
   if (error instanceof Error && AGENT_HAS_CONTROL_MESSAGE.test(error.message)) {
@@ -147,7 +139,8 @@ export function mapBrowserExecuteError(
   }
   if (
     kind === 'reload' &&
-    (error instanceof NavigateError || (error instanceof Error && error.name === 'NavigateError'))
+    error instanceof Error &&
+    error.name === 'NavigateError'
   ) {
     return { ok: false, code: 'invalid-input', message: sanitizeBrowserErrorMessage(error) };
   }
@@ -176,18 +169,6 @@ function messageOf(error: unknown): string {
 }
 
 function isErrorNamed(error: unknown, name: string): boolean {
-  if (name === 'BrowserUserHasControlError' && error instanceof BrowserUserHasControlError) {
-    return true;
-  }
-  if (name === 'BrowserRuntimeGoneError' && error instanceof BrowserRuntimeGoneError) {
-    return true;
-  }
-  if (name === 'BrowserUnavailableError' && error instanceof BrowserUnavailableError) {
-    return true;
-  }
-  if (name === 'BrowserStaleTargetError' && error instanceof BrowserStaleTargetError) {
-    return true;
-  }
   return error instanceof Error && error.name === name;
 }
 
@@ -196,7 +177,6 @@ function hasErrorCode(error: unknown, code: string): boolean {
 }
 
 function readPageStateLost(error: unknown): boolean {
-  if (error instanceof BrowserStaleTargetError) return error.pageStateLost;
   if (typeof error === 'object' && error !== null && 'pageStateLost' in error) {
     return error.pageStateLost === true;
   }

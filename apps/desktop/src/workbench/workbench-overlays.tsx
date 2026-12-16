@@ -152,6 +152,7 @@ export type WorkbenchSettingsOverlayProps = {
   onThemeApplied: (theme: ThemeManifest) => void;
   onPetActiveChanged: PetPanelProps['onActiveChanged'];
   onCloseSettings: () => void;
+  onOpenMarketplace?: (() => void) | undefined;
   onSettingsSaved: (next: PiwinConfig) => void;
   config: PiwinConfig | null;
 };
@@ -433,6 +434,7 @@ export function WorkbenchSettingsOverlay(
             onThemeApplied={props.onThemeApplied}
             onPetActiveChanged={props.onPetActiveChanged}
             onClose={props.onCloseSettings}
+            onOpenMarketplace={props.onOpenMarketplace}
             onSaved={props.onSettingsSaved}
             {...(props.config ? { seedConfig: props.config } : {})}
           />

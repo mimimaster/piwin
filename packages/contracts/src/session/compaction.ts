@@ -127,6 +127,13 @@ export type SessionCompactionRecord = SessionCompactionSeed & {
   /** 适配器暴露的 Pi 原生保留条目边界 ID（用于精准截断前文）。 */
   /** Pi-native retained-entry boundary, when the adapter exposes it. */
   firstKeptEntryId?: string;
+  /**
+   * Ordered product-row hints for Pi's *unsummarized* suffix, up to the leaf.
+   * "u" represents a user row; assistant keys hash the existing opaque native
+   * copy. Tool results travel with their issuing assistant, not as extra rows.
+   * [] = known empty, absent = legacy/unknown. No raw prompt copies here.
+   */
+  retainedRowKeys?: string[];
   /** 压缩后的上下文 token 估算值。 */
   tokensAfter?: number;
   /** 触发本次压缩的运行时实例 ID。 */

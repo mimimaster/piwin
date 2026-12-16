@@ -11,7 +11,7 @@ import type {
   SkillsConfig,
 } from '@piwin/contracts';
 import { isExtensionBlueprintEligible, normalizeResourceId } from '@piwin/contracts';
-import { resolveBundledSkillsRoot, scanSkills } from '@piwin/skills';
+import { resolveBundledSkillsRoots, scanSkills } from '@piwin/skills';
 import { scanExtensions } from './extension-scanner.js';
 import { loadPiNativeInventory } from './pi-package-inventory.js';
 import { getPiAgentDir, isDefaultPiwinRoot } from './paths.js';
@@ -59,7 +59,9 @@ export async function loadDiscoveredResources(
       piwinRoot: options.piwinRoot,
       ...(projectPath ? { projectPath } : {}),
       ...(skillsConfig ? { skillsConfig } : {}),
-      bundledRoot: options.bundledSkillsRoot ?? resolveBundledSkillsRoot(),
+      bundledRoots: options.bundledSkillsRoot
+        ? [options.bundledSkillsRoot]
+        : resolveBundledSkillsRoots(),
     }),
     scanPrompts({
       piwinRoot: options.piwinRoot,

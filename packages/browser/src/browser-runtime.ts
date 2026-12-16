@@ -602,14 +602,17 @@ export function createBrowserRuntime(
 
   function attachPageSideEffects(activePage: Page): void {
     activePage.on('framenavigated', (frame) => {
-      // Only a main-frame navigation invalidates the document revision that
-      // Desktop input/pick targets carry (spec §5.1).
-      if (frame === activePage.mainFrame()) hooks.noteDocumentChange?.();
+      // Iframes do not change a tab's identity. A background tab may update
+      // its own title, but never invalidate the foreground frame/target.
+      if (!pages.has(activePage) || frame !== activePage.mainFrame()) return;
+      pages.invalidateTitle(activePage);
+      if (page === activePage) hooks.noteDocumentChange?.();
       void hooks.emitState();
     });
     activePage.on('load', () => {
+      if (!pages.has(activePage)) return;
       void hooks.emitState();
-      void hooks.requestFrame();
+      if (page === activePage) void hooks.requestFrame();
     });
     activePage.on('close', () => {
       handlePageDeath(activePage);

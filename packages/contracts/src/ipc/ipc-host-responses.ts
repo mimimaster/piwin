@@ -38,6 +38,7 @@ import type {
   HostSubscriptionsAppliedFrame,
 } from '../remote/remote-protocol.js';
 import type { HostProblem } from '../host/host-problem.js';
+import type { FeatureModuleSnapshot } from '../modules/feature-modules.js';
 import type { HostPush, HostPushBatchFrame } from './ipc-host-push.js';
 
 /**
@@ -175,7 +176,15 @@ export type HostStatusData = {
     knowledgeDocuments?: boolean;
     /** ADR 0067: live context occupancy snapshots. */
     contextTelemetryVersion?: 1;
+    /** ADR 0106: official optional feature module effective capability booleans. */
+    health?: boolean;
+    creative?: boolean;
+    browser?: boolean;
+    personalization?: boolean;
+    agentBackends?: boolean;
   };
+  /** ADR 0106: effective state of all 8 official optional feature modules. */
+  modules?: FeatureModuleSnapshot;
 };
 
 /**

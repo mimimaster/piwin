@@ -4,6 +4,7 @@
  */
 import type { Browser } from 'playwright-core';
 import { BrowserUnavailableError } from './browser-errors.js';
+import { importPlaywrightCore } from './external-deps.js';
 
 export type BrowserOwnership = 'owned' | 'attached';
 
@@ -12,7 +13,7 @@ export type BrowserConnectOverCdp = (endpoint: string) => Promise<Browser>;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '0:0:0:0:0:0:0:1']);
 
 export function defaultConnectOverCdp(endpoint: string): Promise<Browser> {
-  return import('playwright-core').then(({ chromium }) => chromium.connectOverCDP(endpoint));
+  return importPlaywrightCore().then(({ chromium }) => chromium.connectOverCDP(endpoint));
 }
 
 /**

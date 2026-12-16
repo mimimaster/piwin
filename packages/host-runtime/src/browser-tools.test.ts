@@ -353,6 +353,33 @@ describe('createBrowserToolDefinitions — schema golden', () => {
 });
 
 describe('createBrowserToolDefinitions — execute paths', () => {
+  it('identifies explicit page reads by run without making status queries or internal reads grab focus', async () => {
+    const session = createMockSession();
+    const methods = {
+      browser_snapshot: vi.spyOn(session, 'snapshot'),
+      browser_find: vi.spyOn(session, 'find'),
+      browser_screenshot: vi.spyOn(session, 'screenshot'),
+      browser_tabs: vi.spyOn(session, 'listTabs'),
+      browser_wait_for: vi.spyOn(session, 'waitFor'),
+    };
+    const tools = createBrowserToolDefinitions(session);
+    const args: Record<string, Record<string, unknown>> = {
+      browser_find: { text: 'Submit' },
+      browser_wait_for: { selector: 'button' },
+      browser_tabs: { action: 'list' },
+    };
+    const status = tools.find((tool) => tool.descriptor.name === 'browser_status');
+    if (!status) throw new Error('missing browser_status');
+    await executeTool(status, {});
+    for (const [name, method] of Object.entries(methods)) {
+      expect(method).not.toHaveBeenCalled();
+      const tool = tools.find((entry) => entry.descriptor.name === name);
+      if (!tool) throw new Error('missing ' + name);
+      expect(await executeTool(tool, args[name] ?? {})).toMatchObject({ ok: true });
+      expect(method.mock.calls[0]?.at(-1)).toMatchObject({ actor: 'agent', runId: 'run-1' });
+    }
+  });
+
   it('browser_snapshot returns JSON tree', async () => {
     const session = createMockSession();
     const tools = createBrowserToolDefinitions(session);

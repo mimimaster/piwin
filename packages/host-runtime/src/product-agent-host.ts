@@ -82,6 +82,9 @@ type ProductAgentHostCommonOptions = {
   trustResolver?: (projectPath: string) => Promise<boolean>;
   /** Shared supervisor supplied by HostRuntime for RPC foreground sessions. */
   workerSupervisor?: AgentWorkerSupervisor;
+  /** ADR 0106: effective optional feature modules for this Host process. */
+  getEffectiveFeatureModules?: () => ReadonlySet<import('@piwin/contracts').FeatureModuleId>;
+  loadMountedKnowledgeBaseNames?: (sessionId: string) => Promise<string[]>;
   /** Current Run identity, supplied by HostRuntime's execution context. */
   getCurrentRunId?: () => string | undefined;
   getSubscriptionCompileContext?: () => Promise<{
@@ -457,14 +460,18 @@ export class ProductAgentHost implements AgentHost {
       );
 
       const subscription = await this.options.getSubscriptionCompileContext?.();
-      const mountedKnowledgeBaseNames = await loadMountedKnowledgeBaseNamesForSession(
-        this.options.piwinRoot,
-        sessionId,
-      );
+      const effectiveModules = this.options.getEffectiveFeatureModules?.();
+      const mountedKnowledgeBaseNames =
+        effectiveModules === undefined || effectiveModules.has('knowledge')
+          ? await (this.options.loadMountedKnowledgeBaseNames
+            ? this.options.loadMountedKnowledgeBaseNames(sessionId)
+            : loadMountedKnowledgeBaseNamesForSession(this.options.piwinRoot, sessionId))
+          : [];
       const compiled = await compileBlueprintForWorker(input, {
         ...(this.options.piwinRoot ? { piwinRoot: this.options.piwinRoot } : {}),
         sessionId,
         runtimeGenerationId,
+        ...(effectiveModules !== undefined ? { effectiveModules } : {}),
         ...(subscription
           ? {
               usableSubscriptionProviderIds: subscription.usableSubscriptionProviderIds,

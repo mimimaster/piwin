@@ -17,7 +17,6 @@ import {
   formatError,
   normalizeExecutionConfig,
 } from '@piwin/contracts';
-import { healthProviderDisclosure } from './health-turn-display.js';
 import { effectivePermissionMode, getInheritedPermissionOverride } from './effective-permission-mode.js';
 import { evaluateBashPermission } from './permission-policy.js';
 import { isWorktreeConfinedRecursiveRemove } from './subagent-worktree-rm-approval.js';
@@ -62,7 +61,6 @@ import { createToolResourceGate, getSharedSystemMemoryMonitor } from './system-m
 import type { HostRuntimeKernel } from './host-runtime-kernel.js';
 import type { HealthReadContextArguments } from '@piwin/contracts';
 import type { ComposedSessionHostTools } from './host-runtime-types.js';
-import { ensureBrowserSessionBestEffort } from './host-browser-sessions.js';
 
 /**
  * Compose Host-owned tools for one session for the parent tool execution port.
@@ -127,6 +125,7 @@ export async function composeSessionHostToolsForSession(
   projectPathOverride?: string,
   conversationSession?: boolean,
 ): Promise<ComposedSessionHostTools> {
+  await deps.moduleLoader.ensureLoaded();
   const childContext = deps.subagentSessionContexts.get(sessionId);
   // Initial and cold generations are composed before bindSession installs the
   // resident map, so prefer the creation-time path when one is supplied.
@@ -251,7 +250,10 @@ export async function composeSessionHostToolsForSession(
   // Cold activate / generation rebuild skip createSession, which used to be
   // the only caller of ensureBrowserSession. Compose is the shared path, so
   // register the passive session here or `browser_*` never reach the model.
-  const browserSession = await ensureBrowserSessionBestEffort(deps, sessionId);
+  const browserEntry = deps.moduleLoader.getEntrySync('browser');
+  const browserSession = await browserEntry?.ensureBrowserSessionBestEffort?.(deps, sessionId);
+  const knowledgeEntry = deps.moduleLoader.getEntrySync('knowledge');
+  const healthEntry = deps.moduleLoader.getEntrySync('health');
   // Artifact capability must match the compiled manifest: both derive the scope
   // class from the same durable record. A subagent generation gets no Artifact
   // surface; an unreadable record leaves the capability unresolved so the
@@ -265,6 +267,8 @@ export async function composeSessionHostToolsForSession(
   const tools = await buildSessionHostTools({
     sessionId,
     piwinRoot: rootDir,
+    effectiveModules: new Set(deps.featureModules.getEffectiveModuleIds()),
+    moduleLoader: deps.moduleLoader,
     ...(projectPath !== undefined ? { projectPath } : {}),
     ...(turnChangeRuntime
       ? {
@@ -297,7 +301,7 @@ export async function composeSessionHostToolsForSession(
     getCardStore: () => deps.getCardStore(),
     getStudyService: () => deps.getStudyService(),
     getFolderRag: () => deps.getFolderRag(),
-    isIndexing: (folderKey) => deps.doccardsIngestion.isRunning(folderKey),
+    isIndexing: (folderKey) => knowledgeEntry?.isKnowledgeFolderIndexing?.(deps, folderKey) ?? false,
     // Root sessions only: a subagent generation carries a childContext and must
     // never be handed the extension install surface.
     ...(childContext
@@ -354,7 +358,9 @@ export async function composeSessionHostToolsForSession(
         }
       : {}),
     ...(deps.sessionHostToolPort ? { codemodePort: deps.sessionHostToolPort } : {}),
-    ...(deps.options.clientToolExecution === undefined || childContext
+    ...(deps.options.clientToolExecution === undefined ||
+    childContext ||
+    deps.healthToolRunBudget === undefined
       ? {}
       : {
           deviceTools: {
@@ -368,7 +374,7 @@ export async function composeSessionHostToolsForSession(
                 }),
             resolveHealthDisplay: (context: { sessionId: string }) => {
               const stored = deps.healthTurnBySession.get(context.sessionId);
-              const provider = healthProviderDisclosure(
+              const provider = healthEntry?.getHealthProviderDisclosure?.(
                 deps.sessionModels.get(context.sessionId),
                 config,
               );

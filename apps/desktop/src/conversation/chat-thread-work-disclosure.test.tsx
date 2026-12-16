@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PIWIN_APPEARANCE_DARK } from '../theme/appearance-tokens.js';
 import type { ChatMessageUi, RunRecordUi } from './chat-reducer.js';
 import { ChatThread } from './chat-thread.js';
+import { TranscriptViewport } from './transcript-viewport.js';
+import { TranscriptScrollProvider } from './transcript-scroll-port.js';
+import { captureTranscriptReadingAnchor } from './transcript-reading-anchor.js';
 import type { ComposerDockProps } from '../composer/composer-dock.js';
 
 declare global {
@@ -1151,6 +1154,96 @@ describe('ChatThread 已工作 segments', () => {
         ?.click(),
     );
   }
+
+  it('holds an open segment while reading across a new narration, then resumes automatic folding', async () => {
+    const live = {
+      streaming: true,
+      activeRunId: 'run-1',
+      runRecordsById: {
+        'run-1': { runId: 'run-1', phaseHistory: [], startedAt: 1_000, endedAt: null },
+      },
+    };
+    const draw = async (count: number) => {
+      const messages = settledChain(count).slice(0, -1);
+      await act(async () => root.render(
+        <TranscriptViewport messageCount={messages.length} activitySignal="streaming" messages={messages}>
+          {renderThread(messages, live)}
+        </TranscriptViewport>,
+      ));
+    };
+    const first = () => container.querySelector('[data-segment-id="seg-work-0"]');
+    await draw(1);
+    const stream = container.querySelector<HTMLDivElement>('.chat-stream')!;
+    Object.defineProperties(stream, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 5000 },
+    });
+    expect(first()?.getAttribute('data-open')).toBe('true');
+    act(() => stream.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })));
+    await draw(2);
+    expect(first()?.getAttribute('data-open')).toBe('true');
+    await draw(3);
+    // Newly streamed segments still fold: pins do not accumulate per token.
+    expect(container.querySelector('[data-segment-id="seg-work-1"]')?.getAttribute('data-open')).toBe('false');
+    expect(first()?.getAttribute('data-open')).toBe('true');
+    act(() => {
+      stream.scrollTop = 3000;
+      stream.dispatchEvent(new Event('scroll'));
+    });
+    act(() => {
+      stream.scrollTop = 4500;
+      stream.dispatchEvent(new Event('scroll'));
+    });
+    expect(first()?.getAttribute('data-open')).toBe('false');
+  });
+
+  it('keeps the reading line when a local reveal crosses 24 turns and mounts the virtualizer', async () => {
+    const messages = Array.from({ length: 28 }, (_, index) =>
+      message(`u${index}`, { role: 'user', text: `Turn ${index}` }),
+    );
+    const ref = { current: container };
+    Object.defineProperties(container, {
+      clientHeight: { configurable: true, value: 640 },
+      offsetHeight: { configurable: true, value: 640 },
+      offsetWidth: { configurable: true, value: 900 },
+      scrollHeight: { configurable: true, value: 4480 },
+      scrollTop: { configurable: true, value: 40, writable: true },
+    });
+    const geometry = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function bounds(this: HTMLElement) {
+        let top = 0;
+        if (this.id.startsWith('msg-u')) {
+          const slot = this.closest<HTMLElement>('.transcript-turn-window-item');
+          const index = [...container.querySelectorAll('[id^="msg-u"]')].indexOf(this);
+          top = (slot ? Number.parseFloat(slot.style.top) : index * 160) - container.scrollTop;
+        } else if (this.classList.contains('transcript-turn-window')) {
+          top = -container.scrollTop;
+        }
+        return new DOMRect(0, top, 900, this === container ? 640 : 140);
+      });
+    try {
+      await act(async () => root.render(
+        <TranscriptScrollProvider sessionId="local-prepend" scrollElementRef={ref} isFollowingTail={() => false}>
+          {renderThread(messages)}
+        </TranscriptScrollProvider>,
+      ));
+      for (const expectedCount of [13, 18, 23, 28]) {
+        container.scrollTop = 40;
+        const before = captureTranscriptReadingAnchor(container);
+        expect(before).toEqual({ messageId: `u${33 - expectedCount}`, offset: -40 });
+        await act(async () => {
+          container.querySelector<HTMLButtonElement>('[data-testid="transcript-bounded-tail-button"]')?.click();
+        });
+        await act(async () => {
+          await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+        });
+        expect(captureTranscriptReadingAnchor(container)).toEqual(before);
+      }
+      expect(container.querySelector('[data-transcript-turn-count="28"]')).not.toBeNull();
+    } finally {
+      geometry.mockRestore();
+    }
+  });
 
   it('keeps command rows open through output, completion and the next model/tool round', () => {
     const firstCommand = {

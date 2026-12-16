@@ -75,7 +75,7 @@ export type BrowserSessionOptions = {
   executablePath?: string;
   /** Default flags to ignore from Playwright's defaults. */
   ignoreDefaultArgs?: string[] | boolean;
-  /** Frame stream ceiling in fps (default 4). */
+  /** Frame stream ceiling in fps (default 12). */
   maxFps?: number;
   userAgent?: string;
   /** Persistent profile dir; default `~/.piwin/browser-profile`. */
@@ -172,7 +172,7 @@ export type BrowserSession = {
    */
   shutdown(): Promise<void>;
   navigate(url: string, options?: BrowserOpOptions): Promise<void>;
-  snapshot(options?: { signal?: AbortSignal }): Promise<BrowserSnapshotNode[]>;
+  snapshot(options?: BrowserOpOptions): Promise<BrowserSnapshotNode[]>;
   click(target: string, options?: BrowserOpOptions): Promise<void>;
   hover(target: string, options?: BrowserOpOptions): Promise<void>;
   selectOption(
@@ -182,7 +182,7 @@ export type BrowserSession = {
   ): Promise<void>;
   setChecked(target: string, checked: boolean, options?: BrowserOpOptions): Promise<void>;
   uploadFiles(target: string, files: string[], options?: BrowserOpOptions): Promise<void>;
-  listTabs(options?: { signal?: AbortSignal }): Promise<BrowserTabInfo[]>;
+  listTabs(options?: BrowserOpOptions): Promise<BrowserTabInfo[]>;
   newTab(url?: string, options?: BrowserOpOptions): Promise<BrowserTabInfo>;
   selectTab(pageId: string, options?: BrowserOpOptions): Promise<BrowserTabInfo>;
   closeTab(pageId: string, options?: BrowserOpOptions): Promise<void>;
@@ -199,10 +199,10 @@ export type BrowserSession = {
   type(target: string, text: string, options?: BrowserOpOptions): Promise<void>;
   fillForm(fields: Record<string, string>, options?: BrowserOpOptions): Promise<void>;
   scroll(delta: { x?: number; y?: number }, options?: BrowserScrollOptions): Promise<void>;
-  screenshot(path?: string, options?: { signal?: AbortSignal }): Promise<ScreenshotResult>;
+  screenshot(path?: string, options?: BrowserOpOptions): Promise<ScreenshotResult>;
   back(options?: BrowserOpOptions): Promise<void>;
   forward(options?: BrowserOpOptions): Promise<void>;
-  find(text: string, options?: { signal?: AbortSignal }): Promise<BrowserFindResult>;
+  find(text: string, options?: BrowserOpOptions): Promise<BrowserFindResult>;
   wait(ms: number, options?: { signal?: AbortSignal }): Promise<void>;
   waitFor(condition: BrowserWaitForCondition, options?: BrowserWaitForOptions): Promise<void>;
   queryViewport(): { width: number; height: number };

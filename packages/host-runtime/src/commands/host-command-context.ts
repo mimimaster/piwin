@@ -90,8 +90,8 @@ export type HostCommandContext = {
   getBrowserSession?: (sessionId?: string) => BrowserSession | undefined;
   /** Create the passive BrowserSession so panel start works before the first Pi session. */
   ensureBrowserSession?: (sessionId?: string) => Promise<BrowserSession>;
-  todoStore: SessionTodoStore;
-  petStateStore: import('../pet-state-store.js').PetStateStore;
+  todoStore?: SessionTodoStore | undefined;
+  petStateStore?: import('../pet-state-store.js').PetStateStore | undefined;
   /** Stored health summaries and digest (ADR 0062 M2). */
   healthSummaries?: import('../health-summary-service.js').HealthSummaryService;
   runCronJob: (
@@ -171,6 +171,8 @@ export type HostCommandContext = {
   cancelRunsForProvider?: (providerId: string) => Promise<void>;
   /** Exclusive in-process workspace write lock for git mutations. */
   workspaceWriteGate?: WorkspaceWriteGate;
+  /** Snapshot of official feature module installation/enabled states (ADR 0106). */
+  getFeatureModuleSnapshot?: () => import('@piwin/contracts').FeatureModuleSnapshot;
   /**
    * Optional walkthrough service bag (spec §11.1). Provided by HostRuntime for
    * both SDK and RPC adapters; mock/test contexts may omit it.

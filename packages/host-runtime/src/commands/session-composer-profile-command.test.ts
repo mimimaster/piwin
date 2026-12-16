@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fusionExecutorSelection } from '@piwin/contracts';
 import type { HostPush, HostResponse, ModelRef, PiwinConfig } from '@piwin/contracts';
 import { createSessionRecord, getSessionRecord, upsertSessionRecord } from '@piwin/session';
 import { createDefaultPiwinConfig } from '../config-store.js';
@@ -97,6 +98,35 @@ describe('handleSessionComposerProfileCommand', () => {
       modelId: 'last-applied',
     });
   }
+
+  it('persists a session executor without changing another session or applied model', async () => {
+    const { piwinRoot, context, sessionModels } = await seedSession();
+    const path = getPiwinSessionIndexPath(piwinRoot);
+    const pin = fusionExecutorSelection(CHAT_MODEL)!;
+    const untouched = createSessionRecord({ id: 'other-conversation', name: 'other', projectPath: '/tmp' });
+    await upsertSessionRecord(path, untouched);
+
+    const set = await handleSessionComposerProfileCommand({
+      type: 'session/set-composer-profile', sessionId: SESSION_ID, orchestrationSchemeId: pin,
+    }, 'req-pin', context);
+    expect(set?.success).toBe(true);
+    expect((await getSessionRecord(path, SESSION_ID))?.orchestrationSchemeId).toBe(pin);
+    expect((await getSessionRecord(path, untouched.id))?.orchestrationSchemeId).toBeUndefined();
+    assertSessionModelsUntouched(sessionModels);
+
+    const rejected = await handleSessionComposerProfileCommand({
+      type: 'session/set-composer-profile', sessionId: SESSION_ID,
+      orchestrationSchemeId: fusionExecutorSelection({ providerId: 'missing', modelId: 'missing' })!,
+    }, 'req-missing-pin', context);
+    expect(rejected?.success).toBe(false);
+    expect((await getSessionRecord(path, SESSION_ID))?.orchestrationSchemeId).toBe(pin);
+
+    const clear = await handleSessionComposerProfileCommand({
+      type: 'session/set-composer-profile', sessionId: SESSION_ID, orchestrationSchemeId: 'fusion',
+    }, 'req-inherit', context);
+    expect(clear?.success).toBe(true);
+    expect((await getSessionRecord(path, SESSION_ID))?.orchestrationSchemeId).toBe('fusion');
+  });
 
   it('sets model on the index record and pushes session/index-updated', async () => {
     const { piwinRoot, pushes, context, sessionModels } = await seedSession();

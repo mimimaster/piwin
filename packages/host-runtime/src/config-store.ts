@@ -39,6 +39,7 @@ import {
   normalizeNetworkConfig,
   normalizeExecutionConfig,
   normalizeHealthConfig,
+  normalizeFeatureModulesConfig,
   normalizeWalkthroughConfig,
   resolvePreset,
 } from '@piwin/contracts';
@@ -320,6 +321,10 @@ export function normalizePiwinConfig(value: unknown): PiwinConfig {
   const memory = normalizeDesktopMemorySettings(record.memory);
   if (memory) {
     normalized.memory = memory;
+  }
+  const modules = normalizeFeatureModulesConfig(record.modules);
+  if (modules) {
+    normalized.modules = modules;
   }
   return normalized;
 }

@@ -7,7 +7,7 @@ import type {
   SessionScope,
 } from '@piwin/contracts';
 import { normalizeResourceId } from '@piwin/contracts';
-import { ensureBundledSkillsInstalled, resolveBundledSkillsRoot } from '@piwin/skills';
+import { ensureBundledSkillsInstalled, resolveBundledSkillsRoots } from '@piwin/skills';
 import { collectExtensionEntryPaths } from './extension-scanner.js';
 import { ensureBundledExtensionsInstalled } from './ensure-bundled-extensions.js';
 import { collectPromptEntryPaths } from './prompt-scanner.js';
@@ -213,8 +213,8 @@ export function collectSkillPaths(options: {
   scope?: SessionScope;
   bundledSkillsRoot?: string;
 }): string[] {
-  const bundledRoot = options.bundledSkillsRoot ?? resolveBundledSkillsRoot();
-  const paths: string[] = [bundledRoot, getPiwinSkillsDir(options.piwinRoot)];
+  const bundledRoots = options.bundledSkillsRoot ? [options.bundledSkillsRoot] : resolveBundledSkillsRoots();
+  const paths = [...bundledRoots, getPiwinSkillsDir(options.piwinRoot)];
   const allowProjectLocal = options.scope?.kind !== 'general';
   const projectPath = options.projectPath?.trim();
   if (allowProjectLocal && projectPath) {

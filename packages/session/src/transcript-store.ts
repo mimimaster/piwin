@@ -409,8 +409,13 @@ export type SessionTranscriptStore = {
   recordCompaction(
     input: import('@piwin/contracts').SessionCompactionRecordInput,
   ): Promise<void>;
-  /** Newest compaction whose anchor remains on the active conversation path. */
-  readLatestCompaction(): Promise<import('@piwin/contracts').SessionCompactionRecord | undefined>;
+  /**
+   * Newest compaction whose anchor remains on the active conversation path.
+   * For a historical cut, only known anchors at or before that active message qualify.
+   */
+  readLatestCompaction(
+    atOrBeforeMessageId?: string,
+  ): Promise<import('@piwin/contracts').SessionCompactionRecord | undefined>;
   /** Bounded outline page without loading message bodies. */
   outlinePage(query: SessionOutlinePageQuery): Promise<SessionOutlinePageData>;
   /** Active leaf id of the conversation tree (null in an empty store). */
@@ -634,6 +639,12 @@ export async function openSessionTranscriptStore(
     ${SESSION_CONTEXT_STATE_DDL}
     ${SESSION_COMPACTION_DDL}
   `);
+  const compactionColumns = db.prepare('PRAGMA table_info(session_compaction)').all() as Array<{
+    name: string;
+  }>;
+  if (!compactionColumns.some((column) => column.name === 'retained_row_keys')) {
+    db.exec('ALTER TABLE session_compaction ADD COLUMN retained_row_keys TEXT');
+  }
   const contextColumns = db
     .prepare('PRAGMA table_info(session_context_state)')
     .all() as Array<{ name: string }>;

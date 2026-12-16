@@ -187,6 +187,17 @@ export type HostRuntimeOptions = {
   permissionModeOverride?: PermissionMode;
   /** Shared DeviceToolBroker from the composition root. */
   clientToolExecution?: import('@piwin/contracts').ClientToolExecutionPort;
+  /** ADR 0106: explicit distribution manifest edition override (`standard` | `full`). */
+  distributionEdition?: import('@piwin/contracts').PiwinEdition;
+  /** ADR 0106: explicit bundled-assets root containing optional `distribution-manifest.json`. */
+  bundledAssetsRoot?: string;
+  /** ADR 0106: test override for installed module states. */
+  installedModulesOverride?: Partial<
+    Record<
+      import('@piwin/contracts').FeatureModuleId,
+      import('./modules/feature-module-manager.js').InstalledModuleInfo
+    >
+  >;
 };
 
 export type HostRuntimeTestFixture =

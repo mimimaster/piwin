@@ -258,6 +258,9 @@ export function classifyHostPush(push: HostPushVariant): HostPushPolicy {
     case 'desktop/memory-observability':
       // Latest diagnostics snapshot wins; nothing to replay.
       return projection(deliveryKey('desktop', 'memory-observability'));
+    case 'modules/updated':
+      // Latest official feature module snapshot wins.
+      return projection(deliveryKey('modules', 'snapshot'));
     default:
       return assertNever(push);
   }

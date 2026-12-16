@@ -360,6 +360,7 @@ export function createStoreTranscriptRecorder(options: {
               anchorMessageId: await options.store.getActiveLeaf(),
               summary,
               ...(event.firstKeptEntryId ? { firstKeptEntryId: event.firstKeptEntryId } : {}),
+              ...(event.retainedRowKeys ? { retainedRowKeys: event.retainedRowKeys } : {}),
               ...(event.tokensBefore !== undefined ? { tokensBefore: event.tokensBefore } : {}),
               ...(event.tokensAfter !== undefined ? { tokensAfter: event.tokensAfter } : {}),
               runtimeGenerationId: options.runtimeGenerationId,

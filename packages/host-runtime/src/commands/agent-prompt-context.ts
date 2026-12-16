@@ -3,6 +3,7 @@ import {
   DEFAULT_PERMISSION_PRESET,
   chooseOrchestrationSchemeInjectionForm,
   formatError,
+  isFusionExecutorSelection,
   mergeAgentModeIntoPrompt,
   mergeOrchestrationSchemeIntoPrompt,
   orchestrationSchemeInjectionKey,
@@ -242,8 +243,10 @@ export async function applyAgentPromptContext(
 
   // ORCH: per-send orchestration scheme — inject model-facing preamble only.
   // Transcript already recorded original command.input (user text only).
-  const schemeIdRaw = command.input.orchestrationSchemeId;
-  if (selectedPlanMode !== 'inline' && schemeIdRaw && schemeIdRaw.trim() && schemeIdRaw.trim() !== 'off') {
+  const schemeIdRaw = command.input.orchestrationSchemeId?.trim();
+  const executorDisabled = command.input.delegationMode === 'disabled'
+    && Boolean(schemeIdRaw && isFusionExecutorSelection(schemeIdRaw));
+  if (selectedPlanMode !== 'inline' && !executorDisabled && schemeIdRaw && schemeIdRaw !== 'off') {
     const config = await context.loadConfig();
     const knownProfileIds = await context.listKnownSubagentProfileIds();
     const subagents = config.subagents;

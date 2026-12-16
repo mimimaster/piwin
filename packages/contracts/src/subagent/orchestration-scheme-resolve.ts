@@ -4,6 +4,8 @@
  * 负责在新建会话时选定默认方案 ID（如 `reviewed-delivery` 或 `off`），
  * 并在每次发送消息前将 `schemeId` 展开为包含最终成员列表、profile 校验与并发上限的 `ResolvedOrchestrationScheme`。
  */
+import { parseFusionExecutorSelection } from './fusion-executor-selection.js';
+import { FUSION_SCHEME_ID, FUSION_SIDEKICK_ROLE } from './orchestration-scheme-fusion.js';
 import { isThinkingLevel } from '../host/host.js';
 import { listOrchestrationSchemes } from './orchestration-scheme-builtin.js';
 import {
@@ -65,7 +67,9 @@ export function resolveOrchestrationScheme(
   options: ResolveOrchestrationSchemeOptions = {},
 ): ResolvedOrchestrationScheme | undefined {
   if (schemeId === undefined) return undefined;
-  const trimmed = schemeId.trim();
+  const selection = schemeId.trim();
+  const sessionExecutorModel = parseFusionExecutorSelection(selection);
+  const trimmed = sessionExecutorModel ? FUSION_SCHEME_ID : selection;
   if (!trimmed || trimmed === ORCHESTRATION_SCHEME_OFF_ID) return undefined;
 
   if (!isValidOrchestrationSchemeId(trimmed)) {
@@ -84,12 +88,26 @@ export function resolveOrchestrationScheme(
     );
   }
 
-  const migratedMembers = expandInheritedMembers(trimmed, migrateSchemeMembers(scheme), schemes);
+  const baseMembers = expandInheritedMembers(trimmed, migrateSchemeMembers(scheme), schemes);
+  const migratedMembers = sessionExecutorModel
+    ? baseMembers.map((member) => member.role.trim() === FUSION_SIDEKICK_ROLE
+        ? { ...member, model: sessionExecutorModel, fallback: 'none' as const } : member)
+    : baseMembers;
   const members = applyBuiltinMemberRecipe(
     trimmed,
     resolveMembers(trimmed, migratedMembers, options),
     config.leadReviewLimit,
   );
+
+  if (sessionExecutorModel) {
+    const executor = members.find((member) => member.role === FUSION_SIDEKICK_ROLE);
+    if (!executor?.available || executor.isolation !== 'worktree') {
+      throw new OrchestrationSchemeError(
+        'invalid-scheme',
+        'Fusion executor is unavailable. Choose an enabled chat model and a worktree sidekick, or reset to the Fusion default.',
+      );
+    }
+  }
 
   const defaultRoleRaw = scheme.defaultRole?.trim();
   const defaultRole =
@@ -157,7 +175,12 @@ export function resolveOrchestrationScheme(
     maxTasksPerRun: Math.max(1, Math.min(schemeTasks, globalMaxTasksPerRun)),
     // waitPolicy stays `await-all` for structured in-turn concurrency (start + wait), not fire-and-forget.
     waitPolicy: 'await-all',
-    systemPreamble: preamble,
+    systemPreamble: sessionExecutorModel
+      ? `${preamble}
+
+The user pinned an executor model for this conversation. The Host selects it; do not choose a replacement or take over for unavailability. If an earlier candidate blocks switching executors, ask the user to resolve it first.`
+      : preamble,
+    ...(sessionExecutorModel ? { sessionExecutorModel } : {}),
   };
   if (scheme.maxSubagentThinkingLevel && isThinkingLevel(scheme.maxSubagentThinkingLevel)) {
     resolved.maxSubagentThinkingLevel = scheme.maxSubagentThinkingLevel;

@@ -53,6 +53,7 @@ import type {
 import type { McpServerConfig } from '../tools/mcp.js';
 import type { PetStoreQuery } from '../config/pet.js';
 import type { PluginInstallSource } from '../extensions/plugin.js';
+import type { FeatureModuleId } from '../modules/feature-modules.js';
 import type { SearchRoutePreviewInput, WebSearchTestInput } from '../tools/web.js';
 import type { PermissionRulesFile } from '../config/permission.js';
 import type { ApplySettingsInput } from '../config/settings.js';
@@ -727,4 +728,27 @@ export type PlatformHostCommand =
   | { id?: string; type: 'job/get'; jobId: string }
   | { id?: string; type: 'job/logs'; input: ReadJobLogsInput }
   | { id?: string; type: 'job/wait'; input: WaitForJobInput }
-  | { id?: string; type: 'job/stop'; jobId: string; reason?: JobTerminalReason };
+  | { id?: string; type: 'job/stop'; jobId: string; reason?: JobTerminalReason }
+  /** Official optional feature modules management (ADR 0106). */
+  | { id?: string; type: 'modules/list' }
+  | {
+      id?: string;
+      type: 'modules/set-enabled';
+      moduleId: FeatureModuleId;
+      enabled: boolean;
+    }
+  | {
+      id?: string;
+      type: 'modules/install';
+      /** Path to an unpacked official package directory on the receiving Host. */
+      packagePath: string;
+      /** For per-module restore: reject a package matching a different row. */
+      expectedModuleId?: FeatureModuleId;
+      /** Optional expected SHA-256 digest override for verification. */
+      expectedSha256?: string;
+    }
+  | {
+      id?: string;
+      type: 'modules/uninstall';
+      moduleId: FeatureModuleId;
+    };

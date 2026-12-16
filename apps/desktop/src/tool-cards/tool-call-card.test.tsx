@@ -53,6 +53,18 @@ describe('ToolCallCard openable file paths', () => {
     container.remove();
   });
 
+  it('labels missing shell results without a fabricated successful or failed exit', () => {
+    const tool: ToolCardUi = {
+      toolCallId: 'bash-orphan', toolName: 'bash', status: 'error', missingResult: 'unconfirmed',
+      output: 'partial', presentation: { kind: 'shell', title: 'Bash', command: 'node example' },
+    };
+    act(() => root.render(<ToolCallCard tool={tool} locale="zh-CN" />));
+    expect(container.querySelector('[data-testid="tool-result-unknown"]')?.textContent).toBe('结果未确认');
+    expect(container.querySelector('[data-testid="tool-call-ok"], [data-testid="tool-call-err"]')).toBeNull();
+    act(() => root.render(<ToolCallCard tool={{ ...tool, missingResult: 'interrupted' }} locale="zh-CN" />));
+    expect(container.querySelector('[data-testid="tool-result-unknown"]')?.textContent).toContain('回合已中断');
+  });
+
   it('opens the file from the collapsed read summary instead of expanding', () => {
     const onOpenFile = vi.fn();
 

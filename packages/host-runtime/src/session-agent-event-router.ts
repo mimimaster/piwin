@@ -12,7 +12,6 @@ import { getPiwinRoot } from './paths.js';
 import { formatFilesTouchedBlock, normalizeCompactionFileOps } from './compaction-file-ops.js';
 import type { HostRuntimeKernel } from './host-runtime-kernel.js';
 import { failRunForToolLoopStall } from './tools/tool-loop-breaker.js';
-import { maybeEstimateExternalSessionContext } from './session-external-context.js';
 
 export function readEventRunId(event: AgentEvent): string | undefined {
   return 'runId' in event && typeof event.runId === 'string' ? event.runId : undefined;
@@ -137,6 +136,11 @@ export function routeSessionAgentEvent(
       });
     });
   }
+  // Replay keys are for durable Host reconstruction only, never UI or hooks.
+  if (eventForClients.type === 'compaction/end' && eventForClients.retainedRowKeys) {
+    eventForClients = { ...eventForClients };
+    delete eventForClients.retainedRowKeys;
+  }
   const clientEvent =
     recorder &&
     eventForClients.type === 'tool/end' &&
@@ -158,7 +162,6 @@ export function routeSessionAgentEvent(
       event: eventForClients,
     });
   }
-  void deps.ensurePetStateStore().then((store) => store.reduce(eventForClients));
   const eventRunId = correlatedRunId ?? activeRunId;
   if (eventRunId !== undefined) {
     deps.runRegistry.noteAgentEvent(eventRunId, eventForClients);
@@ -234,7 +237,7 @@ export function routeSessionAgentEvent(
         });
       }
     }
-  } else if (correlatedEvent.type === 'message/end') {
+    } else if (correlatedEvent.type === 'message/end') {
     const reply = deps.assistantTextBuffers.get(correlatedEvent.messageId);
     if (reply !== undefined) {
       deps.assistantTextBuffers.delete(correlatedEvent.messageId);
@@ -243,17 +246,12 @@ export function routeSessionAgentEvent(
         deps.runIdleLoopMonitor?.noteMessageEnd(replyRunId, correlatedEvent.messageId);
       }
     }
-    void maybeEstimateExternalSessionContext(deps, session.id);
   }
-  // CE-HOOK: arm matching hooks on normalized AgentEvent (best-effort, never fails turn).
-  void deps.dispatchHooksForAgentEvent(session.id, eventForClients).catch((error: unknown) => {
-    const message = formatError(error);
-    deps.push({
-      type: 'host/log',
-      level: 'warn',
-      message: `hook dispatch failed: ${message}`,
-    });
-  });
+  // Route normalized AgentEvents to active optional module entries (pet reducer,
+  // automation hooks, external backend context estimation).
+  for (const entry of deps.moduleLoader?.getEffectiveEntriesSync() ?? []) {
+    entry.onRoutedAgentEvent?.(deps, session.id, eventForClients);
+  }
 }
 
 function routeContextTelemetryEvent(

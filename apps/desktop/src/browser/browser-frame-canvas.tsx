@@ -7,7 +7,6 @@
  * frames across long sessions.
  */
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   type CSSProperties,
@@ -71,27 +70,30 @@ export function BrowserFrameCanvas(props: BrowserFrameCanvasProps): ReactElement
     }
   }, [bitmap]);
 
-  useEffect(() => {
+  // A new inline ref callback detaches the old one on *every* React render.
+  // Zeroing the backing store there erased a perfectly good static picture
+  // whenever a title, viewport, tool status or hover changed without a paint.
+  useLayoutEffect(() => {
+    const canvas = localRef.current;
+    if (elementRef) elementRef.current = canvas;
     return () => {
-      if (elementRef !== undefined) {
-        elementRef.current = null;
-      }
+      if (elementRef?.current === canvas) elementRef.current = null;
     };
   }, [elementRef]);
 
+  useLayoutEffect(() => {
+    const canvas = localRef.current;
+    return () => {
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, []);
+
   return (
     <canvas
-      ref={(node) => {
-        const prevCanvas = localRef.current;
-        if (prevCanvas !== null && prevCanvas !== node) {
-          prevCanvas.width = 0;
-          prevCanvas.height = 0;
-        }
-        localRef.current = node;
-        if (elementRef !== undefined) {
-          elementRef.current = node;
-        }
-      }}
+      ref={localRef}
       className={props.className}
       data-testid={props.testId}
       data-stale={props.stale === undefined ? undefined : props.stale ? 'true' : 'false'}

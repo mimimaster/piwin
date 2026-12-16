@@ -39,6 +39,7 @@ import type { ReplyWriterConfig } from '../prompts/reply-writer.js';
 import type { SessionLifecycleConfig } from '../session/session-lifecycle.js';
 import type { SessionColdStorageConfig } from '../session/session-cold-storage.js';
 import type { DesktopMemorySettings } from '../artifact/desktop-memory.js';
+import type { FeatureModulesConfig } from '../modules/feature-modules.js';
 
 export * from './config-providers.js';
 import type { ModelProviderConfig } from './config-providers.js';
@@ -648,6 +649,8 @@ export type PiwinConfig = {
   codemode?: CodemodeConfig;
   /** Desktop memory observability/reclamation policy. Omitted means app defaults. */
   memory?: DesktopMemorySettings;
+  /** Official optional feature modules preferences (ADR 0106). */
+  modules?: FeatureModulesConfig;
 };
 
 export type { BrowserFastDeciderConfig, BrowserWorkbenchConfig } from '../browser/browser-workbench-config.js';

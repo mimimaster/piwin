@@ -12,6 +12,7 @@ import type {
 import {
   AUTO_SCHEME_ID,
   FUSION_SCHEME_ID,
+  fusionExecutorSelection,
   REVIEWED_DELIVERY_SCHEME_ID,
   PIWIN_FUSION_BRIEF_MARKER,
   emptySubagentResultReviewFields,
@@ -338,6 +339,48 @@ describe('piwin_subagent_start reviewOf', () => {
 });
 
 describe('piwin_subagent_start fusion seam', () => {
+  it('pins only this session executor through the real Fusion start tool', async () => {
+    const model = { providerId: 'configured', modelId: 'worker/v1' };
+    const pin = fusionExecutorSelection(model);
+    expect(pin).toBeDefined();
+    const opts = { knownProfileIds: ['implementer'], knownModelKeys: ['configured::worker/v1'] };
+    const selected = resolveOrchestrationScheme({}, pin, opts);
+    const harness = createHarness({ getActiveScheme: () => selected });
+    const outcome = await executeTool(harness.startTool, {
+      task: 'implement an isolated code change',
+      model: { providerId: 'model-suggested', modelId: 'not-user-selected' },
+    });
+    expect(outcome.ok).toBe(true);
+    expect(harness.batches[0]?.tasks[0]).toMatchObject({
+      role: 'sidekick', model, isolationOverride: 'worktree',
+      deliveryIntent: 'candidate', applyPolicy: 'explicit', reviewAuthority: 'lead',
+    });
+    expect(resolveOrchestrationScheme({}, FUSION_SCHEME_ID, opts)?.members[0]?.model).toBeUndefined();
+    expect(() => resolveOrchestrationScheme({}, pin, { ...opts, knownModelKeys: [] }))
+      .toThrow(/executor is unavailable/i);
+
+    const retained = createHarness({
+      getActiveScheme: () => selected,
+      resolveFusionLane: async () => fusionLaneContinuation('old-executor'),
+    });
+    const blocked = await executeTool(retained.startTool, { task: 'another change' });
+    expect(blocked.ok).toBe(false);
+    expect(retained.batches).toHaveLength(0);
+  });
+
+  it('does not route a retained pinned transcript to the inherited executor on reset', async () => {
+    const lane = fusionLaneContinuation('old-executor');
+    lane.runtime = { ...lane.runtime, model: { providerId: 'old-provider', modelId: 'old-model' } };
+    const harness = createHarness({
+      getActiveScheme: fusionScheme,
+      resolveFusionLane: async () => lane,
+    });
+    const blocked = await executeTool(harness.startTool, { task: 'continue with inherited model' });
+    expect(blocked.ok).toBe(false);
+    // The request was prepared for the inherited model, but no batch starts.
+    expect(harness.batches).toHaveLength(0);
+  });
+
   it('wraps the first sidekick spawn as an explicit candidate brief', async () => {
     const harness = createHarness({ getActiveScheme: fusionScheme });
     const result = await executeTool(harness.startTool, {

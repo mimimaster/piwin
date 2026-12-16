@@ -414,3 +414,18 @@ html:has(.app-shell[data-layout='phone']) .ui-menu-content.plus-submenu {
   padding-bottom: var(--s-3);
   border-bottom: 1px solid var(--line-1, color-mix(in srgb, var(--text-1) 8%, transparent));
 }
+
+.orchestration-scheme-executor {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.45rem 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.orchestration-scheme-executor select {
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+}

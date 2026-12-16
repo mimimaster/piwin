@@ -109,6 +109,8 @@ export function classifyHostPushAudience(push: HostPushVariant): HostPushAudienc
     case 'desktop/memory-observability':
       // Diagnostics: fan out to every attached shell, not one session view.
       return { kind: 'global' };
+    case 'modules/updated':
+      return { kind: 'global' };
     case 'job/log':
       // Log appends are the heavy feed: only opted-in job monitors get them.
       return { kind: 'job', jobId: push.chunk.jobId };

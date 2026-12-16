@@ -58,7 +58,8 @@ describe('createBrowserController', () => {
   it('lets a later run take the indicator so its terminal clears it', () => {
     const controller = createBrowserController();
     controller.acquire('agent', 'run-1');
-    expect(controller.acquire('agent', 'run-2')).toMatchObject({ ok: true });
+    expect(controller.acquire('agent', 'run-2')).toMatchObject({ ok: true, changed: true });
+    expect(controller.acquire('agent', 'run-2')).toMatchObject({ ok: true, changed: false });
     expect(controller.holderRunId()).toBe('run-2');
     expect(controller.releaseAgentControlIfHeldBy('run-1')).toEqual({ owner: 'agent', agentWantsLock: true });
     expect(controller.releaseAgentControlIfHeldBy('run-2')).toEqual({ owner: 'idle', agentWantsLock: false });

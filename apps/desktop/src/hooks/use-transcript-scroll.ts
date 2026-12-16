@@ -196,6 +196,7 @@ export function useTranscriptScroll(options: {
   /** Last observed scroll geometry — distinguishes user scroll from growth. */
   const lastScrollGeometryRef = useRef({ scrollTop: 0, scrollHeight: 0 });
   const [followTail, setFollowTailState] = useState(options.historyViewActive !== true);
+  const [readingSegments, setReadingSegments] = useState<ReadonlySet<string> | null>(null);
   const [scrollProgress, setScrollProgress] = useState(1);
   const [scrollRatio, setScrollRatio] = useState(1);
   const applyMetrics = useCallback((element: HTMLElement) => {
@@ -215,6 +216,7 @@ export function useTranscriptScroll(options: {
   const setFollowTail = useCallback((nextFollowTail: boolean) => {
     followTailRef.current = nextFollowTail;
     if (nextFollowTail) {
+      setReadingSegments(null);
       userDetachedRef.current = false;
     }
     setFollowTailState(nextFollowTail);
@@ -245,6 +247,19 @@ export function useTranscriptScroll(options: {
 
   const detachFromTail = useCallback(() => {
     cancelScheduledSticks();
+    // Freeze only the work segments already open on leaving the live tail.
+    // A new narration would otherwise fold the previous segment (potentially
+    // hundreds of tools) under the reader. Never pin newly streamed segments.
+    if (followTailRef.current && containerRef.current) {
+      const open = containerRef.current.querySelectorAll<HTMLElement>(
+        '.chat-turn-group.is-current-response [data-segment-id][data-open="true"]',
+      );
+      const ids = new Set<string>();
+      for (const row of open) {
+        if (row.dataset.segmentId) ids.add(row.dataset.segmentId);
+      }
+      if (ids.size > 0) setReadingSegments(ids);
+    }
     userDetachedRef.current = true;
     followTailRef.current = false;
     setFollowTailState(false);
@@ -624,6 +639,7 @@ export function useTranscriptScroll(options: {
   return {
     containerRef,
     followTail,
+    readingSegments,
     showJumpToLatest:
       !followTail && screensBelowViewport(scrollProgress, scrollRatio) > JUMP_TO_LATEST_MIN_SCREENS,
     jumpToLatest,

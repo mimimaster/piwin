@@ -5,14 +5,16 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { loadSessionPlan, PlanMutationError } from '@piwin/session';
-import type { SessionPlan } from '@piwin/contracts';
+import { getSessionRecord, loadSessionPlan, PlanMutationError } from '@piwin/session';
+import type { SessionPlan, SessionUsageTotals } from '@piwin/contracts';
 import { loadPiwinConfig } from './config-store.js';
-import { getPiwinRoot, getPiwinSessionPlanPath } from './paths.js';
+import {
+  getPiwinRoot,
+  getPiwinSessionIndexPath,
+  getPiwinSessionPlanPath,
+} from './paths.js';
 import type { HostCommandContext } from './commands/host-command-context.js';
 import { type WalkthroughCommandContext } from './commands/walkthrough-commands.js';
-import { createTwoStageCompleteJson } from './doccards-draft-cards.js';
-import { openDoccardReviewSession } from './doccards-review-session.js';
 import type { SubagentBatchRequest, SubagentReviewRef } from '@piwin/contracts';
 import { findPersistedReview } from './subagent-review-service.js';
 
@@ -20,7 +22,7 @@ import type { HostRuntimeKernel } from './host-runtime-kernel.js';
 import { getPlanModeSwitchBlocker } from './plan-execution-selection.js';
 import { cancelRunsForSubscriptionProvider } from './cancel-subscription-runs.js';
 import { readOpenaiCodexLiveAuth } from './voice/codex-live-token.js';
-import { readBackendRequestUsage, readSessionUsageTotalsWithBackend } from './backend-request-usage.js';
+import { createSessionMeasurementCostEstimator } from './usage-reference-pricing.js';
 
 /**
  * Builds the WalkthroughCommandContext seam (spec §11.1) shared by the SDK
@@ -52,20 +54,26 @@ export async function loadSessionPlanForWalkthrough(
   return loadSessionPlan(planPath);
 }
 
-function buildFlashcardStudyContext(
+async function readLocalSessionUsageTotals(
   deps: HostRuntimeKernel,
-): import('./commands/flashcard-study-commands.js').FlashcardStudyCommandContext {
-  const idempotencyKey = deps.commandRequestStore.getStore()?.idempotencyKey;
-  return {
-    getStudyService: () => deps.getStudyService(),
-    controllerIdentity: deps.devicePrincipalStore.getStore() ?? 'local',
-    ...(idempotencyKey ? { idempotencyKey } : {}),
-  };
+  sessionId: string,
+): Promise<SessionUsageTotals> {
+  const root = getPiwinRoot(deps.options.piwinRoot);
+  const record = await getSessionRecord(getPiwinSessionIndexPath(root), sessionId);
+  const providerId = deps.sessionModels.get(sessionId)?.providerId ?? record?.backend?.agentId;
+  const estimateCost = createSessionMeasurementCostEstimator(providerId);
+  return (await deps.getTranscriptStore(sessionId)).readSessionUsageTotals(estimateCost);
 }
 
 export async function buildDomainContext(
   deps: HostRuntimeKernel,
 ): Promise<import('./commands/domain-command-dispatch.js').DomainDispatchContext> {
+  await deps.moduleLoader.ensureLoaded();
+  const moduleEntries = deps.moduleLoader.getEffectiveEntriesSync();
+  const knowledgeEntry = deps.moduleLoader.getEntrySync('knowledge');
+  const studyEntry = deps.moduleLoader.getEntrySync('study');
+  const flashcards = studyEntry?.buildFlashcardsContext?.(deps, knowledgeEntry !== null);
+  const agentBackendsEntry = deps.moduleLoader.getEntrySync('agent-backends');
   const subagentOrchestrator = deps.subagentOrchestrator;
   const gestureKey = deps.commandRequestStore.getStore()?.idempotencyKey;
   const hostContext: HostCommandContext = {
@@ -86,9 +94,12 @@ export async function buildDomainContext(
     getLoadedExtensions: (sessionId) => deps.runtimeController.getLoadedExtensions(sessionId),
     listLoadedExtensionRevisions: () => deps.runtimeController.listLoadedExtensionRevisions(),
     getJobController: () => deps.getJobController(),
+    getFeatureModuleSnapshot: () => deps.featureModules.getSnapshot(),
     ensureBrowserSession: (sessionId) => deps.ensureBrowserSession(sessionId),
-    todoStore: deps.todoStore,
-    petStateStore: await deps.ensurePetStateStore(),
+    ...(deps.todoStore !== undefined ? { todoStore: deps.todoStore } : {}),
+    ...(deps.featureModules.isEffective('personalization')
+      ? { petStateStore: await deps.ensurePetStateStore() }
+      : {}),
     runCronJob: (job) => deps.runCronJob(job),
     ...(deps.healthSummaries === undefined ? {} : { healthSummaries: deps.healthSummaries }),
     pendingPermissions: deps.pendingPermissions,
@@ -97,8 +108,14 @@ export async function buildDomainContext(
       ? { backendUserInputPending: deps.backendUserInputPending }
       : {}),
     getExtensionUiSurface: (sessionId) => deps.extensionUiSurfaces.snapshot(sessionId),
-    getSessionUsageTotals: (sessionId) => readSessionUsageTotalsWithBackend(deps, sessionId),
-    getBackendRequestUsage: (from) => readBackendRequestUsage(deps, from),
+    getSessionUsageTotals: (sessionId) =>
+      agentBackendsEntry?.readSessionUsageTotalsWithBackend
+        ? agentBackendsEntry.readSessionUsageTotalsWithBackend(deps, sessionId)
+        : readLocalSessionUsageTotals(deps, sessionId),
+    getBackendRequestUsage: (from) =>
+      agentBackendsEntry?.readBackendRequestUsage
+        ? agentBackendsEntry.readBackendRequestUsage(deps, from)
+        : Promise.resolve([]),
     rememberProjectPermission: (sessionId, action, detail, scope, projectPath) =>
       deps.rememberProjectPermission(sessionId, action, detail, scope, projectPath),
     rememberSessionPermission: (sessionId, action, detail, grant) =>
@@ -207,27 +224,12 @@ export async function buildDomainContext(
       context: deps.buildWalkthroughContext(),
       registry: deps.walkthroughRegistry,
     },
-    knowledge: {
-      getNotesServices: () => deps.getNotesServices(),
-      getCardStore: () => deps.getCardStore(),
-      getFolderRag: () => deps.getFolderRag(),
-      loadConfig: () => loadPiwinConfig(deps.options.piwinRoot),
-      push: (message) => deps.push(message),
-      ingestionJobs: deps.doccardsIngestion,
-      generationJobs: deps.doccardsGeneration,
-      completeJson: createTwoStageCompleteJson(() => loadPiwinConfig(deps.options.piwinRoot)),
-      openReviewSession: (input) =>
-        openDoccardReviewSession({
-          ...input,
-          createSession: (createInput) => deps.createSession(createInput),
-          bindSession: (session, projectPath, sessionName, lineage) =>
-            deps.bindSession(session, projectPath, sessionName, lineage),
-          getTranscriptStore: (sessionId, projectPath) =>
-            deps.transcriptStores.get(sessionId, projectPath),
-        }),
-      ...(deps.options.piwinRoot ? { piwinRoot: deps.options.piwinRoot } : {}),
-    },
-    flashcardStudy: buildFlashcardStudyContext(deps),
+    ...(knowledgeEntry?.buildKnowledgeContext
+      ? { knowledge: knowledgeEntry.buildKnowledgeContext(deps) }
+      : {}),
+    ...(studyEntry?.buildFlashcardStudyContext
+      ? { flashcardStudy: studyEntry.buildFlashcardStudyContext(deps) }
+      : {}),
     ...(deps.subscriptionAuth ? { subscriptionAuth: deps.subscriptionAuth } : {}),
     devicePrincipalId: deps.devicePrincipalStore.getStore() ?? 'local',
     cancelRunsForProvider: (providerId) => cancelRunsForSubscriptionProvider(deps, providerId),
@@ -310,6 +312,8 @@ export async function buildDomainContext(
   };
   return {
     ...hostContext,
+    moduleEntries,
+    ...(flashcards ? { flashcards } : {}),
     ...(deps.liveCallCoordinator ? { liveCallCoordinator: deps.liveCallCoordinator } : {}),
     ...(deps.liveIntendedSession ? { liveIntendedSession: deps.liveIntendedSession } : {}),
     ...(deps.liveSettings ? { liveSettings: deps.liveSettings } : {}),

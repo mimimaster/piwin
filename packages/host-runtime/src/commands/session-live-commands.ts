@@ -89,10 +89,7 @@ import { formatPlanForModelContext } from '../format-plan-context.js';
 import { createProductShellSession } from '../product-shell-session.js';
 import { createProductSessionId } from '../product-agent-host.js';
 import { persistDurableSessionRecord } from '../durable-session-record.js';
-import {
-  assertKnownKnowledgeBaseIds,
-  KnowledgeBaseCommandError,
-} from '../knowledge-base-service.js';
+import { loadBundledModuleEntry } from '../modules/bundled-module-loader.js';
 import { createModelPromptAssembly, type ModelPromptAssembly } from '../model-context-assembly.js';
 import { persistAndPushAssembly } from '../model-context-record.js';
 import { resolvePromptContextRefs } from '../prompt/resolve-prompt-context-refs.js';
@@ -258,21 +255,30 @@ export async function handleSessionLiveCommand(
         command.input.disabledMcpServerIds,
       );
       if (requestedBaseIds.length > 0) {
-        if (!context.getFolderRag) {
+        if (!context.assertKnownKnowledgeBaseIds && !context.getFolderRag) {
           return fail(requestId, 'session/create', 'knowledge services are not available');
         }
         try {
-          await assertKnownKnowledgeBaseIds(
-            {
-              ...(context.piwinRoot !== undefined ? { piwinRoot: context.piwinRoot } : {}),
-              getFolderRag: context.getFolderRag,
-              ...(context.getNotesServices ? { getNotesServices: context.getNotesServices } : {}),
-              loadConfig: context.loadConfig,
-            },
-            requestedBaseIds,
-          );
+          if (context.assertKnownKnowledgeBaseIds) {
+            await context.assertKnownKnowledgeBaseIds(requestedBaseIds);
+          } else {
+            const knowledgeEntry = await loadBundledModuleEntry('knowledge');
+            if (!knowledgeEntry?.assertKnownKnowledgeBaseIds) {
+              return fail(requestId, 'session/create', 'knowledge services are not available');
+            }
+            const { assertKnownKnowledgeBaseIds } = await import('../knowledge-base-service.js');
+            await assertKnownKnowledgeBaseIds(
+              {
+                ...(context.piwinRoot !== undefined ? { piwinRoot: context.piwinRoot } : {}),
+                getFolderRag: context.getFolderRag!,
+                ...(context.getNotesServices ? { getNotesServices: context.getNotesServices } : {}),
+                loadConfig: context.loadConfig,
+              },
+              requestedBaseIds,
+            );
+          }
         } catch (error) {
-          if (error instanceof KnowledgeBaseCommandError) {
+          if (error instanceof Error && error.name === 'KnowledgeBaseCommandError') {
             return fail(requestId, 'session/create', error.message);
           }
           throw error;

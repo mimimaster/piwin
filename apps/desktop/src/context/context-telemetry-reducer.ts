@@ -6,7 +6,11 @@ import type {
 /** Same bound as inactive transcript warm: two left sessions. */
 export const MAX_CONTEXT_TELEMETRY_WARM = 2;
 
+/** A successful compact is delivered separately from its Host occupancy snapshot. */
+type CompactionGap = { boundary: string; previousVersion: number };
+
 export type ContextTelemetryWarmEntry = {
+  compactionGap?: CompactionGap | undefined;
   snapshot: SessionContextSnapshot;
   lastRequestUsage: AssistantUsageMeasurement | null;
 };
@@ -18,6 +22,7 @@ export type ContextTelemetryState = {
   capabilitySupported: boolean;
   disconnected: boolean;
   displayed: SessionContextSnapshot | null;
+  compactionGap?: CompactionGap | undefined;
   lastRequestUsage: AssistantUsageMeasurement | null;
   warmBySessionId: Record<string, ContextTelemetryWarmEntry>;
   warmOrder: string[];
@@ -42,6 +47,7 @@ export type ContextTelemetryAction =
       usage: AssistantUsageMeasurement | null;
     }
   | { type: 'capability'; supported: boolean }
+  | { type: 'compacted'; sessionId: string; boundary: string }
   | { type: 'disconnect' }
   | { type: 'reconnect' }
   | { type: 'host-instance'; hostInstanceId: string | null }
@@ -70,6 +76,22 @@ export function applyContextTelemetry(
       return state.capabilitySupported === action.supported
         ? state
         : { ...state, capabilitySupported: action.supported };
+    case 'compacted': {
+      const current = state.displayed;
+      // The snapshot push can beat the buffered agent event. In that case
+      // even a larger measured value is more authoritative than the estimate.
+      if (
+        !current ||
+        current.sessionId !== action.sessionId ||
+        state.selectedSessionId !== action.sessionId ||
+        (current.contextBoundary.compactionBoundary === action.boundary &&
+          current.phase !== 'compacting')
+      ) return state;
+      return {
+        ...state,
+        compactionGap: { boundary: action.boundary, previousVersion: current.contextVersion },
+      };
+    }
     case 'disconnect':
       return state.disconnected ? state : { ...state, disconnected: true };
     case 'reconnect':
@@ -124,6 +146,7 @@ function selectSession(
   if (switching && next.selectedSessionId && next.displayed) {
     const stashed = stashWarm(next, next.selectedSessionId, {
       snapshot: next.displayed,
+      compactionGap: next.compactionGap,
       lastRequestUsage: next.lastRequestUsage,
     });
     warmBySessionId = stashed.warmBySessionId;
@@ -136,6 +159,7 @@ function selectSession(
       selectedSessionId: sessionId,
       selectionEpoch: next.selectionEpoch + 1,
       displayed: warm?.snapshot ?? null,
+      compactionGap: warm?.compactionGap,
       lastRequestUsage: warm?.lastRequestUsage ?? null,
       disconnected: next.disconnected,
       warmBySessionId,
@@ -147,6 +171,7 @@ function selectSession(
     selectedSessionId: null,
     selectionEpoch: next.selectionEpoch + 1,
     displayed: null,
+    compactionGap: undefined,
     lastRequestUsage: null,
     disconnected: next.disconnected,
     warmBySessionId,
@@ -166,6 +191,19 @@ function applyLastRequest(
     return state;
   }
   return { ...state, lastRequestUsage: usage };
+}
+
+function remainingGap(
+  gap: CompactionGap | undefined,
+  snapshot: SessionContextSnapshot,
+): CompactionGap | undefined {
+  // A late pre-compact sample can have a higher revision but the *same*
+  // context version. Never allow it to bring the previous fill back.
+  if (!gap || snapshot.contextVersion > gap.previousVersion ||
+      (snapshot.contextBoundary.compactionBoundary === gap.boundary && snapshot.phase !== 'compacting')) {
+    return undefined;
+  }
+  return gap;
 }
 
 function applySnapshot(
@@ -197,6 +235,7 @@ function applySnapshot(
   return {
     ...next,
     displayed: action.snapshot,
+    compactionGap: remainingGap(next.compactionGap, action.snapshot),
     disconnected: false,
   };
 }
@@ -210,6 +249,7 @@ function invalidateSession(state: ContextTelemetryState, sessionId: string): Con
   return {
     ...state,
     displayed: state.selectedSessionId === sessionId ? null : state.displayed,
+    compactionGap: clearingDisplayed ? undefined : state.compactionGap,
     lastRequestUsage: state.selectedSessionId === sessionId ? null : state.lastRequestUsage,
     warmBySessionId: dropped.warmBySessionId,
     warmOrder: dropped.warmOrder,
@@ -234,6 +274,7 @@ function applyWarmSnapshot(
   }
   const stashed = stashWarm(state, snapshot.sessionId, {
     snapshot,
+    compactionGap: remainingGap(existing?.compactionGap, snapshot),
     lastRequestUsage: null,
   });
   return { ...state, ...stashed };

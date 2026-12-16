@@ -12,7 +12,7 @@ import {
   type PermissionRuleSet,
   type PermissionSubject,
 } from '@piwin/contracts';
-import { evaluateBrowserNavigatePermission } from '../browser-tools.js';
+import { evaluateBrowserNavigatePermission } from '../browser-navigate-permission.js';
 import {
   evaluateBashPermission,
   evaluateFileWritePermission,

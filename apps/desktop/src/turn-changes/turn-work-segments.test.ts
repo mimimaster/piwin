@@ -349,6 +349,24 @@ describe('planTurnWorkSegments', () => {
   const turn = turnOf(rows);
   const projection = { startIndex: 0, endIndex: 4, failureCount: 0 };
 
+  it('retains a reading pin beyond the window without overriding a deliberate close', () => {
+    const input = {
+      turn, projection, expandAll: false, windowSize: 2,
+      readingSegments: new Set(['seg-n1', 'seg-n3']),
+    };
+    const pinned = planTurnWorkSegments({ ...input, openOverrides: {} });
+    expect(pinned.hiddenCount).toBe(2);
+    expect(pinned.segments.filter(pinned.isVisible).map((segment) => segment.id))
+      .toEqual(['seg-n1', 'seg-n3', 'seg-n4']);
+    expect(pinned.segments.filter(pinned.isOpen).map((segment) => segment.id))
+      .toEqual(['seg-n1', 'seg-n3', 'seg-n4']);
+    const closed = planTurnWorkSegments({
+      ...input, openOverrides: { 'seg-n1': false, 'seg-n3': false },
+    });
+    expect(closed.hiddenCount).toBe(3);
+    expect(closed.segments.filter(closed.isOpen).map((segment) => segment.id)).toEqual(['seg-n4']);
+  });
+
   it('keeps only the newest window of segments mounted', () => {
     const plan = planTurnWorkSegments({
       turn,

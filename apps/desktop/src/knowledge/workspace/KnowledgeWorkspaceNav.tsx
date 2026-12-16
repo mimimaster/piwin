@@ -16,6 +16,7 @@ export type KnowledgeWorkspaceNavProps = {
   locale: 'zh-CN' | 'en';
   active: KnowledgeWorkspaceSection;
   onSelect: (section: KnowledgeWorkspaceSection) => void;
+  isSectionAvailable?: (section: KnowledgeWorkspaceSection) => boolean;
   /** Real counts only; a section with no count yet renders no badge. */
   counts?: Partial<Record<KnowledgeWorkspaceSection, number>> | undefined;
   onOpenIndexSettings?: (() => void) | undefined;
@@ -58,7 +59,7 @@ export function KnowledgeWorkspaceNav(props: KnowledgeWorkspaceNavProps): ReactE
     <aside className="kw-nav" aria-label={t('Knowledge sections', '知识分区')}>
       <div className="kw-nav-group">
         <div className="kw-nav-label">{t('Browse', '浏览')}</div>
-        {KNOWLEDGE_WORKSPACE_SECTIONS.map(renderItem)}
+        {KNOWLEDGE_WORKSPACE_SECTIONS.filter((meta) => props.isSectionAvailable?.(meta.section) !== false).map(renderItem)}
       </div>
       <div className="kw-nav-footer">
         {props.onOpenIndexSettings ? (

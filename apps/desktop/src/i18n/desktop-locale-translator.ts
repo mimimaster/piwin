@@ -68,6 +68,7 @@ export function getDesktopTranslator(locale: DesktopLocale): DesktopTranslator {
         systemPrompts: isChinese ? '系统提示词' : 'System Prompts',
         hooks: isChinese ? '事件钩子' : 'Hooks',
         extensions: isChinese ? '技能与扩展' : 'Skills & Extensions',
+        modules: isChinese ? '官方模块' : 'Official Modules',
         agent: isChinese ? '智能体策略' : 'Agent & Workflows',
         knowledge: isChinese ? '知识库' : 'Knowledge & Embeddings',
         web: isChinese ? '网页搜索' : 'Web Search & Fetch',

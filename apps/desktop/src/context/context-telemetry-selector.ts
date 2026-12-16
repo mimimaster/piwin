@@ -185,12 +185,13 @@ export function selectContextRingView(input: SelectContextRingViewInput): Contex
     return hiddenView({ copy, locale: input.locale, phase: 'empty', lastRequest });
   }
 
-  const compactPending = input.compactPendingOccupancy === true;
+  const waitingForBoundary = telemetry.compactionGap !== undefined;
+  const compactPending = waitingForBoundary || input.compactPendingOccupancy === true;
   const resolved = resolveRingOccupancy(snapshot);
-  let known = resolved.occupancy;
+  let known = waitingForBoundary ? null : resolved.occupancy;
   let occupancySource = resolved.occupancySource;
 
-  if (known === null && hasFallbackTokens && input.fallbackUsage) {
+  if (!waitingForBoundary && known === null && hasFallbackTokens && input.fallbackUsage) {
     known = {
       kind: 'known',
       tokensUsed: input.fallbackUsage.tokensUsed,
@@ -227,7 +228,7 @@ export function selectContextRingView(input: SelectContextRingViewInput): Contex
     (known !== null && snapshot.phase === 'invalidated') ||
     hasFallbackTokens;
   const offline = telemetry.disconnected === true;
-  const compacting = snapshot.phase === 'compacting' || input.compacting === true;
+  const compacting = (!waitingForBoundary && snapshot.phase === 'compacting') || input.compacting === true;
 
   if (emptyPhase) {
     return hiddenView({ copy, locale: input.locale, phase: snapshot.phase, lastRequest, offline });
@@ -317,9 +318,11 @@ export function selectContextRingView(input: SelectContextRingViewInput): Contex
       hover: derivedPendingMeasurement
         ? copy.pendingMeasurement
         : copy.hover(usedLabel, limitLabel, percentLabel),
-      accessibleLabel: derivedPendingMeasurement
-        ? copy.pendingMeasurement
-        : copy.accessibleLabel(usedLabel, limitLabel, percentLabel),
+      accessibleLabel: waitingForBoundary
+        ? copy.compactedPending
+        : derivedPendingMeasurement
+          ? copy.pendingMeasurement
+          : copy.accessibleLabel(usedLabel, limitLabel, percentLabel),
       percentFull: derivedPendingMeasurement
         ? copy.pendingMeasurement
         : percentText === undefined
@@ -337,7 +340,7 @@ export function selectContextRingView(input: SelectContextRingViewInput): Contex
     offline,
     capabilityMissing: false,
     ...(lastRequest !== undefined ? { lastRequest } : {}),
-    cacheAnchorAt: resolveCacheAnchorAt(snapshot, known, occupancySource),
+    ...(!waitingForBoundary ? { cacheAnchorAt: resolveCacheAnchorAt(snapshot, known, occupancySource) } : {}),
   };
 }
 

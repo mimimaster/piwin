@@ -1,3 +1,4 @@
+import { isShellFamilyTool } from '@piwin/session/shell-tool';
 import type { MediaAttachmentRef, ToolPresentation } from '@piwin/contracts';
 import {
   appendBoundedText,
@@ -12,6 +13,33 @@ const TOOL_OUTPUT_RETENTION_OPTIONS = {
   maximumBytes: MAX_RETAINED_TOOL_OUTPUT_BYTES,
   truncationMarker: TOOL_OUTPUT_TRUNCATION_MARKER,
 } as const;
+
+/**
+ * A run terminal proves that its UI is no longer live, not how an individual
+ * command exited. Preserve partial output and leave a delivery-error marker
+ * that a late, correctly owned tool/end can replace. Never stop a process.
+ */
+export function settleMissingShellResults(
+  messages: ChatMessageUi[],
+  runId: string,
+  missingResult: NonNullable<ToolCardUi['missingResult']>,
+): ChatMessageUi[] {
+  const belongs = (tool: ToolCardUi, message: ChatMessageUi): boolean =>
+    tool.status === 'running' &&
+    (tool.runId ?? message.runId) === runId &&
+    (tool.responseMessageId === undefined || tool.responseMessageId === message.id) &&
+    isShellFamilyTool(tool);
+  return messages.map((message) => {
+    if (message.role !== 'assistant' || (message.runId && message.runId !== runId) ||
+        !message.tools.some((tool) => belongs(tool, message))) return message;
+    return {
+      ...message,
+      tools: message.tools.map((tool) =>
+        belongs(tool, message) ? { ...tool, status: 'error' as const, missingResult } : tool,
+      ),
+    };
+  });
+}
 
 export function updateMessage(
   state: ChatUiState,

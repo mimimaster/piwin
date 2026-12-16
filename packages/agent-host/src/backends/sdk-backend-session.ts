@@ -35,7 +35,7 @@ import {
   createCompactionDelegationState,
   type CompactionDelegationFailureState,
 } from '../compaction-delegation-hook.js';
-import { mapPiCompactionResult, type PiCompactionResult } from '../pi-compaction-result.js';
+import { mapPiCompactionResult, withPiCompactionReplay, type PiCompactionResult } from '../pi-compaction-result.js';
 import {
   readPiAutoCompactionEnabled,
   setPiAutoCompactionEnabled,
@@ -462,7 +462,7 @@ function wrapBackendPiSession(
                 if (!result) {
                   throw new Error('Pi session compact returned no result');
                 }
-                return mapPiCompactionResult(result);
+                return mapPiCompactionResult(result, piSession);
               } finally {
                 trailingRunId = undefined;
               }
@@ -486,7 +486,7 @@ function wrapBackendPiSession(
         publishSampledPiSessionEvents({
           mapper: eventMapper,
           sampler,
-          raw: compactionDelegationState.transformEvent(rawEvent),
+          raw: withPiCompactionReplay(compactionDelegationState.transformEvent(rawEvent), piSession),
           identity: {
             sessionId: input.blueprint.sessionId,
             runtimeGenerationId: input.blueprint.runtimeGenerationId,
@@ -519,6 +519,7 @@ type PiLikeSession = PiExtensionCommandSession & {
   followUp?: (message: string) => Promise<void>;
   abort?: () => Promise<void>;
   dispose?: () => void | Promise<void>;
+  readonly messages?: readonly unknown[];
   compact?: (customInstructions?: string) => Promise<PiCompactionResult>;
   abortCompaction?: () => void;
   readonly autoCompactionEnabled?: boolean;

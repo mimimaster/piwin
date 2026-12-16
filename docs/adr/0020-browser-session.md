@@ -8,7 +8,8 @@ file-open amendment accepted 2026-09-04 · supersedes the iframe-based
 2026-09-18 · conversation isolation amendment accepted 2026-11-04 · bounded
 native frame delivery amendment accepted 2026-11-10 · presentation visibility
 and guarded idle residency amendment accepted 2026-11-12 · explicit `browser/close`
-and per-conversation mini dismissal amendment accepted 2026-11-18
+and per-conversation mini dismissal amendment accepted 2026-11-18 · desktop
+right-sidebar reveal and latest-frame amendment accepted 2026-12-15
 
 ## Context
 
@@ -162,8 +163,9 @@ Host shutdown disposes every initialized browser, including pending creations.
 
 Desktop clears URLs, frames, picks, and controller state when conversation or
 Host identity changes. Background browser pushes cannot reveal another
-conversation's inspector, docked view, mini, or phone activity chip. An already
-collapsed right workspace stays collapsed. Transport audiences, coalescing keys,
+conversation's inspector, docked view or phone activity chip. Only explicit
+foreground Agent browser work can reopen a collapsed right workspace (see the
+2026-12-15 amendment below). Transport audiences, coalescing keys,
 binary delivery, and disconnected lease cleanup preserve the same identity.
 
 ### 4. Contracts first (`@piwin/contracts/src/browser.ts`)
@@ -539,3 +541,34 @@ protected from the idle pool when the tool is hidden. Opening the tool again
 attaches a mirror to the same page. The guarded idle policy still applies to
 unviewed or blank pages. Explicit shutdown or restart clears the previous
 runtime's presentation history.
+
+### 2026-12-15 desktop right-sidebar reveal and latest-frame delivery
+
+This supersedes the collapsed-rail policy and mini controls described above.
+The desktop workbench listens above its right rail, not inside a mounted tab.
+For the foreground conversation, the first explicit browser action in a run
+opens Browser on the right even when the rail is collapsed. A deliberately
+staged Browser view is reused. Agent reads of page content (including snapshot,
+find, screenshot, tab list and condition waits) carry the same run identity as
+writes. This is an activity signal, not a permission grant. Repeated actions in
+that run, background sessions, passive monitoring, mirror-start echoes, status
+queries and frame/state pushes do not undo a manual close. A subsequent run can
+request attention again. Phones retain their activity chip. An unavailable
+browser module does not open an empty panel.
+
+The activity signal does not own a separate mini mirror. Only the full view
+requests frames; hiding it releases its mirror without closing a retained page.
+Follow-mode resizing waits for this particular mirror lease to be acknowledged.
+Initial measurement and focus claim travel in one request. A UI-only rerender
+preserves the canvas backing store; only unmount frees it.
+The screencast keeps its existing FPS and resolution limits, delivering only
+the newest paint pending at the next allowed interval. Navigation and stop
+discard pending old pixels. A background page must never invalidate the active
+document or request its picture; subframe navigations do not refresh the tab
+list. State delivery coalesces synchronous notifications, reads titles once in
+parallel with a bounded wait and rejects stale target/revision results.
+
+Regression entry points: Desktop `e2e/browser-tool-tab-close.spec.ts`,
+`@piwin/browser` session/pages/mirror/screencast tests and `@piwin/host-runtime`
+browser tool tests. Set `PIWIN_BROWSER_REAL_EXECUTABLE` to an installed Chrome
+executable to include the isolated residency integration test.

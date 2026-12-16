@@ -75,6 +75,10 @@ Usage:
   piwin plugin install --local <dir> | --git <url> | --registry <id> | --bundled <id> [--secret KEY=VAL...]
   piwin plugin uninstall <id>
   piwin plugin registry [--url <url>]
+  piwin modules list [--json] [--mock]
+  piwin modules enable|disable <module-id> [--mock]
+  piwin modules install <package-path> [--sha256 <hex>] [--mock]
+  piwin modules uninstall <module-id> [--mock]
   piwin agents list [--mock]
   piwin agents check [--agent <id>] [--mock]
   piwin agents enable|disable|uninstall --agent <id>
@@ -219,6 +223,11 @@ async function main(argv: string[]): Promise<void> {
   if (command === 'plugin') {
     const { commandPlugin } = await import('./plugin-command.js');
     await commandPlugin(argv);
+    return;
+  }
+  if (command === 'modules') {
+    const { commandModules } = await import('./modules-command.js');
+    await commandModules(argv);
     return;
   }
   if (command === 'agents') {

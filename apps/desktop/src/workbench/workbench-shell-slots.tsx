@@ -5,7 +5,7 @@
  * orchestration plus thin assembly. The region props and their sources are
  * unchanged — the same hook results the root assembled are passed through.
  */
-import { useState, type Dispatch, type ReactNode } from 'react';
+import type { Dispatch, ReactNode } from 'react';
 import type { ThemeManifest } from '@piwin/contracts';
 import { artifactFenceSecurityProps } from '../artifact/artifact-fence-security';
 import { artifactSurfaceProps, resolveArtifactSurfacesForScope } from '../artifact/artifact-surfaces';
@@ -308,16 +308,6 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
     />
   );
 
-  // Titlebar "locate open session": the sidebar owns its folds, so the
-  // request travels as a counter it reacts to.
-  const [sidebarRevealRequest, setSidebarRevealRequest] = useState(0);
-  const revealActiveSession =
-    state.activeSessionId !== null || activeDraftId
-      ? () => {
-          if (!navDrawerOpen) shell.toggleSessions();
-          setSidebarRevealRequest((request) => request + 1);
-        }
-      : undefined;
   return (
     <div
       className={`app-shell workbench${rightPanelOpen ? ' has-right-panel' : ''}${navDrawerOpen ? ' nav-open' : ''}${settingsOpen ? ' settings-open' : ''}${studioOpen ? ' studio-open' : ''}${rightPanelResize.isResizing || sidebarResize.isResizing ? ' is-resizing-panels' : ''}${rightPanelOpen && inspectorPlacement === 'column' && rightPanelResize.isFullWidth ? ' right-panel-full-width' : ''}`}
@@ -401,7 +391,6 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
             shell={shell}
             sidebarMode={sidebarMode}
             onSidebarModeChange={setSidebarMode}
-            revealRequest={sidebarRevealRequest}
           />
         }
         stageHeader={undefined}
@@ -451,7 +440,6 @@ export function WorkbenchShellFrame(props: WorkbenchShellFrameProps) {
             onResumeSession={handleResumeSession}
             onRetryLastUser={(messageId) => void retryTurn(messageId, { keepPrevious: false })}
             onOpenSessionSearch={openSessionSearch}
-            {...(revealActiveSession ? { onRevealActiveSession: revealActiveSession } : {})}
             conversationShellControl={cli.control}
             statusControl={statusControl}
             trailing={sessionContextRow}

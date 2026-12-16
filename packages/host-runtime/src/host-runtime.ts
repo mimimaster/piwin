@@ -69,6 +69,21 @@ export class HostRuntime extends HostRuntimeSessionSurface {
     return this.healthSummaries;
   }
 
+  /** ADR 0106: snapshot of all 8 official optional feature modules. */
+  getFeatureModuleSnapshot(): import('@piwin/contracts').FeatureModuleSnapshot {
+    return this.featureModules.getSnapshot();
+  }
+
+  /** ADR 0106: ordered list of effective optional module IDs in this Host process. */
+  getEffectiveFeatureModules(): readonly import('@piwin/contracts').FeatureModuleId[] {
+    return this.featureModules.getEffectiveModuleIds();
+  }
+
+  /** ADR 0106: check whether an optional feature module is active in this Host process. */
+  isFeatureModuleEffective(id: import('@piwin/contracts').FeatureModuleId): boolean {
+    return this.featureModules.isEffective(id);
+  }
+
 
   /** ADR 0102: this Host can run the terminal shell for shells without one (`tui/open`). */
   runsEmbeddedTui(): boolean {

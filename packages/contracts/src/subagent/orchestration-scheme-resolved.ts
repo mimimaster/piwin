@@ -39,6 +39,8 @@ export type ResolvedOrchestrationMember = {
 export type ResolvedOrchestrationScheme = {
   schemeId: string;
   scheme: OrchestrationScheme;
+  /** Explicit session pin; never substitute a different retained executor. */
+  sessionExecutorModel?: ModelRef;
   /** 最终生效的默认 profile ID（如 `explorer`），取自默认成员或 v1 兼容字段。 */
   /** Effective default profile (from default member profileId or v1 field). */
   defaultProfileId: string;

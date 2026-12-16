@@ -82,6 +82,7 @@ export type ChatTurnRenderInput = {
   workflowError: string | null;
   /** True when the settled turn is aged past the full-fidelity tail window. */
   compactSettled?: boolean;
+  readingSegments?: ReadonlySet<string> | null;
   props: ChatThreadProps;
   conversationSession: boolean;
   currentResponseTurnId: string | null;
@@ -174,14 +175,21 @@ export function renderChatTurn(input: ChatTurnRenderInput): ReactElement {
   // A live chain is open by default: it is what the reader is watching, and
   // a failure shows up in it as it happens. It folds into 已工作 once, when
   // the turn settles — i.e. when the conclusion is out.
+  const readingSegments = input.readingSegments;
+  const workOverride = workDisclosureOpenByTurnId[workDisclosureKey];
+  const preserveWork =
+    readingSegments != null &&
+    !(workOverride?.runKey === turnRunKey && !workOverride.open) &&
+    turn.items.some(({ message }) => readingSegments.has(`seg-${message.id}`));
   const workDisclosureDefaultOpen =
     input.compactSettled === true
       ? false
-      : props.workDetailsExpanded === 'always' ||
+      : preserveWork ||
+        props.workDetailsExpanded === 'always' ||
         props.toolDensity === 'detailed' ||
         workDisclosureProjection?.live === true;
   const workDisclosureOpen = resolveWorkDisclosureOpen(
-    workDisclosureOpenByTurnId[workDisclosureKey],
+    workOverride,
     workDisclosureProjection,
     turnRunKey,
     workDisclosureDefaultOpen,
@@ -196,6 +204,7 @@ export function renderChatTurn(input: ChatTurnRenderInput): ReactElement {
             props.workDetailsExpanded === 'always' || props.toolDensity === 'detailed',
           windowSize: segmentState.windowSizeFor(workDisclosureKey),
           openOverrides: segmentState.openOverrides,
+          ...(preserveWork ? { readingSegments } : {}),
           pressureLevel: segmentState.pressureLevel,
         })
       : null;

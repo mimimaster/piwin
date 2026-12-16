@@ -36,6 +36,7 @@ import type { WebConfig } from '../tools/web.js';
 import type { CodemodeConfig } from '../tools/codemode.js';
 import type { McpConfigDocument } from '../tools/mcp.js';
 import type { NetworkConfig } from '../remote/network-proxy.js';
+import type { FeatureModulesConfig } from '../modules/feature-modules.js';
 
 /**
  * `SettingsService` 管理的持久化设置文档模式版本号（v2）。
@@ -86,6 +87,7 @@ export type SettingsDomain =
   | 'remote'
   | 'codemode'
   | 'network'
+  | 'modules'
   | 'mcp';
 
 /**
@@ -131,6 +133,7 @@ export type SettingsDomainValueMap = {
   remote: RemoteConfig | undefined;
   codemode: CodemodeConfig | undefined;
   network: NetworkConfig | undefined;
+  modules: FeatureModulesConfig | undefined;
   mcp: McpConfigDocument | undefined;
 };
 
@@ -229,6 +232,7 @@ export const REMOTE_SETTINGS_APPLY_DOMAINS = [
   'remote',
   'codemode',
   'network',
+  'modules',
   'mcp',
   'desktop',
 ] as const satisfies readonly SettingsDomain[];
@@ -414,6 +418,7 @@ export const SETTINGS_DOMAINS = [
   'remote',
   'codemode',
   'network',
+  'modules',
   'mcp',
 ] as const satisfies readonly SettingsDomain[];
 
@@ -455,5 +460,6 @@ const settingsDomainValueMap: Record<SettingsDomain, true> = {
   remote: true,
   codemode: true,
   network: true,
+  modules: true,
   mcp: true,
 };

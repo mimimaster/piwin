@@ -10,6 +10,7 @@
  */
 
 import type {
+  FeatureModuleId,
   HostToolRegistration,
   McpConfigDocument,
   McpToolMetadata,
@@ -17,27 +18,17 @@ import type {
   SessionPlan,
 } from '@piwin/contracts';
 import {
-  APPLE_HEALTH_READ_CONTEXT_CAPABILITY_ID,
-  ARTIFACT_INSTRUCTIONS_TOOL_NAME,
   formatError,
+  getFeatureModuleForTool,
+  getFeatureModuleForToolboxFamily,
   modelSupportsCapability,
 } from '@piwin/contracts';
 import type { ClientToolExecutionPort } from '@piwin/contracts';
 import { buildSessionTools } from '../session-tools.js';
-import { buildProcessTools } from '../process-tools.js';
-import { createBrowserToolDefinitions } from '../browser-tools.js';
 import { createWebImageTool } from '../web-image-tool.js';
-import { persistAndInspectBrowserScreenshot } from '../browser-screenshot-inspect.js';
-import { createFastDecider } from '../browser-fast-decider.js';
-import { primaryModelSupportsImage } from '../vision-delegation.js';
-import { buildNotesTools } from '../notes-tools.js';
-import { buildKnowledgeTools } from '../knowledge-tools.js';
 import type { FolderRag } from '@piwin/doc-rag';
 import { buildCodemodeTool } from '../codemode/codemode-tool.js';
-import { createDefaultPiwinConfig } from '../config-store.js';
 import { normalizeCodemodeConfig } from '@piwin/contracts';
-import { buildFlashcardTools } from '../flashcard-tools.js';
-import { buildFlashcardStudyTools } from '../flashcard-study-tools.js';
 import { buildExtensionTools, type ExtensionApplyOutcome } from '../extension-tools.js';
 import { buildCapabilityTools } from '../capability-tools.js';
 import { createPlanCreateTool } from '../plan-create-tool.js';
@@ -60,8 +51,6 @@ import { createSubagentLeadReviewTool } from '../subagent-lead-review-tool.js';
 import { createSchemePlaybookTool } from '../scheme-playbook-tool.js';
 import type { SubagentReviewService } from '../subagent-review-service.js';
 import type { SubagentReviewCapabilityScope } from '../subagent-review-context.js';
-import { buildImageGenTool } from '../image-gen-tool.js';
-import { buildVideoGenTool } from '../video-gen-tool.js';
 import { buildArtifactInstructionsTool } from '../artifact-instructions-tool.js';
 import {
   buildHostFilesystemTools,
@@ -69,10 +58,9 @@ import {
 } from './host-filesystem-tools.js';
 import { buildCodeSearchTool, resolveCodeSearchBackend } from '../code-search/tool.js';
 import type { SecretResolver } from '../secret-resolver.js';
-import {
-  createHealthReadContextTool,
-  type HealthReadContextDisplayResolver,
-  type HealthReadContextToolOptions,
+import type {
+  HealthReadContextDisplayResolver,
+  HealthReadContextToolOptions,
 } from '../health-read-context-tool.js';
 import type { HealthToolRunBudget } from '../health-tool-run-budget.js';
 import {
@@ -103,13 +91,17 @@ import { buildHostToolboxRegistration } from '../tool-catalog/catalog-tool.js';
 import { createToolCatalogService } from '../tool-catalog/catalog-service.js';
 import { buildWebSearchModelDelegate } from '../model-web-search-delegate.js';
 import { buildWebFetchExtractDelegate } from '../model-web-fetch-extract-delegate.js';
-import { buildWebPageRenderer } from '../model-web-page-renderer.js';
 import { buildWebDocumentExtractor } from '../model-web-document-extractor.js';
 import { resolveBuiltinSystemPrompt } from '../system-prompts-compile.js';
 import { createSessionFetchSpillStore } from '../fetch-spill-store.js';
 import { getWebSearchLogStore } from '../web-search-log-store.js';
 import { resolveWebRuntimeCredentials } from '../web-credentials.js';
 import { loadSubscriptionChatAuth } from '../subscription-chat-request.js';
+import {
+  resolveModuleEntryForToolComposition,
+  type ModuleRuntimeLoader,
+} from '../modules/module-runtime-loader.js';
+import type { BuildModuleSessionToolsContext } from '../modules/module-entry-types.js';
 
 /**
  * Lazy provider for notes services. The Host owns the lifecycle; this
@@ -194,6 +186,16 @@ export type BuildSessionHostToolsOptions = {
   workspaceWrite?: BuildHostFilesystemToolsOptions['workspaceWrite'];
 
   /**
+   * ADR 0106: effective optional feature modules for this Host process.
+   * Optional module tool factories are skipped before creation when their
+   * owning module is inactive. Omitted defaults to all modules active.
+   */
+  effectiveModules?: ReadonlySet<FeatureModuleId>;
+
+  /** ADR 0106: Host module loader for dynamically loaded installed packages. */
+  moduleLoader?: ModuleRuntimeLoader;
+
+  /**
    * Schedule `extensions/apply` for this session after `extension_install`
    * stages + enables a revision. Absent → the extension tools are omitted.
    */
@@ -229,6 +231,8 @@ export async function buildSessionHostTools(
 ): Promise<HostToolRegistration[]> {
   const tools: HostToolRegistration[] = [];
   const rootDir = getPiwinRoot(options.piwinRoot);
+  const isModuleEffective = (id: FeatureModuleId): boolean =>
+    options.effectiveModules === undefined || options.effectiveModules.has(id);
 
   let mcpDocument = options.mcpConfig;
   if (!mcpDocument && options.mcpManager) {
@@ -278,14 +282,17 @@ export async function buildSessionHostTools(
             options.model ? { chatModel: options.model } : {},
           )
         : undefined;
+    const browserEntryForWeb =
+      options.config.web.fetchFallback === 'browser' && isModuleEffective('browser')
+        ? await resolveModuleEntryForToolComposition('browser', options.moduleLoader)
+        : null;
+    const pageRenderer = browserEntryForWeb?.buildWebPageRenderer?.();
     const webRegistration = buildSessionTools({
       webConfig: webForGeneration,
       ...(webCredentials ? { webCredentials } : {}),
       ...(webSearchDelegate ? { webSearchDelegate } : {}),
       ...(webFetchExtractDelegate ? { webFetchExtractDelegate } : {}),
-      ...(options.config.web.fetchFallback === 'browser'
-        ? { pageRenderer: buildWebPageRenderer() }
-        : {}),
+      ...(pageRenderer ? { pageRenderer } : {}),
       documentExtractor: buildWebDocumentExtractor(),
       spillStore: createSessionFetchSpillStore(getPiwinSessionDir(rootDir, options.sessionId)),
       searchLog: getWebSearchLogStore(rootDir),
@@ -362,6 +369,7 @@ export async function buildSessionHostTools(
 
   // --- Process tools (process_start, process_list, process_logs, process_stop) ---
   if (options.jobController && options.config?.process?.enabled !== false) {
+    const { buildProcessTools } = await import('../process-tools.js');
     const processTools = buildProcessTools({
       jobController: options.jobController,
       sessionId: options.sessionId,
@@ -370,88 +378,47 @@ export async function buildSessionHostTools(
     tools.push(...processTools);
   }
 
-  // --- Browser tools ---
-  const browserSession = options.getBrowserSession?.();
-  if (browserSession) {
-    const mediaRoot = getPiwinMediaDir(rootDir);
-    const primarySupportsImage = options.config
-      ? primaryModelSupportsImage(findConfiguredModel(options.config, options.model)?.model.input)
-      : false;
-    const fastDeciderConfig = options.config?.browser?.fastDecider;
-    const browserTools = createBrowserToolDefinitions(browserSession, {
-      projectRoot: options.projectPath ?? rootDir ?? process.cwd(),
-      ...(fastDeciderConfig ? { fastDecider: createFastDecider(fastDeciderConfig) } : {}),
-      inspectScreenshot: async ({ jpegBytes, width, height, signal }) =>
-        persistAndInspectBrowserScreenshot({
-          jpegBytes,
-          width,
-          height,
-          sessionId: options.sessionId,
-          mediaRoot,
-          piwinRoot: rootDir,
-          primarySupportsImage,
-          signal,
-          ...(options.config ? { config: options.config } : {}),
-          ...(options.secretResolver ? { secretResolver: options.secretResolver } : {}),
-        }),
-    });
-    tools.push(...browserTools);
-  }
-
-  // --- Knowledge tools (replace note_search / note_list / note_read) ---
-  const registerKnowledgeTools = Boolean(options.getFolderRag);
-  if (registerKnowledgeTools && options.getFolderRag) {
-    tools.push(
-      ...buildKnowledgeTools({
-        sessionId: options.sessionId,
-        ...(options.piwinRoot !== undefined ? { piwinRoot: options.piwinRoot } : { piwinRoot: rootDir }),
-        getFolderRag: options.getFolderRag,
-        ...(options.getNotesServices ? { getNotesServices: options.getNotesServices } : {}),
-        loadConfig: async () => options.config ?? createDefaultPiwinConfig(),
-        ...(options.isIndexing ? { isIndexing: options.isIndexing } : {}),
-        ...(options.getCardStore ? { getCardStore: options.getCardStore } : {}),
-      }),
-    );
-  }
-
-  // --- Notes tools ---
-  if (options.getNotesServices && options.config?.notes?.enabled !== false) {
-    try {
-      const notesServices = await options.getNotesServices();
-      if (options.getFolderRag) {
-        const rag = await options.getFolderRag();
-        const notesTools = buildNotesTools({
-          store: notesServices.store,
-          rag,
-          enabled: true,
-          ...(options.piwinRoot !== undefined
-            ? { piwinRoot: options.piwinRoot }
-            : { piwinRoot: rootDir }),
-          ...(registerKnowledgeTools ? { includeReadTools: false } : {}),
-        });
-        tools.push(...notesTools);
+  // --- Optional Official Feature Module tools (ADR 0106) ---
+  // Resolved through `moduleLoader` (or `bundled-module-loader` in unit tests)
+  // so `standard` Host bundles omit optional module code physically.
+  const moduleToolsContext: BuildModuleSessionToolsContext = {
+    sessionId: options.sessionId,
+    ...(options.piwinRoot !== undefined ? { piwinRoot: options.piwinRoot } : {}),
+    rootDir,
+    ...(options.projectPath !== undefined ? { projectPath: options.projectPath } : {}),
+    ...(options.config !== undefined ? { config: options.config } : {}),
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.effectiveModules !== undefined
+      ? { effectiveModules: options.effectiveModules }
+      : {}),
+    ...(options.secretResolver !== undefined ? { secretResolver: options.secretResolver } : {}),
+    ...(options.getBrowserSession !== undefined
+      ? { getBrowserSession: options.getBrowserSession }
+      : {}),
+    ...(options.getFolderRag !== undefined ? { getFolderRag: options.getFolderRag } : {}),
+    ...(options.getNotesServices !== undefined
+      ? { getNotesServices: options.getNotesServices }
+      : {}),
+    ...(options.getCardStore !== undefined ? { getCardStore: options.getCardStore } : {}),
+    ...(options.getStudyService !== undefined ? { getStudyService: options.getStudyService } : {}),
+    ...(options.isIndexing !== undefined ? { isIndexing: options.isIndexing } : {}),
+    ...(options.deviceTools !== undefined ? { deviceTools: options.deviceTools } : {}),
+    ...(options.artifactCapability !== undefined
+      ? { artifactCapability: options.artifactCapability }
+      : {}),
+    onDiagnostic: (diagnostic) => {
+      options.onDiagnostic?.(diagnostic);
+      if (!options.onDiagnostic) {
+        console.warn(`[host-runtime] ${diagnostic.message}`);
       }
-    } catch (error) {
-      reportCompositionDiagnostic(options, 'notes', error);
-      // Notes services unavailable — omit notes tools.
-    }
-  }
+    },
+  };
 
-  // --- Flashcard tools ---
-  if (options.getCardStore && options.config?.flashcards?.enabled !== false) {
-    try {
-      const cardStore = await options.getCardStore();
-      const flashcardTools = buildFlashcardTools({
-        store: cardStore,
-        enabled: true,
-      });
-      tools.push(...flashcardTools);
-      if (options.getStudyService) {
-        tools.push(...buildFlashcardStudyTools({ getStudyService: options.getStudyService }));
-      }
-    } catch (error) {
-      reportCompositionDiagnostic(options, 'flashcards', error);
-      // Flashcard store unavailable — omit flashcard tools.
+  for (const moduleId of ['browser', 'knowledge', 'study'] as const) {
+    if (!isModuleEffective(moduleId)) continue;
+    const entry = await resolveModuleEntryForToolComposition(moduleId, options.moduleLoader);
+    if (entry?.buildSessionTools) {
+      tools.push(...(await entry.buildSessionTools(moduleToolsContext)));
     }
   }
 
@@ -622,42 +589,12 @@ export async function buildSessionHostTools(
     }
   }
 
-  // --- Image generation tool ---
-  if (options.config && options.secretResolver && rootDir) {
-    const imageGenTool = buildImageGenTool({
-      piwinRoot: rootDir,
-      sessionId: options.sessionId,
-      config: options.config,
-      mediaConfig: {
-        mediaRoot: getPiwinMediaDir(rootDir),
-        maxPasteBytes: 10 * 1024 * 1024,
-        allowedMimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
-      },
-      secretResolver: options.secretResolver,
-    });
-    if (imageGenTool) {
-      tools.push(imageGenTool);
-    }
-    const videoGenTool = buildVideoGenTool({
-      piwinRoot: rootDir,
-      sessionId: options.sessionId,
-      config: options.config,
-      mediaConfig: {
-        mediaRoot: getPiwinMediaDir(rootDir),
-        maxPasteBytes: 50 * 1024 * 1024,
-        allowedMimeTypes: [
-          'image/png',
-          'image/jpeg',
-          'image/webp',
-          'video/mp4',
-          'video/webm',
-          'video/quicktime',
-        ],
-      },
-      secretResolver: options.secretResolver,
-    });
-    if (videoGenTool) {
-      tools.push(videoGenTool);
+  // --- Creative & Health tools (ADR 0106) ---
+  for (const moduleId of ['creative', 'health'] as const) {
+    if (!isModuleEffective(moduleId)) continue;
+    const entry = await resolveModuleEntryForToolComposition(moduleId, options.moduleLoader);
+    if (entry?.buildSessionTools) {
+      tools.push(...(await entry.buildSessionTools(moduleToolsContext)));
     }
   }
 
@@ -683,24 +620,18 @@ export async function buildSessionHostTools(
     tools.push(buildCodemodeTool({ config: codemode, port: options.codemodePort }));
   }
 
-  const deviceTools = options.deviceTools;
-  if (
-    deviceTools !== undefined &&
-    deviceTools.execution.hasCapableDevice(APPLE_HEALTH_READ_CONTEXT_CAPABILITY_ID)
-  ) {
-    tools.push(
-      createHealthReadContextTool({
-        execution: deviceTools.execution,
-        budget: deviceTools.healthBudget,
-        chartHint: tools.some((tool) => tool.descriptor.name === ARTIFACT_INSTRUCTIONS_TOOL_NAME),
-        ...(deviceTools.readHealthCache === undefined
-          ? {}
-          : { readCache: deviceTools.readHealthCache }),
-        ...(deviceTools.resolveHealthDisplay === undefined
-          ? {}
-          : { resolveDisplay: deviceTools.resolveHealthDisplay }),
-      }),
-    );
+  if (options.effectiveModules !== undefined) {
+    return tools.filter((tool) => {
+      const toolOwner = getFeatureModuleForTool(tool.descriptor.name);
+      if (toolOwner !== undefined && !options.effectiveModules!.has(toolOwner)) {
+        return false;
+      }
+      const familyOwner = getFeatureModuleForToolboxFamily(tool.family);
+      if (familyOwner !== undefined && !options.effectiveModules!.has(familyOwner)) {
+        return false;
+      }
+      return true;
+    });
   }
 
   return tools;

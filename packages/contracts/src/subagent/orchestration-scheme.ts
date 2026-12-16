@@ -47,3 +47,4 @@ export * from './orchestration-scheme-spawn.js';
 export * from './orchestration-scheme-reviewed-delivery.js';
 export * from './orchestration-scheme-fusion.js';
 export * from './orchestration-scheme-auto.js';
+export * from './fusion-executor-selection.js';

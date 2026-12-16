@@ -52,6 +52,8 @@ import { useWorkbenchKnowledge } from '../hooks/use-workbench-knowledge';
 import { isInkstoneThemeId } from '../theme/appearance-tokens';
 import { ScreenCaptureLayer } from '../screen-capture/screen-capture-layer';
 import { useSessionRenderReclamation } from '../hooks/use-session-render-reclamation.js';
+import { useBrowserInspectorReveal } from '../hooks/use-browser-inspector-reveal.js';
+import { isFeatureModuleAvailable } from '../modules/feature-module-availability.js';
 import { useWarmSessionCacheBridge } from '../hooks/use-warm-session-cache-bridge.js';
 import { globalMemoryGovernor } from '../notes/memory-governor.js';
 import { selectVisibleSessionIds } from './docking/visible-sessions.js';
@@ -183,10 +185,8 @@ function HostWorkbench({
   const dockingActive = conversationPanesEnabled && dockingEnabled;
   const dockingWorkspace = useDockingWorkspace({
     enabled: dockingActive,
-    hostClient,
     inventory: liveSessionInventory,
     inspectorTab: rightPanelOpen ? rightPanelTab : null,
-    followSessionId: state.activeSessionId,
     rightPanelOpen,
     onRevealRightTool: (kind) => shell.openInspector(toolKindToInspectorTab(kind)),
     ...(conversationPanesEnabled ? { scopeKey: sessionScopeKey(state.activeScope) } : {}),
@@ -280,6 +280,17 @@ function HostWorkbench({
   const { ensureSession, handleInspectSubagent, handleLocaleChange, handleOpenDocument } = model;
   const { handleOpenProject, handleResumeSession, handleSessionMenuAction } = model;
   const { handleStartNewSession, handleTrustProject, hostStatus, inspectorFileDiff } = model;
+  // One listener lives above both inspector implementations, even when the
+  // right rail is closed. Reuse an existing docked/staged view, never add a
+  // second mirror. Phones keep their non-obscuring activity indicator.
+  useBrowserInspectorReveal(hostClient, (tab) => {
+    if (dockingActive) dockingWorkspace.openToolView('browser');
+    else shell.openInspector(tab);
+  }, {
+    sessionId: state.activeSessionId,
+    enabled: conversationPanesEnabled && layoutMode !== 'phone' &&
+      isFeatureModuleAvailable(hostStatus, 'browser') && hostClient.supportsCommand('browser/start'),
+  });
   const { openRightTab, openSettingsSection, readTranscriptMedia, recentProjects } = model;
   const { requestConfig, requestGit, requestSubAgent, sessionDocuments, setComposer } = model;
   const { subagentInspectorPanel, subagentInspectorToggle, subagentStop } = model;
@@ -471,6 +482,7 @@ function HostWorkbench({
       onLocaleChange={handleLocaleChange}
       hostLogStore={hostLogStore}
       requestLocalFile={requestLocalFile}
+      piwinRoot={hostStatus?.piwinRoot}
       mediaPreviewSessionId={state.activeSessionId}
       readMedia={readTranscriptMedia}
       desktopContextMenuValue={desktopContextMenuValue}

@@ -50,6 +50,9 @@ function ContextUsageBarTrigger(props: { view: ContextRingViewModel }): ReactEle
   if (view.compacting) {
     return <span className="context-usage-bar-status">{zh ? '⟳ 压缩中' : '⟳ compacting'}</span>;
   }
+  if (view.phase === 'compacted-pending' && view.numericHidden) {
+    return <span className="context-usage-bar-status">{zh ? '已压缩，用量待更新' : 'Compacted, usage pending'}</span>;
+  }
   if (view.numericHidden || view.percentText === undefined) {
     return <span className="context-usage-bar-status">ctx …</span>;
   }

@@ -28,7 +28,7 @@ export type BrowserStageBcHelpers = {
     details?: Record<string, unknown>,
     images?: ToolResultImage[],
   ) => ToolResult;
-  agentWriteOptions: (signal: AbortSignal, context: HostToolExecutionContext) => BrowserOpOptions;
+  agentOperationOptions: (signal: AbortSignal, context: HostToolExecutionContext) => BrowserOpOptions;
   resolveTarget: (args: Record<string, unknown>) => string;
   mapExecuteError: (
     error: unknown,
@@ -48,7 +48,7 @@ export function createBrowserStageBcToolDefinitions(
     createRegistration,
     permissionSpec,
     success,
-    agentWriteOptions,
+    agentOperationOptions,
     resolveTarget,
     mapExecuteError,
     abortedPreparation,
@@ -72,7 +72,7 @@ export function createBrowserStageBcToolDefinitions(
     async (args, signal, context) => {
       const target = resolveTarget(args);
       try {
-        await session.hover(target, agentWriteOptions(signal, context));
+        await session.hover(target, agentOperationOptions(signal, context));
       } catch (error) {
         return mapExecuteError(error, 'click');
       }
@@ -103,7 +103,7 @@ export function createBrowserStageBcToolDefinitions(
       const target = resolveTarget(args);
       const values = resolveSelectValues(args);
       try {
-        await session.selectOption(target, values, agentWriteOptions(signal, context));
+        await session.selectOption(target, values, agentOperationOptions(signal, context));
       } catch (error) {
         return mapExecuteError(error, 'write');
       }
@@ -141,7 +141,7 @@ export function createBrowserStageBcToolDefinitions(
       const target = resolveTarget(args);
       const checked = args.checked !== false;
       try {
-        await session.setChecked(target, checked, agentWriteOptions(signal, context));
+        await session.setChecked(target, checked, agentOperationOptions(signal, context));
       } catch (error) {
         return mapExecuteError(error, 'write');
       }
@@ -188,10 +188,10 @@ export function createBrowserStageBcToolDefinitions(
         : 'list';
       try {
         if (action === 'list') {
-          const listed = await session.listTabs({ signal });
+          const listed = await session.listTabs(agentOperationOptions(signal, context));
           return success({ tabs: listed }, { count: listed.length });
         }
-        const write = agentWriteOptions(signal, context);
+        const write = agentOperationOptions(signal, context);
         if (action === 'new') {
           const url = typeof args.url === 'string' ? args.url : undefined;
           const tab = await session.newTab(url, write);
@@ -267,7 +267,7 @@ export function createBrowserStageBcToolDefinitions(
       const action = args.action === 'accept' ? 'accept' : 'dismiss';
       const promptText = typeof args.promptText === 'string' ? args.promptText : undefined;
       try {
-        const result = await session.handleDialog(action, promptText, agentWriteOptions(signal, context));
+        const result = await session.handleDialog(action, promptText, agentOperationOptions(signal, context));
         return success({ ok: true, ...result });
       } catch (error) {
         if (error instanceof Error && /timed out/i.test(error.message)) {
@@ -325,7 +325,7 @@ export function createBrowserStageBcToolDefinitions(
       const target = resolveTarget(args);
       const files = resolveUploadPaths(args, projectRoot, normalizePath);
       try {
-        await session.uploadFiles(target, files, agentWriteOptions(signal, context));
+        await session.uploadFiles(target, files, agentOperationOptions(signal, context));
       } catch (error) {
         return mapExecuteError(error, 'write');
       }

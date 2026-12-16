@@ -29,6 +29,8 @@ export type BrowserSessionLeaseClient = {
 export type BrowserSessionLease = BrowserSessionLeaseState & {
   client: BrowserSessionClient;
   mirrorLeaseId: string;
+  /** A lease id alone is not enough: follow resizes require Host acknowledgement. */
+  mirrorReady: boolean;
   mirrorError: string | null;
   getCurrentFrameBlob: () => Blob | undefined;
   setUrlInput: (urlInput: string) => void;
@@ -41,21 +43,26 @@ export function startBrowserSessionLease(input: {
   host: BrowserSessionLeaseClient;
   onMessage: (message: HostServerMessage) => void;
   onStartFailed: (error?: string) => void;
+  onReadyChange?: (ready: boolean) => void;
   onStopFailed: (error?: string) => void;
   /** Caller-owned lease id. Follow-mode resize uses the same id (spec §4.1). */
   mirrorLeaseId?: string;
 }): () => void {
   let cancelled = false;
   let hostLost = false;
+  let attempt = 0;
   const mirrorLeaseId = input.mirrorLeaseId ?? crypto.randomUUID();
   const acquire = (): void => {
+    const current = ++attempt;
     void input.host
       .browserStart(mirrorLeaseId)
       .then((response) => {
-        if (!cancelled && !response.success) input.onStartFailed(response.error);
+        if (cancelled || current !== attempt) return;
+        if (response.success) input.onReadyChange?.(true);
+        else input.onStartFailed(response.error);
       })
       .catch((error: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && current === attempt) {
           input.onStartFailed(error instanceof Error ? error.message : undefined);
         }
       });
@@ -67,6 +74,8 @@ export function startBrowserSessionLease(input: {
     if (message.type === 'host/status') {
       if (!message.ready) {
         hostLost = true;
+        attempt += 1;
+        input.onReadyChange?.(false);
       } else if (hostLost) {
         hostLost = false;
         acquire();
@@ -115,6 +124,7 @@ export function useBrowserSessionLease(input: {
   const enabled = input.enabled !== false;
   const [state, dispatch] = useReducer(reduceBrowserSessionLease, EMPTY_BROWSER_SESSION_LEASE);
   const [mirrorError, setMirrorError] = useState<string | null>(null);
+  const [readyLease, setReadyLease] = useState<string>();
   const mirrorLeaseId = useMemo(() => crypto.randomUUID(), [hostClient, enabled]);
   const activeLeaseRef = useRef(mirrorLeaseId);
   activeLeaseRef.current = mirrorLeaseId;
@@ -297,6 +307,9 @@ export function useBrowserSessionLease(input: {
             setMirrorError(null);
           }
         },
+        onReadyChange: (ready) => {
+          if (activeLeaseRef.current === mirrorLeaseId) setReadyLease(ready ? mirrorLeaseId : undefined);
+        },
         onStartFailed: (error) => {
           if (activeLeaseRef.current !== mirrorLeaseId) return;
           setMirrorError(error?.trim() ? error : inputsRef.current.mirrorStartFailed);
@@ -374,6 +387,7 @@ export function useBrowserSessionLease(input: {
     frame: state.frame,
     committedUrl: state.committedUrl,
     mirrorLeaseId,
+    mirrorReady: enabled && readyLease === mirrorLeaseId,
     getCurrentFrameBlob,
     urlInput: state.urlInput,
     setUrlInput,

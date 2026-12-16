@@ -39,13 +39,14 @@ function createPage(options?: { start?: ReturnType<typeof vi.fn> }) {
   };
 }
 
-function createMirror(page: Page, options?: { lease?: boolean }) {
+function createMirror(page: Page, options?: { lease?: boolean; current?: () => boolean }) {
   const events: BrowserFrameResult[] = [];
   let lease = options?.lease ?? true;
   const mirror = createBrowserMirror({
     maxDimension: 1280,
     maxFps: 4,
     getPage: async () => page,
+    isCurrentPage: () => options?.current?.() ?? true,
     hasActiveMirrorLease: () => lease,
     resolveDeviceScaleFactor: async () => 2,
     onFrame: (frame) => events.push(frame),
@@ -171,6 +172,53 @@ describe('createBrowserMirror', () => {
     await mirror.frameLoop.requestFrame();
     expect(raw.screenshot).not.toHaveBeenCalled();
     mirror.frameLoop.stop();
+  });
+
+  it('discards a pending old-document paint and late paints from a background tab', async () => {
+    vi.useFakeTimers();
+    const { page, emit } = createPage();
+    let current = true;
+    const { mirror, events, setLease } = createMirror(page, { current: () => current });
+    try {
+      await mirror.startMirrorFrames(page);
+      const sample = { data: Buffer.from('initial'), timestamp: 1, viewportWidth: 1280, viewportHeight: 800 };
+      emit(sample);
+      emit({ ...sample, data: Buffer.from('old document') });
+      mirror.clearLastFrame();
+      vi.advanceTimersByTime(300);
+      current = false;
+      emit({ ...sample, data: Buffer.from('background') });
+      expect(events).toHaveLength(1);
+      expect(await mirror.replayLastFrame(page)).toBe(false);
+    } finally {
+      setLease(false);
+      await mirror.stopScreencast();
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops an in-flight fallback screenshot when the document changes', async () => {
+    const { page, raw } = createPage();
+    const { mirror, events } = createMirror(page);
+    raw.screenshot.mockImplementationOnce(async () => {
+      mirror.clearLastFrame();
+      return Buffer.from('stale');
+    });
+    await mirror.frameLoop.requestFrame();
+    expect(events).toHaveLength(0);
+  });
+
+  it('does not replay a stale frame if the document changes while reading DPR', async () => {
+    const { page, emit } = createPage();
+    const { mirror, events, setLease } = createMirror(page);
+    await mirror.startMirrorFrames(page);
+    emit({ data: Buffer.from('old'), timestamp: 0, viewportWidth: 1280, viewportHeight: 800 });
+    const replay = mirror.replayLastFrame(page);
+    mirror.clearLastFrame();
+    expect(await replay).toBe(false);
+    expect(events).toHaveLength(1);
+    setLease(false);
+    await mirror.stopScreencast();
   });
 
   it('replays the last screencast frame for the same static page until cleared', async () => {

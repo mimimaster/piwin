@@ -1,6 +1,7 @@
 /** One-shot headless HTML render for `web_fetch` fallback (ADR 0058). */
 
 import type { Browser } from 'playwright-core';
+import { importPlaywrightCore } from './external-deps.js';
 
 export class FetchRenderUnavailableError extends Error {
   override name = 'FetchRenderUnavailableError';
@@ -35,7 +36,7 @@ export async function renderPageHtml(
   const launch =
     dependencies.launch ??
     (async (options: { headless: boolean }) => {
-      const { chromium } = await import('playwright-core');
+      const { chromium } = await importPlaywrightCore();
       return chromium.launch(options);
     });
   let browser: Browser | undefined;

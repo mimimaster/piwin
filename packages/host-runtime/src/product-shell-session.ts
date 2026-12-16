@@ -40,6 +40,7 @@ export function createProductShellSession(options: ProductShellSessionOptions): 
   let liveUnsubscribe: (() => void) | null = null;
   let liveInterventionUnsubscribe: (() => void) | null = null;
   let aborted = false;
+  let compactionAbortEpoch = 0;
 
   const emit = (event: AgentEvent): void => {
     for (const listener of listeners) {
@@ -154,13 +155,19 @@ export function createProductShellSession(options: ProductShellSessionOptions): 
       }
     },
     async compact(customInstructions?: string): Promise<SessionCompactResult> {
+      const epoch = compactionAbortEpoch;
       const handle = await ensureLive();
+      if (epoch !== compactionAbortEpoch) {
+        return { ok: false, message: 'Compaction cancelled' };
+      }
       if (!handle.compact) {
         return { ok: false, message: 'live session does not support compact' };
       }
       return handle.compact(customInstructions);
     },
     abortCompaction(): void {
+      // A pending activation has no live handle to forward to yet.
+      compactionAbortEpoch++;
       if (live?.abortCompaction) {
         live.abortCompaction();
       }

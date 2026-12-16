@@ -120,6 +120,7 @@ export function areChatTurnRenderInputsEqual(
     return false;
   }
   if (
+    previous.readingSegments !== next.readingSegments ||
     previous.conversationSession !== next.conversationSession ||
     previous.precedingUser !== next.precedingUser ||
     previous.workflowError !== next.workflowError ||

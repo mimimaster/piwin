@@ -9,6 +9,7 @@ import type {
   SavedMediaAsset,
 } from '@piwin/contracts';
 import { assertAttachmentPayloadSafe } from './attachment-policy.js';
+import { invalidateMediaLibraryCache } from './media-library-cache.js';
 
 export type MediaServiceOptions = {
   mediaRoot: string;
@@ -241,6 +242,7 @@ export async function saveMediaAsset(
       sourcePath: absolutePath,
     });
   }
+  invalidateMediaLibraryCache(options.mediaRoot, sessionId);
 
   const asset: SavedMediaAsset = {
     id,
@@ -465,6 +467,7 @@ export async function deleteMediaAsset(
       // Sidecar is optional; missing or escaping paths are not a delete failure.
     }
   }
+  invalidateMediaLibraryCache(options.mediaRoot, located.sessionId);
   return true;
 }
 

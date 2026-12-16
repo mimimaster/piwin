@@ -459,3 +459,25 @@ export {
   WIKI_KNOWLEDGE_BASE_NAME,
 } from './wiki-service.js';
 export type { WikiConceptItem } from './wiki-service.js';
+export {
+  FeatureModuleManager,
+  parseInstalledModuleManifest,
+  resolveDistributionManifest,
+} from './modules/feature-module-manager.js';
+export type {
+  FeatureModuleCommandAccessResult,
+  FeatureModuleManagerOptions,
+  InstalledModuleInfo,
+} from './modules/feature-module-manager.js';
+export {
+  canonicalizeManifestForSignature,
+  computePayloadDirectorySha256,
+  installOfficialModulePackage,
+  ModulePackageError,
+  uninstallOfficialModulePackage,
+} from './modules/feature-module-installer.js';
+export type {
+  InstallOfficialModulePackageInput,
+  UninstallOfficialModulePackageInput,
+} from './modules/feature-module-installer.js';
+export { getPiwinModulesDir } from './paths.js';

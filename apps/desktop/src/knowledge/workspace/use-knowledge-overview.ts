@@ -5,7 +5,7 @@
  * answer stays `null` and reports its own error instead of hiding behind a
  * placeholder number. Nothing here is derived from a client cache.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   FlashcardStudyCatalogPage,
   HostCommand,
@@ -84,14 +84,19 @@ function recentConcepts(concepts: readonly WikiConceptItem[]): WikiConceptItem[]
 export function useKnowledgeOverview(args: {
   request: (command: HostCommand) => Promise<HostResponse>;
   enabled: boolean;
+  studyEnabled?: boolean;
   /** Bumped after a produce/distill run so the numbers catch up. */
   refreshKey?: unknown;
 }): KnowledgeOverviewState {
-  const { enabled, request, refreshKey } = args;
+  const { enabled, studyEnabled = true, request, refreshKey } = args;
   const [data, setData] = useState<KnowledgeOverviewData>(EMPTY);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [reloadToken, setReloadToken] = useState(0);
+  // Pin `request` in a ref so fresh parent closures during workbench streaming
+  // do not re-trigger the 4-way overview IPC fan-out.
+  const requestRef = useRef(request);
+  requestRef.current = request;
 
   const reload = useCallback(() => {
     setReloadToken((token) => token + 1);
@@ -106,7 +111,7 @@ export function useKnowledgeOverview(args: {
 
     async function read(command: HostCommand): Promise<unknown> {
       try {
-        const response = await request(command);
+        const response = await requestRef.current(command);
         if (!response.success) {
           failures.push(response.error);
           return null;
@@ -121,7 +126,7 @@ export function useKnowledgeOverview(args: {
     /** For optional reads: an old Host rejecting them is not a broken overview. */
     async function readOptional(command: HostCommand): Promise<unknown> {
       try {
-        const response = await request(command);
+        const response = await requestRef.current(command);
         return response.success ? response.data : null;
       } catch {
         return null;
@@ -132,7 +137,9 @@ export function useKnowledgeOverview(args: {
       const [basesData, wikiData, catalogData, collectionsData] = await Promise.all([
         read({ type: 'knowledge/bases/list' }),
         read({ type: 'knowledge/wiki/overview' }),
-        read({ type: 'flashcards/study/catalog', limit: 1, scopeFilter: { kind: 'all' } }),
+        studyEnabled
+          ? read({ type: 'flashcards/study/catalog', limit: 1, scopeFilter: { kind: 'all' } })
+          : null,
         // An old Host rejects this command; that is "no collections", not a
         // broken overview, so it never competes for the error budget.
         readOptional({ type: 'knowledge/collections/list' }),
@@ -169,7 +176,7 @@ export function useKnowledgeOverview(args: {
     return () => {
       cancelled = true;
     };
-  }, [enabled, reloadToken, request, refreshKey]);
+  }, [enabled, studyEnabled, reloadToken, refreshKey]);
 
   return { data, loading, errors, reload };
 }

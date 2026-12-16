@@ -51,7 +51,7 @@ export type KnowledgeMaterialsPaneProps = {
     loadMore: () => Promise<void>;
   };
   onAddFolder: () => void;
-  onProduceFlashcards: (folderPath: string) => void;
+  onProduceFlashcards?: ((folderPath: string) => void) | undefined;
   onDraftFlashcards?: KnowledgeReaderViewProps['onDraftFlashcards'];
   generating: boolean;
   request?: KnowledgeBasesRequest | undefined;

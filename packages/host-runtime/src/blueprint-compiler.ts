@@ -32,8 +32,13 @@ import type {
   SessionCapabilitySnapshot,
   SessionToolFamily,
 } from '@piwin/contracts';
+import { basename, extname } from 'node:path';
 import {
+  getFeatureModuleForBundledExtension,
+  getFeatureModuleForBundledSkill,
+  getFeatureModuleForStandaloneExtension,
   resolveActiveCompactionDelegation,
+  type FeatureModuleId,
 } from '@piwin/contracts';
 import { listEnabledServers, loadMcpConfig } from '@piwin/mcp';
 import { compileToolPolicy } from './blueprint-agent-tool-policy.js';
@@ -136,6 +141,12 @@ export type CompileBlueprintOptions = {
    * secret is returned separately from the JSON-safe provider envelope.
    */
   allowWorkerProviderSecretBootstrap?: boolean;
+  /**
+   * ADR 0106: effective optional feature modules for this Host process.
+   * Bundled skills/extensions and prompt fragments owned by inactive modules
+   * are filtered out at discovery/compilation time (before activation).
+   */
+  effectiveModules?: ReadonlySet<FeatureModuleId>;
   /**
    * Compile only these provider ids. This prevents unrelated configured
    * providers from failing a session that never selects them.
@@ -313,8 +324,13 @@ async function compileAgentCapabilityPlan(
   const searchRoute = compiledTools.searchRoute;
   const hostToolboxTargetNames = compiledTools.hostToolboxTargetNames;
 
+  const rawCatalog = resources.catalog ?? buildFallbackResourceCatalog(resources);
+  const filteredCatalog = filterResourceCatalogByEffectiveModules(
+    rawCatalog,
+    options.effectiveModules,
+  );
   const resourceResolution = resolveResourceActivations({
-    catalog: resources.catalog ?? buildFallbackResourceCatalog(resources),
+    catalog: filteredCatalog,
     disabledIdsByKind: {
       skill: normalizeDisabledResourceIds(config.skills?.disabledIds ?? []),
       extension: normalizeDisabledResourceIds(config.extensions?.disabledIds ?? []),
@@ -404,9 +420,11 @@ async function compileAgentCapabilityPlan(
       )
     : undefined;
 
-  const knowledgeAppendPrompt = formatMountedKnowledgeBasePrompt(
-    options.mountedKnowledgeBaseNames ?? [],
-  );
+  const knowledgeEffective =
+    options.effectiveModules === undefined || options.effectiveModules.has('knowledge');
+  const knowledgeAppendPrompt = knowledgeEffective
+    ? formatMountedKnowledgeBasePrompt(options.mountedKnowledgeBaseNames ?? [])
+    : undefined;
   const browserAppendPrompt = formatBrowserSystemPrompt(snapshot.tools.hostTools);
   const codeSearchAppendPrompt = formatCodeSearchSystemPrompt(snapshot.tools.hostTools);
   const skillAppendPrompt = formatSkillDiscoveryPrompt({
@@ -713,9 +731,11 @@ function compileConversationPlan(
       )
     : undefined;
 
-  const knowledgeAppendPrompt = formatMountedKnowledgeBasePrompt(
-    options.mountedKnowledgeBaseNames ?? [],
-  );
+  const knowledgeEffective =
+    options.effectiveModules === undefined || options.effectiveModules.has('knowledge');
+  const knowledgeAppendPrompt = knowledgeEffective
+    ? formatMountedKnowledgeBasePrompt(options.mountedKnowledgeBaseNames ?? [])
+    : undefined;
   const appendSystemPromptParts = [
     systemPromptOverlay.baseConversationPrompt,
     systemPromptOverlay.presetAppendPrompt,
@@ -736,5 +756,70 @@ function compileConversationPlan(
       : {}),
     ...(appendSystemPrompt ? { appendSystemPrompt } : {}),
     systemPromptSummary: systemPromptOverlay.summary,
+  };
+}
+
+/**
+ * Remove bundled skills and bundled/standalone extensions owned by inactive
+ * official feature modules before `resolveResourceActivations` (ADR 0106).
+ * User-installed (`user`) and project (`project`) resources are never stripped.
+ */
+function filterResourceCatalogByEffectiveModules(
+  catalog: ResourceCatalog,
+  effectiveModules: ReadonlySet<FeatureModuleId> | undefined,
+): ResourceCatalog {
+  if (effectiveModules === undefined) {
+    return catalog;
+  }
+  const entries = catalog.entries.filter((entry) => {
+    const idNorm = entry.resourceId.trim().toLowerCase();
+    const nameNorm = entry.name.trim().toLowerCase();
+    const normalizedPath = entry.path.replaceAll('\\', '/');
+    const fileStem = basename(normalizedPath, extname(normalizedPath)).toLowerCase();
+
+    if (entry.kind === 'skill' && entry.source === 'bundled') {
+      const owner =
+        getFeatureModuleForBundledSkill(idNorm) ?? getFeatureModuleForBundledSkill(nameNorm);
+      if (owner !== undefined && !effectiveModules.has(owner)) {
+        return false;
+      }
+    }
+
+    if (entry.kind === 'extension') {
+      const isOfficialBundled =
+        entry.source === 'bundled' || normalizedPath.includes('/bundled-extensions/');
+      if (isOfficialBundled) {
+        const owner =
+          getFeatureModuleForBundledExtension(idNorm) ??
+          getFeatureModuleForBundledExtension(nameNorm) ??
+          getFeatureModuleForBundledExtension(fileStem);
+        if (owner !== undefined && !effectiveModules.has(owner)) {
+          return false;
+        }
+      }
+      const standaloneMatch = normalizedPath.match(/\/standalone-extensions\/([^/]+)(?:\/|$)/);
+      const standaloneSegment = standaloneMatch?.[1]?.toLowerCase();
+      if (entry.source === 'bundled' || standaloneSegment !== undefined) {
+        const owner =
+          getFeatureModuleForStandaloneExtension(idNorm) ??
+          getFeatureModuleForStandaloneExtension(nameNorm) ??
+          (standaloneSegment !== undefined
+            ? getFeatureModuleForStandaloneExtension(standaloneSegment)
+            : undefined);
+        if (owner !== undefined && !effectiveModules.has(owner)) {
+          return false;
+        }
+      }
+    }
+
+    return true;
+  });
+
+  if (entries.length === catalog.entries.length) {
+    return catalog;
+  }
+  return {
+    ...catalog,
+    entries,
   };
 }

@@ -151,3 +151,29 @@ export type SessionHandoffRefusedProblem = {
 export type SessionHandoffSummaryMissingProblem = {
   code: 'session-handoff-summary-missing';
 };
+
+/**
+ * 可选功能模块未启用或当前运行实例中不可用时返回的结构化错误（ADR 0106）。
+ * Structured problem when an optional official feature module is disabled or inactive.
+ */
+export type ModuleUnavailableProblem = {
+  code: 'module-unavailable';
+  data: {
+    moduleId: import('../modules/feature-modules.js').FeatureModuleId;
+    command: string;
+    reasons: readonly import('../modules/feature-modules.js').FeatureModuleInactiveReason[];
+    restartRequired?: boolean;
+  };
+};
+
+/**
+ * 可选功能模块尚未安装到本地 Host 时返回的结构化错误（ADR 0106）。
+ * Structured problem when an optional official feature module is not installed.
+ */
+export type ModuleNotInstalledProblem = {
+  code: 'module-not-installed';
+  data: {
+    moduleId: import('../modules/feature-modules.js').FeatureModuleId;
+    command: string;
+  };
+};

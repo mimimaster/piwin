@@ -20,19 +20,23 @@ export type ScreencastFrame = {
 };
 
 export type ScreencastHandle = {
+  /** A navigation must not publish a queued frame with the next document's identity. */
+  discardPending(): void;
   stop(): Promise<void>;
 };
 
 const DEFAULT_MAX_FPS = 12;
 
+type IncomingFrame = {
+  data: Buffer;
+  timestamp: number;
+  viewportWidth: number;
+  viewportHeight: number;
+};
+
 type PublicScreencast = {
   start(options: {
-    onFrame: (frame: {
-      data: Buffer;
-      timestamp: number;
-      viewportWidth: number;
-      viewportHeight: number;
-    }) => void;
+    onFrame: (frame: IncomingFrame) => void;
     size: { width: number; height: number };
     quality: number;
   }): Promise<unknown>;
@@ -76,16 +80,18 @@ export async function startScreencast(
   let stopped = false;
   let lastEmit = -Infinity;
 
-  const handleFrame = (frame: {
-    data: Buffer;
-    timestamp: number;
-    viewportWidth: number;
-    viewportHeight: number;
-  }): void => {
-    if (stopped) return;
-    if (frame.viewportWidth <= 0 || frame.viewportHeight <= 0) return;
-    const ts = now();
-    if (ts - lastEmit < minIntervalMs) return;
+  // Chromium reports changes, not a continuously ticking video. If the final
+  // paint of a click lands within the throttle window, a leading-only throttle
+  // can strand the preview forever. Hold one newest JPEG, never a frame queue.
+  let trailing: IncomingFrame | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function discardPending(): void {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    trailing = undefined;
+  }
+
+  function deliver(frame: IncomingFrame, ts: number): void {
     lastEmit = ts;
     try {
       const jpeg = new Uint8Array(frame.data);
@@ -104,7 +110,26 @@ export async function startScreencast(
     } catch {
       // Emit is best-effort. onFrame must not throw so Playwright can ack.
     }
-  };
+  }
+
+  function handleFrame(frame: IncomingFrame): void {
+    if (stopped || frame.viewportWidth <= 0 || frame.viewportHeight <= 0) return;
+    const ts = now();
+    const remaining = minIntervalMs - (ts - lastEmit);
+    if (remaining <= 0) {
+      discardPending();
+      deliver(frame, ts);
+      return;
+    }
+    trailing = frame;
+    if (timer !== undefined) return;
+    timer = setTimeout(() => {
+      const latest = trailing;
+      timer = undefined;
+      trailing = undefined;
+      if (!stopped && latest) deliver(latest, now());
+    }, remaining);
+  }
 
   const startOptions = {
     onFrame: handleFrame,
@@ -115,20 +140,25 @@ export async function startScreencast(
   try {
     await screencast.start(startOptions);
   } catch (error) {
+    discardPending();
     // Client sets _started before the channel call; stop leftover then rebuild once.
     await stopQuietly(screencast);
     try {
       await screencast.start(startOptions);
     } catch {
+      stopped = true;
+      discardPending();
       await stopQuietly(screencast);
       throw error;
     }
   }
 
   return {
+    discardPending,
     async stop(): Promise<void> {
       if (stopped) return;
       stopped = true;
+      discardPending();
       await stopQuietly(screencast);
     },
   };

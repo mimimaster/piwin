@@ -48,16 +48,55 @@ export type KnowledgeBaseRuntime = {
   getCardStore?: () => Promise<CardStore>;
 };
 
+const inFlightSummaries = new Map<string, Promise<KnowledgeBaseSummary[]>>();
+
 export async function listKnowledgeBaseSummaries(
   runtime: KnowledgeBaseRuntime,
 ): Promise<KnowledgeBaseSummary[]> {
+  const rootKey = getPiwinRoot(runtime.piwinRoot);
+  const existing = inFlightSummaries.get(rootKey);
+  if (existing) {
+    return existing;
+  }
+  const task = computeKnowledgeBaseSummaries(runtime).finally(() => {
+    if (inFlightSummaries.get(rootKey) === task) {
+      inFlightSummaries.delete(rootKey);
+    }
+  });
+  inFlightSummaries.set(rootKey, task);
+  return task;
+}
+
+async function computeKnowledgeBaseSummaries(
+  runtime: KnowledgeBaseRuntime,
+): Promise<KnowledgeBaseSummary[]> {
   await recoverKnowledgeBaseRegistry(runtime.piwinRoot);
-  const rag = await runtime.getFolderRag();
-  const config = await runtime.loadConfig();
+  const [rag, config, document] = await Promise.all([
+    runtime.getFolderRag(),
+    runtime.loadConfig(),
+    loadKnowledgeBaseRegistry(runtime.piwinRoot),
+    ensureWikiInitialized(runtime.piwinRoot),
+  ]);
   const notesEnabled = config.notes?.enabled !== false;
-  const document = await loadKnowledgeBaseRegistry(runtime.piwinRoot);
-  const folders = await Promise.all(
-    document.folders.map((record) =>
+  const rootDir = getPiwinRoot(runtime.piwinRoot);
+  const summaryTasks: Array<Promise<KnowledgeBaseSummary>> = [
+    summarizeBase(runtime, rag, {
+      id: WIKI_KNOWLEDGE_BASE_ID,
+      kind: 'wiki',
+      name: WIKI_KNOWLEDGE_BASE_NAME,
+      folderPath: getPiwinWikiDir(rootDir),
+    }),
+    ...(notesEnabled
+      ? [
+          summarizeBase(runtime, rag, {
+            id: NOTES_KNOWLEDGE_BASE_ID,
+            kind: 'notes',
+            name: NOTES_KNOWLEDGE_BASE_NAME,
+            folderPath: getNotesRoot(rootDir),
+          }),
+        ]
+      : []),
+    ...document.folders.map((record) =>
       summarizeBase(runtime, rag, {
         id: folderRecordId(record),
         kind: 'folder',
@@ -67,28 +106,34 @@ export async function listKnowledgeBaseSummaries(
         createdAt: record.createdAt,
       }),
     ),
-  );
-  const bases = [...folders];
-  if (notesEnabled) {
-    bases.unshift(
-      await summarizeBase(runtime, rag, {
-        id: NOTES_KNOWLEDGE_BASE_ID,
-        kind: 'notes',
-        name: NOTES_KNOWLEDGE_BASE_NAME,
-        folderPath: getNotesRoot(getPiwinRoot(runtime.piwinRoot)),
-      }),
-    );
-  }
-  await ensureWikiInitialized(runtime.piwinRoot);
-  bases.unshift(
-    await summarizeBase(runtime, rag, {
-      id: WIKI_KNOWLEDGE_BASE_ID,
-      kind: 'wiki',
-      name: WIKI_KNOWLEDGE_BASE_NAME,
-      folderPath: getPiwinWikiDir(getPiwinRoot(runtime.piwinRoot)),
-    }),
-  );
+  ];
+  const bases = await Promise.all(summaryTasks);
   return sortKnowledgeBases(bases);
+}
+
+/**
+ * Resolve one knowledge base's folder path without summarizing every base or
+ * touching their RAG indexes. Used by document browse/read paths.
+ */
+export async function resolveKnowledgeBaseFolderPath(
+  runtime: KnowledgeBaseRuntime,
+  baseId: string,
+): Promise<string | null> {
+  const rootDir = getPiwinRoot(runtime.piwinRoot);
+  if (baseId === NOTES_KNOWLEDGE_BASE_ID) {
+    const config = await runtime.loadConfig();
+    if (config.notes?.enabled === false) return null;
+    const notesPath = getNotesRoot(rootDir);
+    await mkdir(notesPath, { recursive: true });
+    return notesPath;
+  }
+  if (baseId === WIKI_KNOWLEDGE_BASE_ID) {
+    await ensureWikiInitialized(runtime.piwinRoot);
+    return getPiwinWikiDir(rootDir);
+  }
+  await recoverKnowledgeBaseRegistry(runtime.piwinRoot);
+  const document = await loadKnowledgeBaseRegistry(runtime.piwinRoot);
+  return findFolderRecordById(document, baseId)?.folderPath ?? null;
 }
 
 export async function addFolderKnowledgeBase(

@@ -230,4 +230,19 @@ describe('readKnowledgeDocument', () => {
       }),
     ).rejects.toBeInstanceOf(KnowledgeDocumentError);
   });
+
+  it('supports lightweight single-base resolveFolderPath without preloading all bases', async () => {
+    const folder = await makeFolder({ 'notes.md': '# Hello\nworld' });
+    const runtime = {
+      resolveFolderPath: async (id: string) => (id === 'folder:single' ? folder : null),
+      getFolderRag: runtimeFor(folder).getFolderRag,
+    };
+    const listed = await listKnowledgeDocuments(runtime, { baseId: 'folder:single' });
+    expect(listed.total).toBe(1);
+    const read = await readKnowledgeDocument(runtime, {
+      baseId: 'folder:single',
+      relativePath: 'notes.md',
+    });
+    expect(read.text).toContain('# Hello');
+  });
 });

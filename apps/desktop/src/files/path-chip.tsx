@@ -21,6 +21,7 @@ import {
 } from './local-file-reveal-policy.js';
 import { absolutePathForProjectMatch } from './resolve-project-file.js';
 import { resolveProjectFilesystemRoot } from '../host/remote-session-hydrate.js';
+import { resolveSessionPlanDiskPath } from '../plan/plan-document-path.js';
 
 export type PathChipProps = {
   fullPath: string;
@@ -114,7 +115,11 @@ export function PathChip({
   const desktopMenu = useDesktopContextMenu();
   const displayText = pathChipDisplayText(fullPath, label);
   const displayParts = chipPathParts(displayText);
-  const absolutePath = resolveLocalFileAbsolutePath(fullPath, projectPath);
+  const absolutePath =
+    resolveSessionPlanDiskPath(fullPath, {
+      piwinRoot: localFileActions?.piwinRoot,
+      activeSessionId: localFileActions?.activeSessionId,
+    }) ?? resolveLocalFileAbsolutePath(fullPath, projectPath);
   const resolvedRelative =
     relativePath ??
     (projectPath ? relativePathFromFull(absolutePath, projectPath) : fullPath);
@@ -146,6 +151,19 @@ export function PathChip({
             return;
           }
           if (result.reason === 'missing') {
+            // A logical plan link for another session (`plans/<sessionId>.md`)
+            // lives under `<piwinRoot>/sessions/<sessionId>/plan.json`, not in the repo.
+            const fallbackPlanPath = resolveSessionPlanDiskPath(fullPath, {
+              piwinRoot: localFileActions?.piwinRoot,
+              allowAnySessionId: true,
+            });
+            if (
+              fallbackPlanPath !== null &&
+              fallbackPlanPath !== path &&
+              (await revealLocalFileInFolder(fallbackPlanPath)).ok
+            ) {
+              return;
+            }
             // The chip text was not a full path (bare file name / stale folder).
             // Ask the Host where the file really is before giving up.
             const lookup =
@@ -222,7 +240,7 @@ export function PathChip({
         notify?.(message, level);
       },
     }),
-    [addContextRef, locale, localFileActions, notify, onOpen],
+    [addContextRef, fullPath, locale, localFileActions, notify, onOpen, projectPath],
   );
 
   const canReveal = canActOnDisk && canRevealInLocalFileManager(absolutePath);

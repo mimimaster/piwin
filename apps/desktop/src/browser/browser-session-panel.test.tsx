@@ -12,6 +12,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { BrowserFramePush, HostPush, HostResponse, WebElementPickResult } from '@piwin/contracts';
 import { PiwinUiProvider } from '@piwin/ui-kit';
 import { HostClient } from '../host/host-client';
+import { BrowserFrameCanvas } from './browser-frame-canvas.js';
 import { BrowserSessionPanel } from './browser-session-panel';
 import { BrowserSessionProvider } from './browser-session-provider';
 import { loadBrowserViewportPreference, saveBrowserViewportPreference } from '../platform/ui-preferences';
@@ -216,12 +217,37 @@ describe('BrowserSessionPanel', () => {
     expect(requestSpy).toHaveBeenCalledWith({ type: 'browser/back' });
   });
 
-  it('follow mode resizes the Host viewport from the panel box right away', async () => {
+  it('keeps the bitmap backing store on status-only renders and releases it only at unmount', () => {
+    const drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never);
+    const bitmap = { width: 1024, height: 768 } as ImageBitmap;
+    const elementRef: { current: HTMLElement | null } = { current: null };
+    act(() => root.render(<BrowserFrameCanvas bitmap={bitmap} elementRef={elementRef} />));
+    const canvas = container.querySelector('canvas');
+    expect(canvas?.width).toBe(1024);
+    expect(elementRef.current).toBe(canvas);
+    act(() => root.render(<BrowserFrameCanvas bitmap={bitmap} elementRef={elementRef} stale />));
+    expect(canvas?.width).toBe(1024);
+    expect(canvas?.height).toBe(768);
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    act(() => root.render(null));
+    expect(elementRef.current).toBeNull();
+    expect(canvas?.width).toBe(0);
+    expect(canvas?.height).toBe(0);
+  });
+
+  it('waits for the Host to accept the mirror lease and sends the measured box once', async () => {
     const client = createMockHostClient();
+    let acknowledge: (() => void) | undefined;
+    vi.spyOn(client, 'browserStart').mockImplementation(() => new Promise((resolve) => {
+      acknowledge = () => resolve({ type: 'response', command: 'browser/start', success: true, data: null });
+    }));
     const resizeSpy = vi.spyOn(client, 'browserResize');
     stubFrameContainerBox({ width: 1024.4, height: 700.6 });
     renderPanel({ hostClient: client });
-
+    await flushMicrotasks();
+    expect(resizeSpy).not.toHaveBeenCalled();
+    await act(async () => { acknowledge?.(); });
     expect(resizeSpy).toHaveBeenCalledTimes(1);
     expect(resizeSpy).toHaveBeenCalledWith(
       1024,
@@ -234,6 +260,9 @@ describe('BrowserSessionPanel', () => {
 
   it('stops filling without any notice when the Host refuses follow resizes', async () => {
     const client = createMockHostClient();
+    vi.spyOn(client, 'browserStart').mockResolvedValue({
+      type: 'response', command: 'browser/start', success: true, data: null,
+    });
     vi.spyOn(client, 'browserResize').mockResolvedValue({
       type: 'response',
       command: 'browser/resize',
@@ -255,7 +284,9 @@ describe('BrowserSessionPanel', () => {
 
   it('shows the page scaled while another client drives the size, and takes it back on hover', async () => {
     const client = createMockHostClient();
-    const startSpy = vi.spyOn(client, 'browserStart');
+    const startSpy = vi.spyOn(client, 'browserStart').mockResolvedValue({
+      type: 'response', command: 'browser/start', success: true, data: null,
+    });
     const resizeSpy = vi.spyOn(client, 'browserResize').mockResolvedValue({
       type: 'response',
       command: 'browser/resize',

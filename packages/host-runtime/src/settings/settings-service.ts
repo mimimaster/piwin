@@ -254,6 +254,7 @@ export function createSettingsDomainRevisions(
     'remote',
     'codemode',
     'network',
+    'modules',
   ] as const satisfies readonly SettingsDomain[]) {
     revisions[domain] = createSettingsDomainRevision(readConfigDomain(normalized, domain));
   }
@@ -417,7 +418,7 @@ export function classifySettingsImpact(
     'desktop',
     'execution',
   ]);
-  const hostRestartDomains = new Set<SettingsDomain>(['hostMode', 'agentMock']);
+  const hostRestartDomains = new Set<SettingsDomain>(['hostMode', 'agentMock', 'modules']);
   // Artifact prompt text and the `artifact_instructions` tool result are baked
   // into a runtime generation, so losing a surface is only real once the
   // session is recompiled. Widening stays immediate (Desktop can render more

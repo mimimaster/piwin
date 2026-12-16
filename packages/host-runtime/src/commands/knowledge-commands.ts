@@ -10,14 +10,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HostCommand, HostResponse, PiwinConfig } from '@piwin/contracts';
 import { NOTES_KNOWLEDGE_BASE_ID } from '@piwin/contracts';
-import {
-  buildReviewQueue,
-  displayCardsFromBatchResult,
-  exportCardsToTsv,
-  itemPreviewText,
-  parseReviewCardId,
-  type CardStore,
-} from '@piwin/flashcards';
+import { parseReviewCardId, type CardStore } from '@piwin/flashcards';
 import { canonicalizeFolderPath, isPathConfined, type FolderRag } from '@piwin/doc-rag';
 import { NoteRevisionConflictError, getNotesRoot, type NoteStore } from '@piwin/notes';
 import { getPiwinRoot } from '../paths.js';
@@ -28,7 +21,7 @@ import {
 } from '../notes-write-service.js';
 import { searchKnowledgeBases } from '../knowledge-retriever.js';
 import { fail, ok } from '../response-helpers.js';
-import { draftFlashcardsFromScope, FlashcardScopeDraftError } from '../flashcard-scope-draft.js';
+import { handleFlashcardsCommand } from './flashcards-commands.js';
 import {
   handleKnowledgeBaseCommand,
   knowledgeRuntimeFromContext,
@@ -137,6 +130,9 @@ export async function handleKnowledgeCommand(
 
   const knowledgeBase = await handleKnowledgeBaseCommand(command, requestId, context);
   if (knowledgeBase) return knowledgeBase;
+
+  const flashcards = await handleFlashcardsCommand(command, requestId, context);
+  if (flashcards) return flashcards;
 
   switch (command.type) {
     case 'notes/list': {
@@ -270,108 +266,6 @@ export async function handleKnowledgeCommand(
     }
     case 'notes/eval-history': {
       return ok(requestId, 'notes/eval-history', { runs: [] });
-    }
-    case 'flashcards/create': {
-      const store = await context.getCardStore();
-      const card = await store.create(command.input);
-      return ok(requestId, 'flashcards/create', { card });
-    }
-    case 'flashcards/list': {
-      const store = await context.getCardStore();
-      const filter: {
-        deck?: string;
-        sourceNoteId?: string;
-        sourceFolder?: string;
-        sequenceId?: string;
-        tag?: string;
-      } = {};
-      if (command.deck) filter.deck = command.deck;
-      if (command.sourceNoteId) filter.sourceNoteId = command.sourceNoteId;
-      if (command.sourceFolder) filter.sourceFolder = command.sourceFolder;
-      if (command.sequenceId) filter.sequenceId = command.sequenceId;
-      if (command.tag) filter.tag = command.tag;
-      const cards = await store.list(filter);
-      return ok(requestId, 'flashcards/list', { cards });
-    }
-    case 'flashcards/draft-from-scope': {
-      if (!context.completeJson) {
-        return fail(
-          requestId,
-          command.type,
-          'No model is configured for flashcard drafts. Set one in Settings → Models.',
-        );
-      }
-      try {
-        const store = await context.getCardStore();
-        const existing = await store.list();
-        const rag = command.scope.kind === 'files' ? await context.getFolderRag() : undefined;
-        const result = await draftFlashcardsFromScope({
-          scope: command.scope,
-          completeJson: context.completeJson,
-          existingFronts: existing.map((card) => itemPreviewText(card)),
-          ...(rag
-            ? {
-                retrievePack: (folderPath, query, options) =>
-                  rag.retrievePack(folderPath, query, options),
-              }
-            : {}),
-        });
-        return ok(requestId, command.type, result);
-      } catch (error) {
-        if (error instanceof FlashcardScopeDraftError) {
-          return fail(requestId, command.type, error.message);
-        }
-        throw error;
-      }
-    }
-    case 'flashcards/batch-create': {
-      const store = await context.getCardStore();
-      const config = await context.loadConfig();
-      const maxBatchSize = config.flashcards?.maxBatchSize ?? 40;
-      const result = await store.batchCreate(command.input, maxBatchSize);
-      const display = { cards: displayCardsFromBatchResult(result) };
-      return ok(requestId, 'flashcards/batch-create', { ...result, display });
-    }
-    case 'flashcards/delete': {
-      const store = await context.getCardStore();
-      const result = await store.delete(command.cardId);
-      return ok(requestId, 'flashcards/delete', result);
-    }
-    case 'flashcards/decks': {
-      const store = await context.getCardStore();
-      const decks = await store.listDecks();
-      return ok(requestId, 'flashcards/decks', { decks });
-    }
-    case 'flashcards/queue': {
-      const store = await context.getCardStore();
-      const config = await context.loadConfig();
-      const cards = await store.listReviewCards();
-      const states = await store.loadReviewStates();
-      const queue = buildReviewQueue({
-        cards,
-        states,
-        ...(command.deck ? { deck: command.deck } : {}),
-        ...(typeof config.flashcards?.newPerDay === 'number'
-          ? { newPerDay: config.flashcards.newPerDay }
-          : {}),
-        ...(typeof config.flashcards?.maxReviewsPerDay === 'number'
-          ? { maxReviewsPerDay: config.flashcards.maxReviewsPerDay }
-          : {}),
-      });
-      return ok(requestId, 'flashcards/queue', { queue });
-    }
-    case 'flashcards/rate': {
-      const store = await context.getCardStore();
-      const state = await store.rate(command.cardId, command.rating);
-      return ok(requestId, 'flashcards/rate', { state });
-    }
-    case 'flashcards/export': {
-      const store = await context.getCardStore();
-      const cards = await store.listReviewCards(command.deck ? { deck: command.deck } : undefined);
-      return ok(requestId, 'flashcards/export', {
-        tsv: exportCardsToTsv(cards),
-        count: cards.length,
-      });
     }
     case 'doccards/scan-folder': {
       if (

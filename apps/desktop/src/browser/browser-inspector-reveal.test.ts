@@ -42,10 +42,16 @@ describe('shouldRevealBrowserInspector', () => {
     })).toBe(false);
   });
 
-  it.each(['agent-write', 'agent-lock'])('reveals genuine %s browser activity', (reason) => {
+  it.each(['agent-write', 'agent-read', 'agent-lock'])('reveals genuine %s browser activity', (reason) => {
     expect(shouldRevealBrowserInspector({
       type: 'browser/controller', owner: 'agent', reason, sessionId: 'current', ts: 0,
     }, 'current')).toBe(true);
+  });
+
+  it.each(['mirror-stop', 'status-sync', 'run-terminal'])('ignores passive %s echoes', (reason) => {
+    expect(shouldRevealBrowserInspector({
+      type: 'browser/controller', owner: 'agent', reason, sessionId: 'current', ts: 0,
+    }, 'current')).toBe(false);
   });
 
   it('does not steal focus for user lock, blank pages, or frames', () => {

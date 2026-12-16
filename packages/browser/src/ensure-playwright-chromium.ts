@@ -3,17 +3,15 @@
  * Chromium is not bundled in the Desktop app (ADR 0020).
  */
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { AbortOperationError, BrowserUnavailableError } from './browser-errors.js';
+import { resolvePlaywrightCorePackageJson } from './external-deps.js';
 import { getBrowserInstallStatus, type BrowserInstallStatus } from './install-status.js';
 import {
   DEFAULT_PLAYWRIGHT_CHROMIUM_VARIANT,
   playwrightChromiumInstallCliArgs,
   type PlaywrightChromiumVariant,
 } from './playwright-chromium-variant.js';
-
-const require = createRequire(import.meta.url);
 
 export type EnsureOwnedChromiumProgress = {
   downloading: () => void;
@@ -32,7 +30,7 @@ export type PlaywrightChromiumInstaller = (
 ) => Promise<void>;
 
 export function resolvePlaywrightCoreCliPath(): string {
-  const packageJsonPath = require.resolve('playwright-core/package.json');
+  const packageJsonPath = resolvePlaywrightCorePackageJson();
   return join(dirname(packageJsonPath), 'cli.js');
 }
 

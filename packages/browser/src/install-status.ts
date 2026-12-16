@@ -12,6 +12,7 @@ import {
   resolvePlaywrightHeadlessShellExecutablePath,
   type PlaywrightChromiumVariant,
 } from './playwright-chromium-variant.js';
+import { importPlaywrightCore } from './external-deps.js';
 
 export type BrowserInstallFailureReason = 'binary-missing' | 'profile-in-use' | 'startup-failed';
 
@@ -53,7 +54,7 @@ export async function getBrowserInstallStatus(options?: {
 
 async function resolveBrowserExecutablePath(variant: PlaywrightChromiumVariant): Promise<string> {
   if (variant === 'chromium') {
-    const { chromium } = await import('playwright-core');
+    const { chromium } = await importPlaywrightCore();
     return chromium.executablePath();
   }
   const browsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH?.trim();

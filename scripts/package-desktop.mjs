@@ -229,7 +229,24 @@ function printArtifacts(env) {
   if (foundApp) console.log(`[package-desktop] app ${foundApp}`);
 }
 
-const env = { ...process.env };
+const rawArgs = process.argv.slice(2);
+const passthroughArgs = [];
+let edition = process.env.PIWIN_EDITION === 'standard' ? 'standard' : 'full';
+for (let i = 0; i < rawArgs.length; i += 1) {
+  if (rawArgs[i] === '--edition' && rawArgs[i + 1]) {
+    edition = rawArgs[i + 1];
+    i += 1;
+  } else if (rawArgs[i].startsWith('--edition=')) {
+    edition = rawArgs[i].slice('--edition='.length);
+  } else {
+    passthroughArgs.push(rawArgs[i]);
+  }
+}
+
+const env = {
+  ...process.env,
+  PIWIN_EDITION: edition,
+};
 let identity;
 if (process.platform === 'darwin') {
   identity = resolveIdentity(env);
@@ -238,13 +255,17 @@ if (process.platform === 'darwin') {
   applyPackageTempDir(env);
 }
 
-const steps = [['bundle:host'], ['fetch:node-runtime'], ['sign:host-macho']];
+const steps = [
+  ['bundle:host', '--', '--edition', edition],
+  ['fetch:node-runtime'],
+  ['sign:host-macho'],
+];
 for (const args of steps) {
   const result = runPnpm(args, env);
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-const tauri = runPnpm(['--dir', 'apps/desktop', 'package', ...process.argv.slice(2)], env);
+const tauri = runPnpm(['--dir', 'apps/desktop', 'package', ...passthroughArgs], env);
 if (tauri.status !== 0) {
   if (process.platform === 'darwin' && recoverDmg(env, identity)) {
     printArtifacts(env);

@@ -17,7 +17,8 @@ export type FramePayload = {
 export type FrameEvent = FramePayload & { ts: number };
 
 export type FrameLoopOptions = {
-  capture: () => Promise<FramePayload>;
+  /** No payload when the captured page was replaced during the read. */
+  capture: () => Promise<FramePayload | undefined>;
   hasSubscriber: () => boolean;
   /** Minimum interval between emissions in ms (default 250 ≈ 4 fps). */
   intervalMs?: number;
@@ -53,6 +54,7 @@ export function createFrameLoop(options: FrameLoopOptions): FrameLoop {
     inFlight = true;
     try {
       const payload = await options.capture();
+      if (!payload) return;
       // The consumer may have released its lease while an asynchronous
       // screenshot was in flight. Do not forward that now-unowned data URL.
       if (!options.hasSubscriber()) return;

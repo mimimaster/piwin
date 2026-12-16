@@ -2,6 +2,7 @@
 import { act, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useBrowserInspectorReveal } from '../../hooks/use-browser-inspector-reveal.js';
 import { closeView } from './view-commands.js';
 import { WORKSPACE_LAYOUT_SCHEMA_VERSION } from './constants.js';
 import { DockingWorkspace } from './docking-workspace.js';
@@ -74,7 +75,7 @@ describe('useDockingWorkspace right panel reveal', () => {
     expect(current().rightHost.bodyVisible).toBe(false);
   });
 
-  it('reveals only the current conversation browser while the right panel is open', () => {
+  it('reveals the current conversation browser even when collapsed, never a background session', () => {
     const listeners = new Set<(message: HostServerMessage) => void>();
     const hostClient = { updateSubscriptions: async () => undefined, subscribe: (listener: (message: HostServerMessage) => void) => {
       listeners.add(listener);
@@ -82,8 +83,8 @@ describe('useDockingWorkspace right panel reveal', () => {
     } } as unknown as HostClient;
     const reveal = vi.fn();
     function Probe(props: { sessionId: string; open: boolean }): null {
-      useDockingWorkspace({ enabled: true, hostClient, followSessionId: props.sessionId,
-        rightPanelOpen: props.open, onRevealRightTool: reveal });
+      const docking = useDockingWorkspace({ enabled: true, rightPanelOpen: props.open, onRevealRightTool: reveal });
+      useBrowserInspectorReveal(hostClient, () => docking.openToolView('browser'), { sessionId: props.sessionId });
       return null;
     }
     root = createRoot(document.createElement('div'));
@@ -97,8 +98,11 @@ describe('useDockingWorkspace right panel reveal', () => {
     expect(reveal).toHaveBeenLastCalledWith('browser');
     reveal.mockClear();
     act(() => root?.render(<Probe sessionId="b" open={false} />));
-    emit('b');
+    emit('a');
     expect(reveal).not.toHaveBeenCalled();
+    emit('b');
+    expect(reveal).toHaveBeenCalledExactlyOnceWith('browser');
+    reveal.mockClear();
     act(() => root?.render(<Probe sessionId="b" open />));
     emit('a');
     expect(reveal).not.toHaveBeenCalled();
@@ -140,8 +144,11 @@ describe('useDockingWorkspace right panel reveal', () => {
     const reveal = vi.fn();
     let controller: DockingWorkspaceController | null = null;
     function Probe(): null {
-      controller = useDockingWorkspace({ enabled: true, hostClient,
-        followSessionId: 'completed-conversation', rightPanelOpen: true, onRevealRightTool: reveal });
+      const docking = useDockingWorkspace({ enabled: true, rightPanelOpen: true, onRevealRightTool: reveal });
+      controller = docking;
+      useBrowserInspectorReveal(hostClient, () => docking.openToolView('browser'), {
+        sessionId: 'completed-conversation',
+      });
       return null;
     }
     const current = (): DockingWorkspaceController => {
@@ -196,11 +203,10 @@ describe('useDockingWorkspace right tools follow the session', () => {
     current: () => DockingWorkspaceController;
   } {
     let controller: DockingWorkspaceController | null = null;
-    function Probe(props: { sessionId: string | null }): null {
+    function Probe(_props: { sessionId: string | null }): null {
       controller = useDockingWorkspace({
         enabled: true,
         rightPanelOpen: true,
-        followSessionId: props.sessionId,
       });
       return null;
     }
@@ -257,12 +263,10 @@ describe('useDockingWorkspace live-session contribution', () => {
   });
 
   it('contributes stage sessions to the shared inventory instead of writing subscriptions', async () => {
-    const updateSubscriptions = vi.fn(() => Promise.resolve());
-    const hostClient = { updateSubscriptions } as unknown as HostClient;
     const inventory = createLiveSessionInventory();
     let controller: DockingWorkspaceController | null = null;
     function Probe(): null {
-      controller = useDockingWorkspace({ enabled: true, hostClient, inventory });
+      controller = useDockingWorkspace({ enabled: true, inventory });
       return null;
     }
     root = createRoot(document.createElement('div'));
@@ -277,8 +281,6 @@ describe('useDockingWorkspace live-session contribution', () => {
 
     act(() => current().openOrFocusSession('session-docked'));
     expect([...inventory.resolve().sessionIds]).toEqual(['session-docked']);
-    // The hook itself never writes to the Host.
-    expect(updateSubscriptions).not.toHaveBeenCalled();
 
     // Unmounting withdraws the contribution.
     await act(async () => {
@@ -369,7 +371,6 @@ describe('cross-scope Agent to first Chat session blank-screen regression', () =
       const docking = useDockingWorkspace({
         enabled: true,
         scopeKey: props.scopeKey,
-        followSessionId: props.sessionId,
       });
       controller = docking;
       const dockingScopeReady = docking.scopeSynced !== false;

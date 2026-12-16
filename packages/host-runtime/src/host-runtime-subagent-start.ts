@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  FUSION_SCHEME_ID,
   applySchemeToSubagentSpawnInput,
   boundSubagentControlDisplay,
   boundSubagentControlRunDisplay,
@@ -329,6 +330,15 @@ async function prepareAndStartSubagent(
     });
     if (input.signal?.aborted) throw new Error('aborted before subagent spawn');
     const preparedTask = preparedRequest.tasks[0];
+    const retainedExecutor = fusionPatch?.continuationModel;
+    const nextExecutor = preparedTask?.model;
+    if (activeScheme?.schemeId === FUSION_SCHEME_ID && retainedExecutor &&
+        (retainedExecutor.providerId !== nextExecutor?.providerId ||
+          retainedExecutor.modelId !== nextExecutor?.modelId)) {
+      // This also covers clearing a session pin: default/inherited may point
+      // somewhere else. Never send the old executor transcript to that model.
+      throw new Error('Fusion executor changed. Apply or discard the previous executor candidate before starting a new one.');
+    }
     const forcedRequest =
       fusionPatch && preparedTask
         ? {

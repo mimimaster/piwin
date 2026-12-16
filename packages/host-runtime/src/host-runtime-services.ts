@@ -4,7 +4,6 @@
  */
 
 import { recordFinalizedUsageToLedger } from './host-runtime-usage-ledger.js';
-import { join } from 'node:path';
 import {
   sanitizeAgentFailure,
   formatError,
@@ -16,195 +15,54 @@ import { AgentWorkerSupervisor, PIWIN_PI_AGENT_DIR_ENV } from '@piwin/agent-host
 import { guardWorkerAcquire } from './worker-pool-policy.js';
 import { createMcpLifecycleManager, type McpLifecycleManager } from '@piwin/mcp';
 import { type JobRegistryEvent } from '@piwin/process';
-import {
-  getCronStorePath,
-  getHooksStorePath,
-  loadHooks,
-  runMatchingHooks,
-  upsertCronJob,
-} from '@piwin/automation';
-import { getActivePet } from '@piwin/pet';
-import { createPetStateStore, type PetStateStore } from './pet-state-store.js';
-import type { PetRuntimeSnapshot } from '@piwin/contracts';
+import { type PetStateStore } from './pet-state-store.js';
 
 import { finalizeRunTranscriptArtifacts } from './transcript-stream-settler.js';
 import { loadPiwinConfig } from './config-store.js';
 import { getPiwinPiAgentDir, getPiwinRoot } from './paths.js';
-import { fail, ok } from './response-helpers.js';
 
 import type { HostRuntimeKernel } from './host-runtime-kernel.js';
-import { fallbackPetSnapshot } from './pet-snapshot-fallback.js';
+import { getBundledModuleEntrySync } from './modules/bundled-module-loader.js';
 import { isSubagentInvocationEvent } from './subagent-invocation-activity.js';
-import { logRollbackFailure } from './rollback-cleanup.js';
 
 export async function getNotesServices(deps: HostRuntimeKernel): Promise<{
   store: import('@piwin/notes').NoteStore;
 }> {
-  if (!deps.notesServices) {
-    const rootDir = getPiwinRoot(deps.options.piwinRoot);
-    const config = await loadPiwinConfig(rootDir);
-    if (config.notes?.enabled === false) {
-      throw new Error('Notes are disabled (config.notes.enabled=false).');
-    }
-    const { createNoteStore } = await import('@piwin/notes');
-    const store = createNoteStore({ piwinRoot: rootDir });
-    deps.notesServices = { store };
+  const entry = await deps.moduleLoader.loadEntry('knowledge');
+  if (!entry?.getNotesServices) {
+    throw new Error('Optional module "knowledge" is not active.');
   }
-  return deps.notesServices;
+  return entry.getNotesServices(deps);
 }
 
 export async function getCardStore(
   deps: HostRuntimeKernel,
 ): Promise<import('@piwin/flashcards').CardStore> {
-  if (!deps.cardStore) {
-    const rootDir = getPiwinRoot(deps.options.piwinRoot);
-    const config = await loadPiwinConfig(rootDir);
-    if (config.flashcards?.enabled === false) {
-      throw new Error('Flashcards are disabled (config.flashcards.enabled=false).');
-    }
-    const { createCardStore } = await import('@piwin/flashcards');
-    deps.cardStore = createCardStore({ piwinRoot: rootDir });
+  const entry = await deps.moduleLoader.loadEntry('study');
+  if (!entry?.getCardStore) {
+    throw new Error('Optional module "study" is not active.');
   }
-  return deps.cardStore;
+  return entry.getCardStore(deps);
 }
 
 export async function getStudyService(
   deps: HostRuntimeKernel,
 ): Promise<import('@piwin/flashcards').StudyService> {
-  if (!deps.studyService) {
-    const rootDir = getPiwinRoot(deps.options.piwinRoot);
-    const config = await loadPiwinConfig(rootDir);
-    if (config.flashcards?.enabled === false) {
-      throw new Error('Flashcards are disabled (config.flashcards.enabled=false).');
-    }
-    const cardStore = await getCardStore(deps);
-    const { createStudyService, getFlashcardsRoot, getOrCreateStudyCoordinator } =
-      await import('@piwin/flashcards');
-    const { toStudyChangedPush } = await import('./commands/flashcard-study-commands.js');
-    const coordinator = getOrCreateStudyCoordinator(getFlashcardsRoot(rootDir), {
-      onApplied: (event) => {
-        deps.push(toStudyChangedPush(event));
-      },
-    });
-    deps.studyService = createStudyService({ coordinator, cards: cardStore });
+  const entry = await deps.moduleLoader.loadEntry('study');
+  if (!entry?.getStudyService) {
+    throw new Error('Optional module "study" is not active.');
   }
-  return deps.studyService;
+  return entry.getStudyService(deps);
 }
 
 export async function getFolderRag(
   deps: HostRuntimeKernel,
 ): Promise<import('@piwin/doc-rag').FolderRag> {
-  const rootDir = getPiwinRoot(deps.options.piwinRoot);
-  const config = await loadPiwinConfig(rootDir);
-  const mineruConfig = config.knowledge?.parser?.mineru;
-  const unstructuredConfig = config.knowledge?.parser?.unstructured;
-  const mineruEnabled = mineruConfig?.enabled === true && Boolean(mineruConfig.baseUrl?.trim());
-  const unstructuredEnabled =
-    unstructuredConfig?.enabled === true && Boolean(unstructuredConfig.baseUrl?.trim());
-  const ragKey = JSON.stringify({
-    mineruEnabled,
-    mineruUrl: mineruConfig?.baseUrl ?? '',
-    mineruRef: mineruConfig?.apiKeyRef ?? '',
-    unstructuredEnabled,
-    unstructuredUrl: unstructuredConfig?.baseUrl ?? '',
-    unstructuredRef: unstructuredConfig?.apiKeyRef ?? '',
-    embed: config.notes?.embedding?.model ?? '',
-    rerank: config.knowledge?.reranker?.enabled === true,
-    rerankUrl: config.knowledge?.reranker?.baseUrl ?? '',
-  });
-  if (deps.folderRag && deps.folderRagKey === ragKey) {
-    return deps.folderRag;
+  const entry = await deps.moduleLoader.loadEntry('knowledge');
+  if (!entry?.getFolderRag) {
+    throw new Error('Optional module "knowledge" is not active.');
   }
-  if (deps.folderRag) {
-    try {
-      deps.folderRag.close();
-    } catch {
-      // recreate below
-    }
-    deps.folderRag = null;
-  }
-  const { createFolderRag, createHttpReranker, createParserRegistry } =
-    await import('@piwin/doc-rag');
-  const { createEmbeddingProvider } = await import('@piwin/notes');
-  const { resolveKnowledgeHttpApiKey, resolveNotesEmbeddingApiKey } =
-    await import('./notes-embedding-secret.js');
-  let embeddingProvider: import('@piwin/contracts').EmbeddingProvider | undefined;
-  if (config.notes?.embedding) {
-    const apiKey = await resolveNotesEmbeddingApiKey(config.notes.embedding);
-    const provider = createEmbeddingProvider({
-      config: config.notes.embedding,
-      ...(apiKey ? { apiKey } : {}),
-    });
-    if (provider) embeddingProvider = provider;
-  }
-  let reranker: import('@piwin/contracts').SharedReranker | undefined;
-  const rerankConfig = config.knowledge?.reranker;
-  if (rerankConfig?.enabled === true && rerankConfig.baseUrl && rerankConfig.model) {
-    const apiKey = await resolveKnowledgeHttpApiKey(rerankConfig);
-    reranker = createHttpReranker({
-      providerId: rerankConfig.provider ?? 'openai-compatible',
-      modelId: rerankConfig.model,
-      baseUrl: rerankConfig.baseUrl,
-      ...(apiKey ? { apiKey } : {}),
-      ...(typeof rerankConfig.topK === 'number' ? { topK: rerankConfig.topK } : {}),
-      ...(typeof rerankConfig.timeoutMs === 'number' ? { timeoutMs: rerankConfig.timeoutMs } : {}),
-    });
-  }
-  const mineruKey = mineruEnabled ? await resolveKnowledgeHttpApiKey(mineruConfig) : undefined;
-  const unstructuredKey = unstructuredEnabled
-    ? await resolveKnowledgeHttpApiKey(unstructuredConfig)
-    : undefined;
-  deps.folderRag = createFolderRag({
-    piwinRoot: rootDir,
-    ...(embeddingProvider ? { embeddingProvider } : {}),
-    ...(reranker ? { reranker } : {}),
-    parserRegistry: createParserRegistry({
-      mineruEnabled,
-      unstructuredEnabled,
-      ...(mineruEnabled && mineruConfig?.baseUrl
-        ? {
-            mineru: {
-              baseUrl: mineruConfig.baseUrl,
-              ...(mineruKey ? { apiKey: mineruKey } : {}),
-              ...(typeof mineruConfig.timeoutMs === 'number'
-                ? { timeoutMs: mineruConfig.timeoutMs }
-                : {}),
-            },
-          }
-        : {}),
-      ...(unstructuredEnabled && unstructuredConfig?.baseUrl
-        ? {
-            unstructured: {
-              baseUrl: unstructuredConfig.baseUrl,
-              ...(unstructuredKey ? { apiKey: unstructuredKey } : {}),
-              ...(typeof unstructuredConfig.timeoutMs === 'number'
-                ? { timeoutMs: unstructuredConfig.timeoutMs }
-                : {}),
-            },
-          }
-        : {}),
-    }),
-  });
-  deps.folderRagKey = ragKey;
-  return deps.folderRag;
-}
-
-export function hookEventForAgentEvent(
-  event: AgentEvent,
-): import('@piwin/contracts').HookEventName | null {
-  if (event.type === 'session/started') {
-    return 'agent_start';
-  }
-  if (event.type === 'session/ended') {
-    return 'agent_end';
-  }
-  if (event.type === 'message/start' && event.role === 'user') {
-    return 'turn_start';
-  }
-  if (event.type === 'tool/end') {
-    return 'tool_execution_end';
-  }
-  return null;
+  return entry.getFolderRag(deps);
 }
 
 export function isForegroundSessionTurn(
@@ -223,13 +81,12 @@ export function notifyForegroundSessionTurnTerminal(
   if (run.status !== 'completed' && run.status !== 'cancelled' && run.status !== 'failed') {
     return;
   }
-  void dispatchTurnEndHook(deps, run.sessionId, run.runId).catch((error: unknown) => {
-    deps.push({
-      type: 'host/log',
-      level: 'warn',
-      message: `turn_end hook failed: ${formatError(error)}`,
-    });
-  });
+  const automationEntry = deps.moduleLoader
+    ? deps.moduleLoader.getEntrySync('automation')
+    : !deps.featureModules || deps.featureModules.isEffective('automation')
+      ? getBundledModuleEntrySync('automation')
+      : null;
+  automationEntry?.onForegroundTurnTerminal?.(deps, run);
   const outcome = run.status;
   void deps.sessionContextCoordinator
     ?.noteRunTerminal({ sessionId: run.sessionId, runId: run.runId, outcome })
@@ -242,65 +99,27 @@ export function notifyForegroundSessionTurnTerminal(
     });
 }
 
-export async function dispatchTurnEndHook(
-  deps: HostRuntimeKernel,
-  sessionId: string,
-  runId: string,
-): Promise<void> {
-  if (deps.turnEndHooksFired.has(runId)) {
-    return;
-  }
-  deps.turnEndHooksFired.add(runId);
-  await dispatchNamedHook(deps, sessionId, 'turn_end');
-}
-
-async function dispatchNamedHook(
-  deps: HostRuntimeKernel,
-  sessionId: string,
-  hookEvent: import('@piwin/contracts').HookEventName,
-  toolName?: string,
-): Promise<void> {
-  const rootDir = getPiwinRoot(deps.options.piwinRoot);
-  const config = await loadPiwinConfig(rootDir);
-  if (config.automation?.enabled !== true || config.automation?.hooksEnabled !== true) {
-    return;
-  }
-  const hooksDocument = await loadHooks(getHooksStorePath(rootDir));
-  if (hooksDocument.hooks.length === 0) {
-    return;
-  }
-  const projectPath = deps.sessionProjects.get(sessionId);
-  const results = await runMatchingHooks(hooksDocument.hooks, {
-    sessionId,
-    event: hookEvent,
-    ...(projectPath ? { projectPath } : {}),
-    ...(toolName ? { toolName } : {}),
-  });
-  for (const result of results) {
-    deps.push({
-      type: 'host/log',
-      level: result.ok ? 'info' : 'warn',
-      message: result.ok
-        ? `hook ${result.hookId} ok (${hookEvent})`
-        : `hook ${result.hookId} failed: ${result.message ?? 'error'}`,
-    });
-  }
-}
-
 /**
  * Maps normalized AgentEvent → CE-HOOK events and runs matching hooks.
  * Failures are logged only; they never fail the original agent turn.
  */
+export function hookEventForAgentEvent(
+  event: AgentEvent,
+): import('@piwin/contracts').HookEventName | null {
+  if (event.type === 'session/started') return 'agent_start';
+  if (event.type === 'session/ended') return 'agent_end';
+  if (event.type === 'message/start' && event.role === 'user') return 'turn_start';
+  if (event.type === 'tool/end') return 'tool_execution_end';
+  return null;
+}
+
 export async function dispatchHooksForAgentEvent(
   deps: HostRuntimeKernel,
   sessionId: string,
   event: AgentEvent,
 ): Promise<void> {
-  const hookEvent = hookEventForAgentEvent(event);
-  if (!hookEvent) {
-    return;
-  }
-  await dispatchNamedHook(deps, sessionId, hookEvent);
+  const entry = await deps.moduleLoader.loadEntry('automation');
+  await entry?.dispatchHooksForAgentEvent?.(deps, sessionId, event);
 }
 
 export async function runCronJob(
@@ -310,69 +129,11 @@ export async function runCronJob(
   ok: boolean;
   message?: string;
 }> {
-  const rootDir = getPiwinRoot(deps.options.piwinRoot);
-  const config = await loadPiwinConfig(rootDir);
-  if (config.automation?.enabled !== true) {
-    return { ok: false, message: 'automation disabled (config.automation.enabled)' };
+  const entry = await deps.moduleLoader.loadEntry('automation');
+  if (!entry?.runCronJob) {
+    return { ok: false, message: 'Optional module "automation" is not active.' };
   }
-  if (config.automation?.cronEnabled !== true) {
-    return { ok: false, message: 'cron disabled (config.automation.cronEnabled)' };
-  }
-  if (job.enabled !== true) {
-    return { ok: false, message: `job ${job.id} is disabled` };
-  }
-  const now = new Date().toISOString();
-  let promptSessionId: string | undefined;
-  try {
-    if (job.type === 'prompt') {
-      const projectPath = job.projectPath;
-      if (!projectPath) {
-        throw new Error('prompt cron requires projectPath');
-      }
-      const text = job.promptText?.trim() || job.name;
-      const session = await deps.createSession({
-        projectPath,
-        sessionName: `cron-${job.id.slice(0, 8)}`,
-      });
-      promptSessionId = session.id;
-      await deps.bindSession(session, projectPath, `cron-${job.id.slice(0, 8)}`, {
-        kind: 'main',
-        depth: 0,
-      });
-      await session.prompt({ text: `[cron:${job.id}] ${text}` });
-      const updated = {
-        ...job,
-        lastRunAt: now,
-        lastStatus: 'ok' as const,
-      };
-      delete (updated as { lastError?: string }).lastError;
-      await upsertCronJob(getCronStorePath(rootDir), updated);
-      deps.push({ type: 'automation/cron_finished', jobId: job.id, ok: true });
-      return { ok: true, message: `prompt session ${session.id}` };
-    }
-    throw new Error(`cron type ${job.type} not enabled in this slice`);
-  } catch (error) {
-    if (promptSessionId !== undefined) {
-      await deps
-        .disposeLiveSession(promptSessionId)
-        .catch(logRollbackFailure('dispose-live-session', promptSessionId));
-    }
-    const message = formatError(error);
-    const updated = {
-      ...job,
-      lastRunAt: now,
-      lastStatus: 'error' as const,
-      lastError: message,
-    };
-    await upsertCronJob(getCronStorePath(rootDir), updated);
-    deps.push({
-      type: 'automation/cron_finished',
-      jobId: job.id,
-      ok: false,
-      message,
-    });
-    return { ok: false, message };
-  }
+  return entry.runCronJob(deps, job);
 }
 
 export function createAgentWorkerSupervisor(deps: HostRuntimeKernel): AgentWorkerSupervisor {
@@ -594,22 +355,10 @@ export function isRpcWorkerMode(deps: HostRuntimeKernel): boolean {
   return deps.host.mode === 'rpc';
 }
 
-export function ensurePetStateStore(deps: HostRuntimeKernel): Promise<PetStateStore> {
-  if (deps.petStateStoreInit) return deps.petStateStoreInit;
-  deps.petStateStoreInit = (async () => {
-    const root = getPiwinRoot(deps.options.piwinRoot);
-    let base: PetRuntimeSnapshot;
-    try {
-      base = await getActivePet(root, 'idle');
-    } catch {
-      base = fallbackPetSnapshot();
-    }
-    const store = createPetStateStore({ basePet: base });
-    store.subscribe((snapshot) => {
-      deps.push({ type: 'pet/state', pet: snapshot.pet });
-    });
-    deps.petStateStore = store;
-    return store;
-  })();
-  return deps.petStateStoreInit;
+export async function ensurePetStateStore(deps: HostRuntimeKernel): Promise<PetStateStore> {
+  const entry = await deps.moduleLoader.loadEntry('personalization');
+  if (!entry?.ensurePetStateStore) {
+    throw new Error('Optional module "personalization" is not active.');
+  }
+  return entry.ensurePetStateStore(deps);
 }

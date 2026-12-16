@@ -398,7 +398,9 @@
   overflow: hidden;
   border: 1px solid var(--line-1);
   background: color-mix(in srgb, var(--surface-2) 60%, transparent);
-  transition: all var(--t-1) var(--ease-out);
+  content-visibility: auto;
+  contain-intrinsic-size: 260px 260px;
+  transition: border-color var(--t-1) var(--ease-out), background-color var(--t-1) var(--ease-out), transform var(--t-1) var(--ease-out), box-shadow var(--t-1) var(--ease-out);
 }
 
 .lib-card:hover {
@@ -858,7 +860,9 @@
   border-radius: 14px;
   border: 1px solid var(--line-1);
   background: color-mix(in srgb, var(--surface-2) 60%, transparent);
-  transition: all var(--t-1) var(--ease-out);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+  transition: border-color var(--t-1) var(--ease-out), background-color var(--t-1) var(--ease-out);
 }
 
 .lib-row-card:hover {

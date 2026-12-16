@@ -60,6 +60,8 @@ export type ToolCardUi = {
   toolCallId: string;
   toolName: string;
   status: 'running' | 'done' | 'error';
+  /** Client-side result delivery gap; not evidence of the command's exit status. */
+  missingResult?: 'interrupted' | 'unconfirmed';
   output: string;
   /** Internal incremental UTF-8 accounting; omitted by legacy test fixtures. */
   outputRetainedBytes?: number;
@@ -256,6 +258,8 @@ export type CompactionActivityPhase = 'running' | 'succeeded' | 'failed' | 'canc
 /** Transcript-bound projection of one context compaction operation. */
 export type CompactionActivityUi = {
   operationId: string;
+  /** Only compare wire identities, never a synthesized UI key. */
+  hostOperationId?: string;
   phase: CompactionActivityPhase;
   reason: CompactionReason;
   anchorMessageId: string | null;

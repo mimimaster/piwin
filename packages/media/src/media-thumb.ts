@@ -26,6 +26,7 @@ import {
 
 const THUMB_WRITE_CONCURRENCY = 2;
 const LEGACY_THUMB_SUFFIX = '.thumb.webp';
+const inFlightBackgroundWarms = new Set<string>();
 
 export function mediaThumbPath(
   sessionDir: string,
@@ -129,6 +130,62 @@ export async function deleteMediaThumb(
   }
 }
 
+async function findExistingThumb(
+  mediaRoot: string,
+  sessionDir: string,
+  assetId: string,
+): Promise<string | null> {
+  const root = resolve(mediaRoot);
+  // Prefer standard (384) edge over dense (256), matching prior return priority.
+  const orderedEdges = [...MEDIA_THUMB_EDGES].sort((left, right) => right - left);
+  for (const edge of orderedEdges) {
+    const thumbPath = mediaThumbPath(sessionDir, assetId, edge);
+    try {
+      assertInsideMediaRoot(root, thumbPath);
+      await access(thumbPath);
+      return thumbPath;
+    } catch {
+      // Try next edge.
+    }
+  }
+  return null;
+}
+
+function scheduleBackgroundThumbWarm(
+  options: Pick<MediaServiceOptions, 'mediaRoot'>,
+  missing: ReadonlyArray<{ sessionDir: string; assetId: string; sourcePath: string }>,
+): void {
+  const pending = missing.filter((entry) => !inFlightBackgroundWarms.has(entry.sourcePath));
+  if (pending.length === 0) return;
+  for (const entry of pending) {
+    inFlightBackgroundWarms.add(entry.sourcePath);
+  }
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    while (cursor < pending.length) {
+      const entry = pending[cursor];
+      cursor += 1;
+      if (!entry) continue;
+      try {
+        await Promise.all(
+          MEDIA_THUMB_EDGES.map((edge) =>
+            ensureMediaThumb(options, {
+              sessionDir: entry.sessionDir,
+              assetId: entry.assetId,
+              sourcePath: entry.sourcePath,
+              edge,
+            }),
+          ),
+        );
+      } finally {
+        inFlightBackgroundWarms.delete(entry.sourcePath);
+      }
+    }
+  };
+  const workers = Math.min(THUMB_WRITE_CONCURRENCY, pending.length);
+  void Promise.all(Array.from({ length: workers }, () => worker()));
+}
+
 export async function attachLibraryThumbs(
   options: Pick<MediaServiceOptions, 'mediaRoot'>,
   items: MediaLibraryItem[],
@@ -136,36 +193,25 @@ export async function attachLibraryThumbs(
   if (items.length === 0) {
     return items;
   }
-  const attached = items.slice();
-  let cursor = 0;
-  const worker = async (): Promise<void> => {
-    while (cursor < attached.length) {
-      const index = cursor;
-      cursor += 1;
-      const item = attached[index];
-      if (!item || item.kind !== 'image' || !item.absolutePath) {
-        continue;
+  const missing: Array<{ sessionDir: string; assetId: string; sourcePath: string }> = [];
+  const attached = await Promise.all(
+    items.map(async (item) => {
+      if (item.kind !== 'image' || !item.absolutePath) {
+        return item;
       }
       const sourcePath = item.absolutePath;
       const sessionDir = resolve(sourcePath, '..');
-      const [dense, standard] = await Promise.all(
-        MEDIA_THUMB_EDGES.map((edge) =>
-          ensureMediaThumb(options, {
-            sessionDir,
-            assetId: item.assetId,
-            sourcePath,
-            edge,
-          }),
-        ),
-      );
-      const thumbPath = standard ?? dense;
-      if (thumbPath) {
-        attached[index] = { ...item, thumbAbsolutePath: thumbPath, hasThumb: true };
+      const existingThumb = await findExistingThumb(options.mediaRoot, sessionDir, item.assetId);
+      if (existingThumb) {
+        return { ...item, thumbAbsolutePath: existingThumb, hasThumb: true };
       }
-    }
-  };
-  const workers = Math.min(THUMB_WRITE_CONCURRENCY, attached.length);
-  await Promise.all(Array.from({ length: workers }, () => worker()));
+      missing.push({ sessionDir, assetId: item.assetId, sourcePath });
+      return item;
+    }),
+  );
+  if (missing.length > 0) {
+    scheduleBackgroundThumbWarm(options, missing);
+  }
   return attached;
 }
 

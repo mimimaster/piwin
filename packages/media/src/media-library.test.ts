@@ -255,4 +255,43 @@ describe('listMediaLibrary', () => {
     const listed = await listMediaLibrary({ mediaRoot }, { kind: 'image' });
     expect(listed.total).toBe(0);
   });
+
+  it('refreshes cached session listings after sidecar updates and deletes', async () => {
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'piwin-media-lib-cache-'));
+    const asset = await saveMediaAsset(
+      { mediaRoot, maxPasteBytes: 1024, allowedMimeTypes: ['image/png'] },
+      {
+        sessionId: 'sess-1',
+        bytes: new Uint8Array([137, 80, 78, 71, 42]),
+        mimeType: 'image/png',
+        source: 'generated',
+      },
+    );
+    await writeMediaLibraryMeta({ mediaRoot }, 'sess-1', asset.id, {
+      source: 'generated',
+      kind: 'image',
+      createdAt: asset.createdAt,
+      prompt: 'initial prompt',
+    });
+
+    const first = await listMediaLibrary({ mediaRoot }, { kind: 'image' });
+    expect(first.total).toBe(1);
+    expect(first.items[0]?.prompt).toBe('initial prompt');
+
+    // In-place sidecar update must invalidate the cached session entry.
+    await writeMediaLibraryMeta({ mediaRoot }, 'sess-1', asset.id, {
+      source: 'generated',
+      kind: 'image',
+      createdAt: asset.createdAt,
+      prompt: 'updated prompt',
+    });
+    const updated = await listMediaLibrary({ mediaRoot }, { kind: 'image' });
+    expect(updated.items[0]?.prompt).toBe('updated prompt');
+
+    expect(await deleteMediaAsset({ mediaRoot }, { sessionId: 'sess-1', assetId: asset.id })).toBe(
+      true,
+    );
+    const afterDelete = await listMediaLibrary({ mediaRoot }, { kind: 'image' });
+    expect(afterDelete.total).toBe(0);
+  });
 });

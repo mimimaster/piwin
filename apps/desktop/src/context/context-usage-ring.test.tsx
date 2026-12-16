@@ -263,6 +263,24 @@ describe('ContextUsageRing', () => {
     expect(queryPopover()).toBeNull();
   });
 
+  it('labels stale occupancy after compact instead of showing the old bar', () => {
+    const view = selectContextRingView({
+      telemetry: {
+        ...createInitialContextTelemetryState(),
+        selectedSessionId: eligibleSnapshot.sessionId,
+        capabilitySupported: true,
+        displayed: eligibleSnapshot,
+        compactionGap: { boundary: 'compact:40000:6500', previousVersion: eligibleSnapshot.contextVersion },
+      },
+      locale: 'zh-CN',
+    });
+    render({ view, variant: 'bar' }, root);
+    const bar = document.querySelector('[data-testid="context-usage-bar"]');
+    expect(bar?.textContent).toContain('已压缩，用量待更新');
+    expect(bar?.getAttribute('aria-label')).toContain('已压缩');
+    expect(bar?.querySelector('.context-usage-bar-percent')).toBeNull();
+  });
+
   it('renders the status-bar variant as a thin bar with numbers and the same popover', () => {
     render({ view: capableView(eligibleSnapshot), variant: 'bar' }, root);
     const bar = document.querySelector<HTMLButtonElement>('[data-testid="context-usage-bar"]');

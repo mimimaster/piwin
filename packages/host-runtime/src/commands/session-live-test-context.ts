@@ -127,7 +127,7 @@ export function createControlContext(
     sideChatSnapshotInjectedVersions: new Map(),
     orchestrationSchemeInjectedKeys: new Map(),
     pendingBranchCalibrationBySession: new Map(),
-    compactExportOperations: new Map(),
+    compactionOperations: new Map(),
     stopProcessesForSession: async (): Promise<void> => {
       if (cleanupDelayMs > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, cleanupDelayMs));

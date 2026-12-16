@@ -23,6 +23,7 @@ export type RightPanelPlusMenuProps = {
   locale: DesktopLocale;
   onSelect: (kind: RightPanelToolKind) => void;
   active?: boolean;
+  availableModules?: ReadonlySet<import('@piwin/contracts').FeatureModuleId>;
 };
 
 export function RightPanelPlusMenu(props: RightPanelPlusMenuProps): ReactElement {
@@ -60,7 +61,9 @@ export function RightPanelPlusMenu(props: RightPanelPlusMenuProps): ReactElement
       <DropdownMenuLabel className="right-panel-plus-caption muted">
         {props.locale === 'zh-CN' ? '打开' : 'Open'}
       </DropdownMenuLabel>
-      {SECTION_META.filter((entry) => isPlusMenuSection(entry)).map((tab) => {
+      {SECTION_META.filter((entry) =>
+        isPlusMenuSection(entry, props.availableModules),
+      ).map((tab) => {
         const labelText = sectionLabel(tab.id, props.locale);
         return (
           <DropdownMenuItem

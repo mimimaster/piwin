@@ -16,7 +16,7 @@ import {
   parseAcceptedAt,
   parseEventTime,
 } from './chat-reducer-transcript';
-import { settleStreamingAssistants } from './chat-reducer-tools';
+import { settleMissingShellResults, settleStreamingAssistants } from './chat-reducer-tools';
 import { mergeIdleLoop } from '../run-activity/run-idle-loop-merge';
 import { putRecordLru } from '../platform/record-budget';
 import {
@@ -57,6 +57,8 @@ export function applyRunRecord(
   isTerminalEvent: boolean,
 ): ChatUiState {
   const previousRecord = state.runRecordsById[run.runId];
+  if (isTerminalEvent && run.revision !== undefined && previousRecord?.revision !== undefined &&
+      run.revision < previousRecord.revision) return state;
   if (previousRecord !== undefined && !isTerminalEvent) {
     const sameOrOlderRevision =
       (run.revision !== undefined &&
@@ -221,6 +223,11 @@ export function applyRunRecord(
       run.failure === undefined ? undefined : { failure: run.failure },
     );
   }
+  messages = settleMissingShellResults(
+    messages,
+    run.runId,
+    outcome === 'completed' ? 'unconfirmed' : 'interrupted',
+  );
   // A lost message/end must not outlive its run. Untagged rows can only belong
   // to the run that just ended; failure stamping above already picked its row.
   // Empty rows stay open: they catch same-run deltas racing past the terminal.
@@ -612,6 +619,9 @@ export function reduceChatRun(state: ChatUiState, action: ChatUiRunAction): Chat
       }
       return {
         ...state,
+        messages: state.activeRunId
+          ? settleMissingShellResults(state.messages, state.activeRunId, 'unconfirmed')
+          : state.messages,
         runPhase: 'idle',
         streaming: false,
         activeRunId: null,

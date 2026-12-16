@@ -27,6 +27,10 @@ export type LocalFileActionsContextValue = {
    * search answers; the caller decides what an empty answer means.
    */
   resolveProjectFile: (query: ProjectFileLookup) => Promise<ProjectFileResolution>;
+  /** Local Host config root (`~/.piwin`), omitted on remote Hosts. */
+  piwinRoot?: string | undefined;
+  /** Currently active session id, used to map logical `plans/<sessionId>.md` chips to disk. */
+  activeSessionId?: string | undefined;
 };
 
 export function createProjectFileResolver(input: {
@@ -89,17 +93,22 @@ export function createHostLocalFileBytesReader(
 
 export function LocalFileActionsProvider(props: {
   request: (command: HostCommand) => Promise<HostResponse>;
+  piwinRoot?: string | null | undefined;
+  activeSessionId?: string | null | undefined;
   children: ReactNode;
 }): ReactElement {
+  const { request, piwinRoot, activeSessionId, children } = props;
   const value = useMemo<LocalFileActionsContextValue>(() => {
-    const readBytes = createHostLocalFileBytesReader(props.request);
+    const readBytes = createHostLocalFileBytesReader(request);
     return {
       saveAs: (absolutePath) => saveLocalFileAs(absolutePath, { readBytes }),
-      resolveProjectFile: createProjectFileResolver({ request: props.request }),
+      resolveProjectFile: createProjectFileResolver({ request }),
+      ...(piwinRoot ? { piwinRoot } : {}),
+      ...(activeSessionId ? { activeSessionId } : {}),
     };
-  }, [props.request]);
+  }, [activeSessionId, piwinRoot, request]);
 
   return (
-    <LocalFileActionsContext.Provider value={value}>{props.children}</LocalFileActionsContext.Provider>
+    <LocalFileActionsContext.Provider value={value}>{children}</LocalFileActionsContext.Provider>
   );
 }

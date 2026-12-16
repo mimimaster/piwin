@@ -72,10 +72,10 @@ export function FlashcardsLibraryStage(props: FlashcardsLibraryStageProps): Reac
 
           {/* 3 Distillation Pathways Bento */}
           <div className="distill-pathway-grid">
-            {/* Pathway 1: From LLM-Wiki */}
-            <div
+            {/* Source-backed cards require an active Knowledge module. */}
+            {props.onGoToWiki ? <div
               className="pathway-card"
-              onClick={props.onGoToWiki ?? props.onGoToDocuments}
+              onClick={props.onGoToWiki}
               role="button"
               tabIndex={0}
               data-testid="flashcards-pathway-wiki"
@@ -94,10 +94,9 @@ export function FlashcardsLibraryStage(props: FlashcardsLibraryStageProps): Reac
                 <span>{t('Browse wiki concepts', '浏览已收录词条出卡')}</span>
                 <span>→</span>
               </div>
-            </div>
+            </div> : null}
 
-            {/* Pathway 2: From Source Documents */}
-            <div
+            {props.onGoToDocuments ? <div
               className="pathway-card"
               onClick={props.onGoToDocuments}
               role="button"
@@ -118,7 +117,7 @@ export function FlashcardsLibraryStage(props: FlashcardsLibraryStageProps): Reac
                 <span>{t('Produce cards from docs', '从文档出卡')}</span>
                 <span>→</span>
               </div>
-            </div>
+            </div> : null}
 
             {/* Pathway 3: Manual Card */}
             <div

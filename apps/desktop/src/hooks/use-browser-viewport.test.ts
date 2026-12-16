@@ -44,6 +44,17 @@ describe('createBrowserViewportFollowController', () => {
     expect(send).toHaveBeenCalledWith({ width: 900, height: 700 }, false);
   });
 
+  it('combines mount measurement and focus claim, and ignores a refusal after parking', async () => {
+    const onRejected = vi.fn();
+    const send = vi.fn(async () => ({ success: false }));
+    const follow = createBrowserViewportFollowController({ send, onRejected });
+    follow.observe({ width: 900, height: 700 }, true);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ width: 900, height: 700 }, true);
+    follow.dispose();
+    await Promise.resolve();
+    expect(onRejected).not.toHaveBeenCalled();
+  });
+
   it('collapses churn during an in-flight resize into the latest size', async () => {
     const first = deferred();
     const send = vi

@@ -201,8 +201,8 @@ export function MediaLibraryWorkspace(props: MediaLibraryWorkspaceProps): ReactE
       next = next.filter((item) => item.model === modelFilter);
     }
     next.sort((left, right) => {
-      const delta = Date.parse(left.createdAt) - Date.parse(right.createdAt);
-      return sortDir === 'newest' ? -delta : delta;
+      const cmp = left.createdAt.localeCompare(right.createdAt);
+      return sortDir === 'newest' ? -cmp : cmp;
     });
     return next;
   }, [library.items, kind, favorites, modelFilter, sortDir, pendingDeleteKeys]);
@@ -262,7 +262,7 @@ export function MediaLibraryWorkspace(props: MediaLibraryWorkspaceProps): ReactE
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [library.hasMore, library.loadMore, visibleItems.length]);
+  }, [library.hasMore, library.loadMore]);
 
   // Keyboard shortcut support
   useEffect(() => {

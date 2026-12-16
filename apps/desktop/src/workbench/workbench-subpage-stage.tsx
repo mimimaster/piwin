@@ -4,11 +4,17 @@ import type {
   HostPush,
   HostResponse,
   HostServerMessage,
+  HostStatusData,
   KnowledgeCitation,
   MediaLibraryItem,
 } from '@piwin/contracts';
 import type { HostRequestOptions } from '@piwin/host-client';
 import type { DesktopLocale } from '../i18n/desktop-locale';
+import {
+  getFeatureModuleState,
+  isFeatureModuleAvailable,
+} from '../modules/feature-module-availability';
+import { ModuleUnavailableView } from '../modules/ModuleUnavailableView';
 import {
   DeferredKnowledgeWorkspaceView,
   DeferredLibraryWorkspaceView,
@@ -36,6 +42,7 @@ export type WorkbenchSubpageStageProps = {
   onConfigureEmbedding?: (() => void) | undefined;
   /** Marketplace → Settings → Extensions, where MCP servers are configured. */
   onOpenMcpSettings?: (() => void) | undefined;
+  onOpenModules?: (() => void) | undefined;
   subscribePush?: (listener: (push: HostPush) => void) => () => void;
   subscribeKnowledgePush?: (listener: (push: HostPush) => void) => () => void;
   subscribeConnected?: (listener: (connected: boolean) => void) => () => void;
@@ -52,6 +59,8 @@ export type WorkbenchSubpageStageProps = {
   onOpenIngest?: (folderPath: string) => void;
   onUseKnowledgeInChat?: (baseId: string) => void;
   onOpenKnowledgeCitation?: (citation: KnowledgeCitation) => void;
+  /** ADR 0106: Host status used to gate optional module subpages without mounting them. */
+  hostStatus?: HostStatusData | null | undefined;
 };
 
 /**
@@ -68,6 +77,17 @@ export function WorkbenchSubpageStage(props: WorkbenchSubpageStageProps): ReactE
     props.activeSubPage === 'images' ||
     props.activeSubPage === 'videos'
   ) {
+    if (!isFeatureModuleAvailable(props.hostStatus, 'creative')) {
+      return (
+        <ModuleUnavailableView
+          moduleId="creative"
+          moduleState={getFeatureModuleState(props.hostStatus, 'creative')}
+          locale={props.locale}
+          onBack={props.onClose}
+          onOpenModules={props.onOpenModules}
+        />
+      );
+    }
     return (
       <DeferredSurfaceBoundary label={props.locale === 'en' ? 'Library' : '资料库'}>
         <DeferredLibraryWorkspaceView
@@ -88,6 +108,34 @@ export function WorkbenchSubpageStage(props: WorkbenchSubpageStageProps): ReactE
   }
 
   if (props.activeSubPage === 'flashcards' || props.activeSubPage === 'knowledge') {
+    const knowledgeAvail = isFeatureModuleAvailable(props.hostStatus, 'knowledge');
+    const studyAvail = isFeatureModuleAvailable(props.hostStatus, 'study');
+    if (props.activeSubPage === 'flashcards' && !studyAvail) {
+      return (
+        <ModuleUnavailableView
+          moduleId="study"
+          moduleState={getFeatureModuleState(props.hostStatus, 'study')}
+          locale={props.locale}
+          onBack={props.onClose}
+          onOpenModules={props.onOpenModules}
+        />
+      );
+    }
+    if (
+      !knowledgeAvail &&
+      ((props.activeSubPage === 'knowledge' && !studyAvail) ||
+        (props.activeSubPage === 'flashcards' && props.flashcardsEntry === 'produce'))
+    ) {
+      return (
+        <ModuleUnavailableView
+          moduleId="knowledge"
+          moduleState={getFeatureModuleState(props.hostStatus, 'knowledge')}
+          locale={props.locale}
+          onBack={props.onClose}
+          onOpenModules={props.onOpenModules}
+        />
+      );
+    }
     const initialTab =
       props.activeSubPage === 'flashcards' && props.flashcardsEntry !== 'produce'
         ? 'flashcards'

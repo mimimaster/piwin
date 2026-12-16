@@ -478,6 +478,22 @@ describe('KnowledgeWorkspaceView', () => {
     expect(container.querySelector('[data-testid="knowledge-materials"]')).not.toBeNull();
   });
 
+  it('opens working Study in a Standard profile where only Flashcards is installed', async () => {
+    const props = await render({ knowledgeSupported: false, hasStudyCapability: () => true });
+    expect(container.querySelector('[data-testid="flashcards-study-view"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="knowledge-host-too-old"]')).toBeNull();
+    expect(container.querySelector('[data-testid="knowledge-section-materials"]')).toBeNull();
+    expect(container.querySelector('[data-testid="flashcards-goto-docs"]')).toBeNull();
+    expect(container.querySelector('[data-testid="flashcards-pathway-wiki"]')).toBeNull();
+    expect(props.request).toHaveBeenCalledWith(expect.objectContaining({ type: 'flashcards/list' }));
+  });
+
+  it('hides Study without reading its catalog when only Knowledge is installed', async () => {
+    const props = await render({ hasStudyCapability: () => false });
+    expect(container.querySelector('[data-testid="knowledge-section-flashcards"]')).toBeNull();
+    expect(props.request).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'flashcards/study/catalog' }));
+  });
+
   it('explains an old Host instead of listing nothing', async () => {
     const props = await render({ knowledgeSupported: false });
     expect(container.querySelector('[data-testid="knowledge-host-too-old"]')).not.toBeNull();

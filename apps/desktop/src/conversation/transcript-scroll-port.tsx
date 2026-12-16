@@ -24,6 +24,8 @@ export type TranscriptScrollPort = {
   registerMessageScroller: (scroller: TranscriptMessageScroller) => () => void;
   /** The virtualized list restores a paging anchor, mounting its row if needed. */
   registerReadingAnchorRestorer: (restorer: TranscriptReadingAnchorRestorer) => () => void;
+  /** Settle a local prepend even if it just changed the list to virtual mode. */
+  restoreReadingAnchor: TranscriptReadingAnchorRestorer;
   /** Bounded live-tail list reveals folded resident turns before Host paging runs. */
   registerOlderResidentRevealer: (revealer: TranscriptOlderResidentRevealer) => () => void;
   revealOlderResidentTurns: () => boolean;
@@ -53,6 +55,9 @@ export type TranscriptScrollPort = {
    */
   beginDeliberateJump: () => void;
 };
+
+/** Read pins are separate so detaching does not replace the scroll port and cancel paging. */
+export const TranscriptReadingSegmentsContext = createContext<ReadonlySet<string> | null>(null);
 
 const TranscriptScrollContext = createContext<TranscriptScrollPort | null>(null);
 
@@ -103,14 +108,17 @@ export function TranscriptScrollProvider(props: {
     };
   }, []);
 
-  const readingAnchorRestorerRef = props.readingAnchorRestorerRef;
+  const localRestorerRef = useRef<TranscriptReadingAnchorRestorer | null>(null);
+  const readingAnchorRestorerRef = props.readingAnchorRestorerRef ?? localRestorerRef;
+  const restoreReadingAnchor = useCallback<TranscriptReadingAnchorRestorer>(
+    (anchor) => readingAnchorRestorerRef.current?.(anchor) ?? false,
+    [readingAnchorRestorerRef],
+  );
   const registerReadingAnchorRestorer = useCallback(
     (restorer: TranscriptReadingAnchorRestorer) => {
-      if (readingAnchorRestorerRef) {
-        readingAnchorRestorerRef.current = restorer;
-      }
+      readingAnchorRestorerRef.current = restorer;
       return () => {
-        if (readingAnchorRestorerRef?.current === restorer) {
+        if (readingAnchorRestorerRef.current === restorer) {
           readingAnchorRestorerRef.current = null;
         }
       };
@@ -175,6 +183,7 @@ export function TranscriptScrollProvider(props: {
       scrollElement,
       registerMessageScroller,
       registerReadingAnchorRestorer,
+      restoreReadingAnchor,
       registerOlderResidentRevealer,
       revealOlderResidentTurns,
       scrollToMessage,
@@ -191,6 +200,7 @@ export function TranscriptScrollProvider(props: {
       scrollElement,
       registerMessageScroller,
       registerReadingAnchorRestorer,
+      restoreReadingAnchor,
       registerOlderResidentRevealer,
       revealOlderResidentTurns,
       scrollToMessage,

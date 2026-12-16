@@ -74,7 +74,7 @@ export function shouldSendFollowResize(
 }
 
 export type BrowserViewportFollowController = {
-  observe(size: BrowserViewportSize | undefined): void;
+  observe(size: BrowserViewportSize | undefined, claim?: boolean): void;
   /**
    * Take over the shared follow viewport with the last observed panel box —
    * this window gained focus, or the user asked for it.
@@ -173,6 +173,7 @@ export function createBrowserViewportFollowController(
     sending = true;
     try {
       const response = await options.send(next, claim);
+      if (disposed) return;
       if (isFollowOwnedElsewhere(response)) {
         // Not stale, just not ours: forget the size so a later observe of the
         // same box is not deduplicated away after this window takes over.
@@ -194,6 +195,7 @@ export function createBrowserViewportFollowController(
         options.onAccepted?.();
       }
     } catch {
+      if (disposed) return;
       // Keep the previous accepted size and the pending size; the panel must
       // know the viewport is stale instead of stretching the stale frame.
       if (!refused) {
@@ -212,12 +214,13 @@ export function createBrowserViewportFollowController(
   }
 
   return {
-    observe(size) {
+    observe(size, claim = false) {
       if (disposed || size === undefined) return;
       // A drag is a fresh intent: retry from a clean budget.
       retryAttempts = 0;
       observed = size;
       latest = size;
+      pendingClaim ||= claim;
       void flush();
     },
     refresh() {
@@ -310,9 +313,9 @@ export function useBrowserViewport(input: UseBrowserViewportInput): {
       },
     });
     controllerRef.current = follow;
-    follow.observe(resolveFollowViewportBox(element));
-    // Opening the panel in the window in front is itself the intent.
-    if (windowHasFocus()) follow.claim();
+    // Claim and measure together: two requests here used to fight the
+    // initial lease acquisition and duplicate the same viewport change.
+    follow.observe(resolveFollowViewportBox(element), windowHasFocus());
     const observer =
       typeof ResizeObserver === 'undefined'
         ? null
@@ -333,17 +336,19 @@ export function useBrowserViewport(input: UseBrowserViewportInput): {
       follow.dispose();
       if (controllerRef.current === follow) controllerRef.current = null;
     };
-  }, [input.enabled, input.containerRef]);
+  }, [input.enabled, input.containerRef, input.leaseId]);
 
-  // A lease that arrives after mount, or a driver that went away (its window
-  // closed): pick the follow viewport back up without waiting for a focus.
+  // Only reclaim on an actual driver loss. Initial lease acquisition has
+  // already sent its measured box in the effect above.
   // Only in follow mode — an agent-pinned viewport also has no driver and
   // must not be overridden by a mirror.
   const hostMode = input.hostViewport?.mode;
   const driver = input.hostViewport?.followLeaseId;
+  const previousDriver = useRef(driver);
   useEffect(() => {
-    if (!input.enabled || input.leaseId === undefined) return;
-    if (hostMode !== 'follow' || driver !== undefined) return;
+    const lostDriver = previousDriver.current !== undefined && driver === undefined;
+    previousDriver.current = driver;
+    if (!input.enabled || input.leaseId === undefined || !lostDriver || hostMode !== 'follow') return;
     if (windowHasFocus()) controllerRef.current?.claim();
     else controllerRef.current?.refresh();
   }, [input.enabled, input.leaseId, hostMode, driver]);

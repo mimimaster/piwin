@@ -4,7 +4,6 @@
  */
 
 import { formatError } from '@piwin/contracts';
-import { disposeBrowserSessions } from './host-browser-sessions.js';
 
 import { finalizeRunTranscriptArtifacts } from './transcript-stream-settler.js';
 
@@ -98,17 +97,19 @@ export async function disposeHostRuntime(deps: HostRuntimeKernel): Promise<void>
   }
   deps.backendUserInputPending = undefined;
   deps.extensionUiSurfaces.dispose();
-  deps.notesServices = null;
-  if (deps.folderRag) {
+  await deps.moduleLoader?.ensureLoaded().catch(() => undefined);
+  for (const entry of deps.moduleLoader?.getEffectiveEntriesSync() ?? []) {
+    if (!entry.dispose) continue;
     try {
-      deps.folderRag.close();
-    } catch {
-      // best-effort shutdown
+      await entry.dispose(deps);
+    } catch (error) {
+      if (error instanceof AggregateError) {
+        shutdownErrors.push(...error.errors);
+      } else {
+        shutdownErrors.push(error);
+      }
     }
-    deps.folderRag = null;
-    deps.folderRagKey = null;
   }
-  shutdownErrors.push(...(await disposeBrowserSessions(deps)));
   if (deps.jobController) {
     try {
       await deps.jobController.dispose();
@@ -197,23 +198,9 @@ export async function disposeHostRuntime(deps: HostRuntimeKernel): Promise<void>
   } catch (error) {
     shutdownErrors.push(error);
   }
-  // Adapter sessions release their own processes in `host.dispose()`, but the
-  // readiness/catalog control process is Host-owned and must not outlive us.
-  if (deps.agentCliService) {
-    try { await deps.agentCliService.dispose(); } catch (error) { shutdownErrors.push(error); }
-    deps.agentCliService = undefined;
-  }
   if (deps.hostTerminals) {
     try { await deps.hostTerminals.dispose(); } catch (error) { shutdownErrors.push(error); }
     deps.hostTerminals = undefined;
-  }
-  if (deps.externalAgents) {
-    try {
-      await deps.externalAgents.dispose();
-    } catch (error) {
-      shutdownErrors.push(error);
-    }
-    deps.externalAgents = undefined;
   }
   await Promise.all(
     residentSessionIds.map((sessionId) =>

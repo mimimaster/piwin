@@ -12,6 +12,9 @@ import {
   type SetStateAction,
 } from 'react';
 import {
+  FUSION_SCHEME_ID,
+  fusionExecutorSelection,
+  isFusionExecutorSelection,
   isJobActive,
   listOrchestrationSchemes,
   ORCHESTRATION_SCHEME_OFF_ID,
@@ -43,6 +46,7 @@ import { usePendingPermissionReconcile } from './use-pending-permission-reconcil
 import { shouldRefreshJobList } from '../composer/composer-activity-actions.js';
 import type { TerminalJobMonitorProps } from '../terminal/terminal-job-monitor';
 import { useJobs } from './use-jobs';
+import { useCompactionContextRecovery } from './use-compaction-context-recovery';
 import { useRunReconcile } from './use-run-reconcile';
 import { useSessionLineage } from './use-session-lineage';
 import { isSpeechConfigured, useWorkbenchPanelRequests } from './use-workbench-panel-requests';
@@ -240,6 +244,7 @@ export function useWorkbenchHostRuntime(args: UseWorkbenchHostRuntimeArgs) {
     ...(hostStatus?.piwinRoot ? { piwinRoot: hostStatus.piwinRoot } : {}),
     messages: state.messages,
   });
+  useCompactionContextRecovery(hostClient, state.contextTelemetry, dispatch);
   useRunReconcile({
     hostClient,
     dispatch,
@@ -266,6 +271,14 @@ export function useWorkbenchHostRuntime(args: UseWorkbenchHostRuntimeArgs) {
     hostReady: state.hostReady,
   });
 
+  const executorChoices = useMemo(() =>
+    (config ? buildEnabledModelOptions(config.providers) :
+      modelOptionsFromConfiguredModels(configuredChatModels.models)).flatMap((model) => {
+      const token = fusionExecutorSelection(model);
+      return token ? [{ token, label: model.label }] : [];
+    }),
+  [config, configuredChatModels.models]);
+
   const orchestrationSchemeOptions = useMemo(() => {
     const offOption = {
       id: ORCHESTRATION_SCHEME_OFF_ID,
@@ -287,6 +300,7 @@ export function useWorkbenchHostRuntime(args: UseWorkbenchHostRuntimeArgs) {
           name: scheme.name,
           description: scheme.description,
           source: scheme.source,
+          ...(scheme.id === FUSION_SCHEME_ID ? { executorChoices } : {}),
           ...(unpinnedDefaultRole ? { unpinnedDefaultRole } : {}),
         };
       }),
@@ -295,11 +309,13 @@ export function useWorkbenchHostRuntime(args: UseWorkbenchHostRuntimeArgs) {
     config?.subagents?.schemes,
     config?.subagents?.maxConcurrency,
     config?.subagents?.maxTasksPerRun,
+    executorChoices,
   ]);
 
   // ORCH §7.6: if the selected scheme was deleted from config, fall back to Off
   // before send so Desktop does not paint a bubble that Host will reject.
-  // Config arrives after first paint. Builtins are already in the empty-config
+  // Persisted Fusion pins are the exception: a missing model needs an explicit
+  // reset, not a silent switch to Freehand. Config arrives after first paint. Builtins are already in the empty-config
   // list; do not treat "config not loaded yet" as "scheme was deleted".
   useEffect(() => {
     if (!config) {
@@ -311,7 +327,7 @@ export function useWorkbenchHostRuntime(args: UseWorkbenchHostRuntimeArgs) {
     const stillAvailable = orchestrationSchemeOptions.some(
       (option) => option.id === orchestrationSchemeId,
     );
-    if (!stillAvailable) {
+    if (!stillAvailable && !isFusionExecutorSelection(orchestrationSchemeId)) {
       setOrchestrationSchemeId(ORCHESTRATION_SCHEME_OFF_ID);
     }
   }, [config, orchestrationSchemeId, orchestrationSchemeOptions, setOrchestrationSchemeId]);

@@ -115,6 +115,13 @@ export function mapCompactionEndEvent(
     }
   }
 
+  if (
+    endEvent.ok &&
+    Array.isArray(event.retainedRowKeys) &&
+    event.retainedRowKeys.every((key) => typeof key === 'string' && /^(u|[a-f0-9]{64})$/.test(key))
+  ) {
+    endEvent.retainedRowKeys = event.retainedRowKeys.slice(-1_024);
+  }
   const durationMs = readNumber(event.durationMs);
   if (durationMs !== undefined) {
     endEvent.durationMs = durationMs;

@@ -8,6 +8,7 @@ import {
   FUSION_SIDEKICK_ROLE,
   SUBAGENT_CAPABILITIES,
   formatFusionBriefEnvelope,
+  type ModelRef,
   type OrchestrationLeadReviewLimit,
   type ResolvedOrchestrationMember,
   type ResolvedOrchestrationScheme,
@@ -56,6 +57,8 @@ export type FusionStartTaskPatch = {
   leadReviewLimit?: OrchestrationLeadReviewLimit;
   capabilities: SubagentCapability[];
   continuationSessionId?: string;
+  /** Model that owns the retained transcript, for comparison with the prepared task. */
+  continuationModel?: ModelRef;
   continuationWorkspaceLease?: SubagentWorkspaceLease;
   /** The lane's frozen state; a shared writer slot must restore it first. */
   continuationRestore?: { baseCommit: string; tree: string };
@@ -179,9 +182,15 @@ export async function resolveFusionStartTaskPatch(input: {
   if (!input.resolveLane) return fields;
   const lane = await input.resolveLane(input.parentSessionId, { baseBranch: input.baseBranch });
   if (!lane) return fields;
+  const pin = input.scheme?.sessionExecutorModel;
+  if (pin && (lane.runtime.model?.providerId !== pin.providerId ||
+      lane.runtime.model.modelId !== pin.modelId)) {
+    throw new Error('Fusion executor changed. Apply or discard the previous executor candidate before starting a new one.');
+  }
   return {
     ...fields,
     continuationSessionId: lane.child.id,
+    ...(lane.runtime.model ? { continuationModel: lane.runtime.model } : {}),
     continuationWorkspaceLease: lane.continuationWorkspaceLease,
     ...(lane.continuationRestore ? { continuationRestore: lane.continuationRestore } : {}),
   };

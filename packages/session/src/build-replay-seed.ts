@@ -35,10 +35,19 @@ export function buildReplaySeedMessages(
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const source = rows[index];
     if (source === undefined) continue;
-    const seed = buildRowSeed(source);
+    let seed = buildRowSeed(source);
     if (seed === undefined) continue;
-    const cost = seedChars(seed);
-    if (usedChars + cost > maxChars) break;
+    let cost = seedChars(seed);
+    const remaining = maxChars - usedChars;
+    if (seed.native !== undefined && cost > remaining) {
+      // A single tool group can exceed the entire replay budget. Do not cut
+      // off the turn (including its user instruction) just because its raw
+      // native copy is too large, or replay a partial call/result group.
+      seed = buildOversizedNativeFallback(source.message, seed, remaining - 1);
+      if (seed === undefined) continue;
+      cost = seedChars(seed);
+    }
+    if (cost > remaining) break;
     usedChars += cost;
     if (seed.native !== undefined) nativeRowCount += 1;
     selected.unshift(seed);
@@ -86,6 +95,27 @@ function buildRowSeed(source: ReplaySeedSourceRow): SessionSeedMessage | undefin
   }
   if (text.trim().length === 0) return undefined;
   return { role, text, timestamp };
+}
+
+function buildOversizedNativeFallback(
+  message: SessionTranscriptMessage,
+  seed: SessionSeedMessage,
+  availableChars: number,
+): SessionSeedMessage | undefined {
+  const limit = Math.min(MAX_TEXT_CHARS_PER_MESSAGE, availableChars);
+  if (limit <= 0) return undefined;
+  // Use only the visible transcript rather than cutting arbitrary native
+  // JSON or tunneling omitted tool arguments into the model-facing text.
+  let text = seed.text.trim().slice(0, limit);
+  for (const tool of message.tools ?? []) {
+    if (text.length >= limit) break;
+    const label = `Tool ${tool.toolName} (${tool.status}) replay excerpt:\n`;
+    const prefix = text.length > 0 ? '\n\n' + label : label;
+    text += prefix.slice(0, limit - text.length);
+    text += tool.output.slice(0, limit - text.length);
+  }
+  if (text.trim().length === 0) return undefined;
+  return { role: seed.role, text, timestamp: seed.timestamp };
 }
 
 function seedChars(seed: SessionSeedMessage): number {

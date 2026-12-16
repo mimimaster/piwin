@@ -88,6 +88,95 @@ beforeEach(() => {
   launchMock.mockReset();
 });
 
+describe('browser activity and state delivery', () => {
+  it('announces the first explicit page read once per run, never passive reads or cancelled work', async () => {
+    installWorkingBrowser();
+    const session = createBrowserSession({ keepAlive: true });
+    const reasons: Array<string | undefined> = [];
+    session.subscribe((event) => {
+      if (event.type === 'browser/controller' && event.owner === 'agent') reasons.push(event.reason);
+    });
+    try {
+      await session.navigate('https://example.com', { actor: 'user' });
+      await session.snapshot();
+      await session.listTabs({ actor: 'user' });
+      const aborted = new AbortController();
+      aborted.abort();
+      await expect(session.snapshot({ actor: 'agent', signal: aborted.signal })).rejects.toThrow();
+      expect(reasons).toEqual([]);
+
+      const first = { actor: 'agent', runId: 'first' } as const;
+      await session.snapshot(first);
+      await session.listTabs(first);
+      await session.click('#next', first);
+      expect(reasons).toEqual(['agent-read']);
+      await session.releaseAgentControlIfHeldBy('first');
+      await session.find('Example', { actor: 'agent', runId: 'second' });
+      expect(reasons).toEqual(['agent-read', 'agent-read']);
+      await session.releaseAgentControlIfHeldBy('second');
+      expect(session.controllerState().owner).toBe('idle');
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('skips iframe churn, folds load bursts and fences stale document metadata', async () => {
+    const { page } = installWorkingBrowser();
+    const mainFrame = {};
+    Object.assign(page, { mainFrame: () => mainFrame });
+    const session = createBrowserSession({ keepAlive: true });
+    const titles: Array<string | undefined> = [];
+    session.subscribe((event) => { if (event.type === 'browser/state') titles.push(event.title); });
+    try {
+      await session.navigate('https://example.com', { actor: 'user' });
+      const navigate = page.on.mock.calls.find(([name]) => name === 'framenavigated')?.[1] as (arg: unknown) => void;
+      const load = page.on.mock.calls.find(([name]) => name === 'load')?.[1] as () => void;
+      titles.length = 0;
+      page.title.mockClear();
+      for (let i = 0; i < 12; i += 1) navigate({});
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(page.title).not.toHaveBeenCalled();
+      expect(titles).toEqual([]);
+      for (let i = 0; i < 10; i += 1) load();
+      await vi.waitFor(() => expect(titles).toEqual(['Example']));
+      expect(page.title).toHaveBeenCalledTimes(1);
+
+      const slow = deferred<string>();
+      page.title.mockReturnValueOnce(slow.promise).mockResolvedValue('Current');
+      load();
+      await vi.waitFor(() => expect(page.title).toHaveBeenCalledTimes(2));
+      navigate(mainFrame);
+      await vi.waitFor(() => expect(session.currentState().title).toBe('Current'));
+      slow.resolve('Stale');
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(titles).toEqual(['Example', 'Current']);
+      expect(session.currentState().title).toBe('Current');
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('ignores background main-frame navigation when validating the foreground document', async () => {
+    const { page, context } = installWorkingBrowser();
+    const main = {};
+    Object.assign(page, { mainFrame: () => main });
+    const extra = buildPage();
+    extra.context.mockReturnValue(context);
+    context.newPage.mockResolvedValue(extra);
+    const session = createBrowserSession({ keepAlive: true });
+    try {
+      await session.navigate('https://example.com', { actor: 'user' });
+      await session.newTab(undefined, { actor: 'user' });
+      const foreground = session.currentTarget();
+      const navigate = page.on.mock.calls.find(([name]) => name === 'framenavigated')?.[1] as (arg: unknown) => void;
+      navigate(main);
+      expect(session.currentTarget()).toEqual(foreground);
+    } finally {
+      await session.close();
+    }
+  });
+});
+
 describe('createBrowserSession navigation validation', () => {
   it('keeps interaction protection if a new navigation fails before replacing the document', async () => {
     const { page } = installWorkingBrowser();

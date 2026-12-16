@@ -2,7 +2,7 @@
  * Activity state for the shared Chromium workbench (ADR 0057).
  *
  * This is an indicator, not a lock: the human and the agent share the page the
- * way other coding-agent browsers do. Agent writes mark the page `agent` until
+ * way other coding-agent browsers do. Explicit agent tools mark the page `agent` until
  * the run ends; human input never blocks the agent and the agent never blocks
  * human input. `user` is no longer entered — `takeOver`/`giveBack` are kept as
  * no-ops for older clients.
@@ -52,9 +52,12 @@ export function createBrowserController(): BrowserControllerHandle {
       if (owner === 'user') {
         return { ok: true, state: copy(state), changed: false };
       }
-      const changed = state.owner !== 'agent' || !state.agentWantsLock;
-      // The latest writing run owns the indicator, so its terminal clears it.
-      if (typeof runId === 'string' && runId.length > 0) {
+      // A following run can start before the old terminal arrives. Announce
+      // the new owner once, not every read/write or passive mirror refresh.
+      const hasRun = typeof runId === 'string' && runId.length > 0;
+      const changed = state.owner !== 'agent' || !state.agentWantsLock ||
+        (hasRun && holderRunId !== runId);
+      if (hasRun) {
         holderRunId = runId;
       }
       state.owner = 'agent';

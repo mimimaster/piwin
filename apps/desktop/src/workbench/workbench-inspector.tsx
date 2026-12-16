@@ -50,7 +50,6 @@ import type { PtyOutputLine } from '../terminal/terminal-dock';
 import type { DesktopLocale } from '../i18n/desktop-locale';
 import type { NotificationAction } from '../notifications/notification-queue';
 import type { HostRequestAdapters } from '../host/host-request-adapters';
-import { useBrowserInspectorReveal } from '../hooks/use-browser-inspector-reveal';
 import type { NotesPanelProps } from '../notes/NotesPanel';
 import type { FlashcardsPanelProps } from '../flashcards/FlashcardsPanel';
 import type { FileTreeRequest } from '../files/file-tree-panel';
@@ -223,16 +222,6 @@ export function WorkbenchInspector(props: WorkbenchInspectorProps): ReactElement
   const docking = props.docking?.enabled ? props.docking : null;
   const workspaceOwnsMovableTools = docking !== null;
   const dockedTools = resolveDockedTools(docking, artifactTarget?.title ?? null);
-  useBrowserInspectorReveal(
-    hostClient,
-    (tab) => {
-      // Docking reveals the browser in the workspace itself.
-      if (workspaceOwnsMovableTools) return;
-      shell.openInspector(tab);
-    },
-    // Respect the user's choice to keep the inspector collapsed.
-    { enabled: rightPanelOpen, sessionId: activeSessionId },
-  );
   const hostPathStyle = hostClient.getRemoteCapabilities()?.pathStyle;
   const terminalProjectPath = resolveInteractiveTerminalProjectPath(projectPath);
   const terminalSpawnCwd = resolveInteractiveTerminalCwd({

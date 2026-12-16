@@ -1,6 +1,7 @@
 import os from 'node:os';
 import type {
   DocumentPathResolveData,
+  FeatureModuleId,
   HostCommand,
   HostMode,
   HostPush,
@@ -12,9 +13,11 @@ import type {
 } from '@piwin/contracts';
 import {
   denyRemoteLocalFileTarget,
+  getFeatureModuleDescriptor,
   hostOsFamilyFromNodePlatform,
   hostPathStyleFromOsFamily,
   isOauthSecretRef,
+  OFFICIAL_FEATURE_MODULE_IDS,
   readActivitySummaryData,
   REDACTED_STORED_SECRET,
 } from '@piwin/contracts';
@@ -270,12 +273,26 @@ export function projectRemoteValue(value: unknown): unknown {
 
 export function createRemoteCapabilities(
   allowedCommands?: Iterable<HostCommand['type']>,
+  effectiveModules?: readonly FeatureModuleId[],
 ): RemoteCapabilitySummary {
   const platform = hostOsFamilyFromNodePlatform(process.platform);
+  const allowedSet = allowedCommands === undefined ? undefined : new Set(allowedCommands);
+  const effectiveSet = new Set<FeatureModuleId>(
+    effectiveModules ?? OFFICIAL_FEATURE_MODULE_IDS,
+  );
+  const moduleAvailable = (id: FeatureModuleId): boolean => {
+    if (!effectiveSet.has(id)) return false;
+    if (allowedSet === undefined) return true;
+    const cmds = getFeatureModuleDescriptor(id).hostCommandTypes;
+    if (cmds.length === 0) return true;
+    return cmds.some((cmd) => allowedSet.has(cmd as HostCommand['type']));
+  };
+  const activeModules = OFFICIAL_FEATURE_MODULE_IDS.filter(moduleAvailable);
+
   return {
-    ...(allowedCommands === undefined
+    ...(allowedSet === undefined
       ? {}
-      : { allowedCommands: [...new Set(allowedCommands)].sort() }),
+      : { allowedCommands: [...allowedSet].sort() }),
     platform,
     pathStyle: hostPathStyleFromOsFamily(platform),
     pushSequencing: true,
@@ -306,8 +323,17 @@ export function createRemoteCapabilities(
     logicalProjectRefs: true,
     activityHydration: true,
     liveSubscriptions: true,
-    flashcardStudy: true,
-    knowledgeBases: true,
+    flashcardStudy: moduleAvailable('study'),
+    knowledgeBases: moduleAvailable('knowledge'),
+    knowledgeWorkspace: moduleAvailable('knowledge'),
+    knowledgeDocuments: moduleAvailable('knowledge'),
+    health: moduleAvailable('health'),
+    creative: moduleAvailable('creative'),
+    browser: moduleAvailable('browser'),
+    personalization: moduleAvailable('personalization'),
+    automation: moduleAvailable('automation'),
+    agentBackends: moduleAvailable('agent-backends'),
+    effectiveModules: activeModules,
     hostListDir: true,
     hostCreateEntry: true,
     homeDirectory: os.homedir(),

@@ -46,6 +46,7 @@ export function WorkbenchWorkspaceProviders(props: {
   onLocaleChange: Parameters<typeof DesktopLocaleProvider>[0]['onLocaleChange'];
   hostLogStore: Parameters<typeof HostLogProvider>[0]['store'];
   requestLocalFile: Parameters<typeof LocalFileActionsProvider>[0]['request'];
+  piwinRoot?: string | null | undefined;
   mediaPreviewSessionId: Parameters<typeof MediaPreviewReadProvider>[0]['sessionId'];
   readMedia: Parameters<typeof MediaPreviewReadProvider>[0]['readMedia'];
   desktopContextMenuValue: Parameters<typeof DesktopContextMenuProvider>[0]['value'];
@@ -65,7 +66,11 @@ export function WorkbenchWorkspaceProviders(props: {
     <DesktopLocaleProvider locale={props.locale} onLocaleChange={props.onLocaleChange}>
       <SessionBackendCatalogProvider hostClient={props.hostClient}>
         <HostLogProvider store={props.hostLogStore}>
-        <LocalFileActionsProvider request={props.requestLocalFile}>
+        <LocalFileActionsProvider
+          request={props.requestLocalFile}
+          piwinRoot={props.piwinRoot}
+          activeSessionId={props.mediaPreviewSessionId}
+        >
           <MediaPreviewReadProvider
             sessionId={props.mediaPreviewSessionId}
             readMedia={props.readMedia}

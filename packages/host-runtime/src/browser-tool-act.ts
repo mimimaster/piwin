@@ -16,7 +16,7 @@ import { mapBrowserExecuteError, userControlResult } from './browser-tool-errors
 import { readBrowserPageState } from './browser-tool-page-state.js';
 import {
   abortedPreparation,
-  agentWriteOptions,
+  agentOperationOptions,
   createBrowserRegistration,
   invalidPreparation,
   permissionSpec,
@@ -61,7 +61,7 @@ export function createBrowserActDefinition(
       const action = readAction(args.action);
       const text = typeof args.text === 'string' ? args.text : '';
 
-      const tree = await session.snapshot({ signal });
+      const tree = await session.snapshot(agentOperationOptions(signal, context));
       const all = collectActCandidates(tree);
       const scoped = action === 'click' ? all : all.filter((c) => TEXT_ROLES.has(c.role));
       const candidates = scoped.slice(0, FAST_DECIDER_MAX_CANDIDATES);
@@ -99,7 +99,7 @@ export function createBrowserActDefinition(
         return handBack('low-confidence', intent, topCandidates, decision.elapsedMs);
       }
 
-      const options = agentWriteOptions(signal, context);
+      const options = agentOperationOptions(signal, context);
       try {
         if (action === 'click') await session.click(chosen.ref, options);
         else if (action === 'type') await session.type(chosen.ref, text, options);

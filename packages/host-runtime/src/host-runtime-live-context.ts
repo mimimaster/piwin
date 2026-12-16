@@ -45,7 +45,7 @@ export function createSessionLiveContext(deps: HostRuntimeKernel): SessionLiveCo
     orchestrationSchemeInjectedKeys: deps.orchestrationSchemeInjectedKeys,
     detachedSubagents: deps.detachedSubagents,
     pendingBranchCalibrationBySession: deps.pendingBranchCalibrationBySession,
-    compactExportOperations: deps.compactExportOperations,
+    compactionOperations: deps.compactionOperations,
     sessionModels: deps.sessionModels,
     sessionThinkingLevels: deps.sessionThinkingLevels,
     noteSubscriptionAuthFailure: (providerId) => {
@@ -79,6 +79,7 @@ export function createSessionLiveContext(deps: HostRuntimeKernel): SessionLiveCo
           anchorMessageId,
           summary,
           ...(result.firstKeptEntryId ? { firstKeptEntryId: result.firstKeptEntryId } : {}),
+          ...(result.retainedRowKeys ? { retainedRowKeys: result.retainedRowKeys } : {}),
           ...(result.tokensBefore !== undefined ? { tokensBefore: result.tokensBefore } : {}),
           ...(result.tokensAfter !== undefined ? { tokensAfter: result.tokensAfter } : {}),
           ...(generationId !== undefined ? { runtimeGenerationId: generationId } : {}),
@@ -173,6 +174,17 @@ export function createSessionLiveContext(deps: HostRuntimeKernel): SessionLiveCo
     buildModelPromptInput: (input, signal) => deps.buildModelPromptInput(input, signal),
     validatePromptAttachments: (input) => deps.validatePromptAttachments(input),
     loadConfig: () => loadPiwinConfig(deps.options.piwinRoot),
+    ...(deps.featureModules.isEffective('knowledge')
+      ? {
+          assertKnownKnowledgeBaseIds: async (baseIds: readonly string[]) => {
+            const entry = await deps.moduleLoader.loadEntry('knowledge');
+            if (!entry?.assertKnownKnowledgeBaseIds) {
+              throw new Error('knowledge services are not available');
+            }
+            await entry.assertKnownKnowledgeBaseIds(deps, baseIds);
+          },
+        }
+      : {}),
     getFolderRag: () => deps.getFolderRag(),
     getNotesServices: () => deps.getNotesServices(),
     setRunOrchestrationScheme: (runId, scheme) => {

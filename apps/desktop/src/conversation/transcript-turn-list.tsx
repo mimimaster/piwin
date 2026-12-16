@@ -147,6 +147,11 @@ function useVirtualizedReadingAnchor(
         frameRef.current = null;
       }
     };
+    const scroller = scrollPort.scrollElementRef.current;
+    const gestures = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+    for (const type of gestures) {
+      scroller?.addEventListener(type, cancelFrame, { capture: true, passive: true });
+    }
     const unregister = scrollPort.registerReadingAnchorRestorer((anchor) => {
       const container = scrollPort.scrollElementRef.current;
       if (!container) {
@@ -179,7 +184,7 @@ function useVirtualizedReadingAnchor(
       let attempts = 0;
       const settle = (): void => {
         frameRef.current = null;
-        if (align() || attempts >= 2) {
+        if (scrollPort.isFollowingTail() || align() || attempts >= 2) {
           return;
         }
         attempts += 1;
@@ -190,6 +195,7 @@ function useVirtualizedReadingAnchor(
     });
     return () => {
       unregister();
+      for (const type of gestures) scroller?.removeEventListener(type, cancelFrame, { capture: true });
       cancelFrame();
     };
   }, [indexByMessageIdRef, scrollPort, virtualizer]);

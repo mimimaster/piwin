@@ -1,4 +1,5 @@
-import type { AgentEvent, AgentEventEnvelope, ToolPresentation } from '@piwin/contracts';
+import { formatCompactionBoundary, type AgentEvent, type AgentEventEnvelope, type ToolPresentation } from '@piwin/contracts';
+import { applyContextTelemetry } from '../context/context-telemetry-reducer';
 import { isShellFamilyTool } from '@piwin/session/shell-tool';
 import { createBoundedTextAccumulator } from './bounded-text-accumulator';
 import { ensureFailedRunAssistant, markLatestAssistantFailure } from '../run-activity/run-failure-message';
@@ -433,7 +434,7 @@ export function applyAgentEvent(
           event.toolCallId,
           event.runId,
           event.responseMessageId,
-          (tool) => {
+          ({ missingResult: _missingResult, ...tool }) => {
             const mergedPresentation = event.presentation
               ? mergeToolPresentation(tool.presentation, event.presentation)
               : tool.presentation;
@@ -533,6 +534,7 @@ export function applyAgentEvent(
           event.operationId ?? `compaction:${state.activeSessionId ?? 'session'}:${startedAt}`;
         const activity: CompactionActivityUi = {
           operationId,
+          ...(event.operationId ? { hostOperationId: event.operationId } : {}),
           phase: 'running',
           reason: event.reason ?? 'unknown',
           anchorMessageId: resolveCompactionAnchorMessageId(state.messages),
@@ -553,6 +555,14 @@ export function applyAgentEvent(
       }
     case 'compaction/end': {
       if (isStaleCompactionEvent(state, event)) {
+        return state;
+      }
+      if (
+        event.operationId &&
+        state.compactionActivity?.phase === 'running' &&
+        state.compactionActivity.hostOperationId &&
+        state.compactionActivity.hostOperationId !== event.operationId
+      ) {
         return state;
       }
       if (event.noOp) {
@@ -606,6 +616,13 @@ export function applyAgentEvent(
       return {
         ...state,
         contextUsage,
+        contextTelemetry: event.ok === true && !event.aborted && state.activeSessionId
+          ? applyContextTelemetry(state.contextTelemetry, {
+              type: 'compacted',
+              sessionId: state.activeSessionId,
+              boundary: formatCompactionBoundary(event),
+            })
+          : state.contextTelemetry,
         compacting: false,
         compactionActivity: activity,
         lastCompactionMessage: message,

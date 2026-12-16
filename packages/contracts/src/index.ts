@@ -200,3 +200,5 @@ export * from './agent/agent-cli.js';
 export * from './agent/agent-plugin-cli-launch.js';
 export * from './agent/backend-user-input.js';
 export * from './agent/backend-user-input-host.js';
+export * from './modules/feature-modules.js';
+export * from './modules/feature-module-catalog.js';

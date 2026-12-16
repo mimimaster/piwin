@@ -52,6 +52,7 @@ import {
 import { createMirrorRestartScheduler } from './mirror-restart-scheduler.js';
 import type {
   BrowserActor,
+  BrowserOpOptions,
   BrowserSession,
   BrowserSessionEvent,
   BrowserSessionOptions,
@@ -192,6 +193,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     maxFps,
     screencastQuality,
     getPage: () => residency.getPage(),
+    isCurrentPage: (page) => runtime.peekPage() === page,
     hasActiveMirrorLease: () => runtime.hasActiveMirrorLease(),
     resolveDeviceScaleFactor,
     onFrame: (frame) => publishFrame(frame),
@@ -249,74 +251,62 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     rawPublishFrame(frame);
   };
 
+  let queuedState: Promise<void> | undefined;
+  let publicationId = 0;
   function emitState(): Promise<void> {
-    const fenceGeneration = runtime.generation();
-    const fencePageId = runtime.pageId();
-    const activePage = runtime.peekPage();
+    // Collapse synchronous lifecycle/load/user-action bursts. A later request
+    // may proceed while old metadata is pending, but only the latest may commit.
+    if (queuedState) return queuedState;
+    const id = ++publicationId;
+    queuedState = Promise.resolve().then(() => {
+      queuedState = undefined;
+      return publishState(id);
+    });
+    return queuedState;
+  }
 
-    const publish = async (url?: string, title?: string): Promise<void> => {
-      if (runtime.generation() !== fenceGeneration) return;
-      if (runtime.pageId() !== fencePageId) return;
-      const pageId = runtime.pageId();
-      const ts = Date.now();
-      const active = runtime.peekPage();
-      const measured =
-        active !== undefined && typeof active.viewportSize === 'function'
-          ? active.viewportSize()
-          : undefined;
-      const viewportSize = measured ?? {
-        width: Math.min(requestedViewport.width, maxDimension),
-        height: Math.min(requestedViewport.height, maxDimension),
-      };
-      let tabs: BrowserTabInfo[] = [];
-      try {
-        tabs = await runtime.listBoundTabs();
-      } catch {
-        tabs = [];
-      }
-      if (runtime.generation() !== fenceGeneration) return;
-      const pendingDialog = runtime.pendingDialog();
-      for (const listener of subscribers) {
-        listener({
-          type: 'browser/state',
-          pageStateLost: runtime.pageStateLost(),
-          ts,
-          ...(url !== undefined ? { url } : {}),
-          ...(title !== undefined ? { title } : {}),
-          lifecycle: runtime.lifecycle(),
-          mirror: currentMirrorMode(),
-          generation: runtime.generation(),
-          documentRevision,
-          ...(pageId !== undefined ? { pageId } : {}),
-          viewport: {
-            mode: viewportMode,
-            width: viewportSize.width,
-            height: viewportSize.height,
-            setBy: viewportSetBy,
-            ...(viewportMode === 'follow' && viewportFollowLeaseId !== undefined
-              ? { followLeaseId: viewportFollowLeaseId }
-              : {}),
-          },
-          tabs: tabs ?? [],
-          pendingDialog: pendingDialog ?? null,
-        });
-      }
-    };
+  async function publishState(id: number): Promise<void> {
+    const { generation, pageId, documentRevision: revision } = currentTarget();
+    const tabs: BrowserTabInfo[] = await runtime.listBoundTabs().catch(() => []);
+    if (id !== publicationId || runtime.generation() !== generation ||
+        (runtime.pageId() ?? '') !== pageId || revision !== documentRevision) return;
 
-    if (activePage === undefined) {
-      return publish(state.url, state.title);
+    // The active tab is already in the list. Reading page.title() again used
+    // to serialize a second renderer round-trip ahead of every list request.
+    const selected = tabs.find((tab) => tab.active);
+    if (selected) {
+      if (selected.url !== '') state.url = selected.url;
+      state.title = selected.title;
     }
-    return Promise.all([activePage.url(), activePage.title()])
-      .then(([url, title]) => {
-        if (url !== '') state.url = url;
-        state.title = title;
-        return publish(state.url, state.title);
-      })
-      .catch(() => {
-        // URL/title read failed (e.g. during navigation teardown); keep last
-        // url/title but still publish lifecycle so the panel is not stuck.
-        return publish(state.url, state.title);
+    const viewportSize = runtime.peekPage()?.viewportSize?.() ?? {
+      width: Math.min(requestedViewport.width, maxDimension),
+      height: Math.min(requestedViewport.height, maxDimension),
+    };
+    const ts = Date.now();
+    for (const listener of subscribers) {
+      listener({
+        type: 'browser/state',
+        pageStateLost: runtime.pageStateLost(),
+        ts,
+        ...state,
+        lifecycle: runtime.lifecycle(),
+        mirror: currentMirrorMode(),
+        generation,
+        documentRevision,
+        ...(pageId ? { pageId } : {}),
+        viewport: {
+          mode: viewportMode,
+          width: viewportSize.width,
+          height: viewportSize.height,
+          setBy: viewportSetBy,
+          ...(viewportMode === 'follow' && viewportFollowLeaseId !== undefined
+            ? { followLeaseId: viewportFollowLeaseId }
+            : {}),
+        },
+        tabs,
+        pendingDialog: runtime.pendingDialog() ?? null,
       });
+    }
   }
   hooks.emitState = emitState;
   hooks.noteDocumentChange = () => {
@@ -337,11 +327,20 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     for (const listener of subscribers) listener(event);
   }
 
-  // Never rejects: the human and the agent share the page. Agent writes only
+  // Never rejects: the human and the agent share the page. Agent operations only
   // flip the activity indicator shown in the panel.
   function assertActor(actor: BrowserActor, reason: string, runId?: string): void {
     const result = controller.acquire(actor, actor === 'agent' ? runId : undefined);
     if (result.changed) emitController(reason);
+  }
+
+  function agentRead<T>(options: BrowserOpOptions | undefined, operation: () => Promise<T>): Promise<T> {
+    // Only host tools supply an agent actor. UI reads, passive state queries,
+    // captures and mirror events must never steal focus from a closed rail.
+    if (options?.actor === 'agent' && !options.signal?.aborted) {
+      assertActor('agent', 'agent-read', options.runId);
+    }
+    return operation();
   }
 
   const mirrorRestart = createMirrorRestartScheduler({
@@ -495,7 +494,8 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       residency.discardCheckpoint();
       await operations.navigate(url, options);
     }, options?.signal, false),
-    snapshot: (options) => withAbort(() => operations.snapshot(), options?.signal),
+    snapshot: (options) =>
+      withAbort(() => agentRead(options, () => operations.snapshot()), options?.signal),
     click: (target, options) => withAbort(() => { residency.noteInteraction(); return operations.click(target, options); }, options?.signal),
     hover: (target, options) => withAbort(() => operations.hover(target, options), options?.signal),
     selectOption: (target, values, options) =>
@@ -504,7 +504,8 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       withAbort(() => { residency.noteInteraction(); return operations.setChecked(target, checked, options); }, options?.signal),
     uploadFiles: (target, files, options) =>
       withAbort(() => { residency.noteInteraction(); return operations.uploadFiles(target, files, options); }, options?.signal),
-    listTabs: (options) => withAbort(() => runtime.listTabs(), options?.signal),
+    listTabs: (options) =>
+      withAbort(() => agentRead(options, () => runtime.listTabs()), options?.signal),
     newTab: (url, options) =>
       withAbort(async () => {
         assertActor(options?.actor ?? 'agent', 'agent-write', options?.runId);
@@ -549,12 +550,15 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     fillForm: (fields, options) =>
       withAbort(() => { residency.noteInteraction(); return operations.fillForm(fields, options); }, options?.signal),
     scroll: (delta, options) => withAbort(() => operations.scroll(delta, options), options?.signal),
-    screenshot: (path, options) => withAbort(() => operations.screenshot(path), options?.signal),
+    screenshot: (path, options) =>
+      withAbort(() => agentRead(options, () => operations.screenshot(path)), options?.signal),
     back: (options) => withAbort(() => operations.back(options), options?.signal),
     forward: (options) => withAbort(() => operations.forward(options), options?.signal),
-    find: (text, options) => withAbort(() => operations.find(text), options?.signal),
+    find: (text, options) =>
+      withAbort(() => agentRead(options, () => operations.find(text)), options?.signal),
     wait: (ms, options) => residency.trackOperation(() => operations.wait(ms, options?.signal)),
-    waitFor: (condition, options) => residency.trackOperation(() => operations.waitFor(condition, options)),
+    waitFor: (condition, options) =>
+      residency.trackOperation(() => agentRead(options, () => operations.waitFor(condition, options))),
     reload: (options) => withAbort(() => operations.reload(options), options?.signal),
     pressKey: (key, options) =>
       withAbort(() => { residency.noteInteraction(); return operations.pressKey(key, options); }, options?.signal),

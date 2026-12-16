@@ -314,6 +314,11 @@ export type HostPushVariant =
   | {
       type: 'desktop/memory-observability';
       snapshot: import('../artifact/desktop-memory.js').DesktopMemoryObservabilitySnapshot;
+    }
+  /** ADR 0106: official feature modules snapshot changed (e.g. toggle/install/uninstall). */
+  | {
+      type: 'modules/updated';
+      snapshot: import('../modules/feature-modules.js').FeatureModuleSnapshot;
     };
 
 /**

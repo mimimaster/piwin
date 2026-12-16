@@ -279,7 +279,7 @@ export function WorkbenchStageMounts(props: WorkbenchStageMountsProps) {
   const { state, hostClient, chrome, model, knowledge, knowledgeSupported } = props;
   const { activeTheme, mediaLibraryEpoch, handleRemixToComposer, onThemeApplied } = props;
   const { activeSubPage, closeSubPage, desktopLocale, flashcardsEntry } = chrome;
-  const { flashcardsFolderPath, openFlashcardsProduce, preferences } = chrome;
+  const { flashcardsFolderPath, openFlashcardsProduce, openMarketplace, preferences } = chrome;
   const { settingsOpen, settingsSection, shell } = chrome;
   const { config, handleResumeSession, handleSettingsOpenSubagentSession } = model;
   const { handleSettingsPreferencesChange, handleSettingsSaved, hostStatus } = model;
@@ -290,6 +290,7 @@ export function WorkbenchStageMounts(props: WorkbenchStageMountsProps) {
     <>
       <WorkbenchSubpageStage
         activeSubPage={activeSubPage}
+        hostStatus={hostStatus}
         locale={desktopLocale}
         onClose={closeSubPage}
         request={(command) => hostClient.request(command)}
@@ -302,6 +303,10 @@ export function WorkbenchStageMounts(props: WorkbenchStageMountsProps) {
         onConfigureEmbedding={() => {
           closeSubPage();
           openSettingsSection('knowledge');
+        }}
+        onOpenModules={() => {
+          closeSubPage();
+          openMarketplace();
         }}
         onOpenMcpSettings={() => {
           closeSubPage();
@@ -353,6 +358,10 @@ export function WorkbenchStageMounts(props: WorkbenchStageMountsProps) {
         onThemeApplied={onThemeApplied}
         onPetActiveChanged={setActivePet}
         onCloseSettings={shell.closeSettings}
+        onOpenMarketplace={() => {
+          shell.closeSettings();
+          openMarketplace();
+        }}
         onSettingsSaved={handleSettingsSaved}
         config={config}
       />

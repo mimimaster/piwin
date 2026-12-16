@@ -3,9 +3,9 @@
  * chromium-headless-shell (~190MB); headed launches need full Chromium
  * (~340MB). Never install both, ffmpeg, Firefox, or WebKit for the workbench.
  */
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { resolvePlaywrightCorePackageJson } from './external-deps.js';
 
 export const PLAYWRIGHT_CHROMIUM_VARIANTS = ['headless-shell', 'chromium'] as const;
 export type PlaywrightChromiumVariant = (typeof PLAYWRIGHT_CHROMIUM_VARIANTS)[number];
@@ -59,8 +59,7 @@ function readHeadlessShellRevision(browsersJson?: PlaywrightBrowsersJson): strin
 }
 
 function loadPlaywrightBrowsersJson(): PlaywrightBrowsersJson {
-  const require = createRequire(import.meta.url);
-  const packageJsonPath = require.resolve('playwright-core/package.json');
+  const packageJsonPath = resolvePlaywrightCorePackageJson();
   const jsonPath = join(dirname(packageJsonPath), 'browsers.json');
   return JSON.parse(readFileSync(jsonPath, 'utf8')) as PlaywrightBrowsersJson;
 }

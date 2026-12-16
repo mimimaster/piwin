@@ -34,6 +34,7 @@ import { resolveExternalContextFallback } from '../context/external-context-fall
 import { ComposerCard } from '../composer/composer-card.js';
 import { ComposerStatsLine } from '../composer/composer-stats-line.js';
 import { useExtensionUiSurface } from '../hooks/use-extension-ui-surface.js';
+import { useCompactionContextRecovery } from '../hooks/use-compaction-context-recovery';
 import { useSessionUsageTotals } from '../hooks/use-session-usage-totals.js';
 import type { ComposerPlusSubmenu } from '../composer/composer-plus-menu.js';
 import { buildPaneComposerProps } from '../composer/pane-composer-props.js';
@@ -153,6 +154,7 @@ export function ConversationPaneSession(props: ConversationPaneSessionProps): Re
       awaitTranscript: true,
     }),
   );
+  useCompactionContextRecovery(props.hostClient, state.contextTelemetry, dispatch);
   const stateRef = useRef(state);
   stateRef.current = state;
   useWarmSessionCacheBridge(state.warmSessionCache, dispatch);

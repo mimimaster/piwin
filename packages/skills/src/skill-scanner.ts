@@ -18,6 +18,7 @@ export type ScanSkillsOptions = {
   projectPath?: string;
   skillsConfig?: SkillsConfig;
   bundledRoot?: string;
+  bundledRoots?: readonly string[];
 };
 
 const SOURCE_RANK: Record<SkillSource, number> = {
@@ -32,9 +33,13 @@ export async function scanSkills(options: ScanSkillsOptions): Promise<SkillSumma
   const config = options.skillsConfig ?? createDefaultSkillsConfig();
   const disabled = new Set(config.disabledIds);
   const excluded = toExcludedSet(config.excludedIds);
-  const bundledCatalog = options.bundledRoot
-    ? await scanSkillRoot(options.bundledRoot, 'bundled')
-    : [];
+  const bundledDirs = [
+    ...(options.bundledRoot ? [options.bundledRoot] : []),
+    ...(options.bundledRoots ?? []),
+  ].filter((dir, index, all) => dir.length > 0 && all.indexOf(dir) === index);
+  const bundledCatalog = (
+    await Promise.all(bundledDirs.map((dir) => scanSkillRoot(dir, 'bundled')))
+  ).flat();
   const bundledIds = new Set(bundledCatalog.map((skill) => skill.id));
   const results: SkillSummary[] = [];
   const roots: Array<{ path: string; source: SkillSource; mappedFrom?: string }> = [];

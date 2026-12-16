@@ -3,6 +3,7 @@
  * Shared by the composer pill and the phone's combined mode sheet, so both
  * show the same rows with the same test ids.
  */
+import { FUSION_SCHEME_ID, isFusionExecutorSelection } from '@piwin/contracts';
 import type { ReactElement } from 'react';
 
 export type OrchestrationSchemeOption = {
@@ -12,6 +13,7 @@ export type OrchestrationSchemeOption = {
   source?: 'builtin' | 'settings' | 'off';
   /** Default role inherits the composer model (no pinned member.model). */
   unpinnedDefaultRole?: string;
+  executorChoices?: readonly { token: string; label: string }[];
 };
 
 export type OrchestrationSchemeOptionsProps = {
@@ -53,7 +55,8 @@ export function selectedOrchestrationScheme(
   options: readonly OrchestrationSchemeOption[],
   value: string,
 ): OrchestrationSchemeOption | undefined {
-  return options.find((option) => option.id === value) ?? options.find((option) => option.id === 'off') ?? options[0];
+  const canonical = isFusionExecutorSelection(value) ? FUSION_SCHEME_ID : value;
+  return options.find((option) => option.id === canonical) ?? options.find((option) => option.id === 'off') ?? options[0];
 }
 
 /** Hint when the active scheme's default role has no pinned model. */
@@ -64,7 +67,8 @@ export function unpinnedSchemeHint(
 ): string | undefined {
   const selected = selectedOrchestrationScheme(options, value);
   const active = value !== 'off' && value !== '';
-  const role = active && selected && !isFreehand(selected) ? selected.unpinnedDefaultRole : undefined;
+  const role = active && selected && !isFreehand(selected) && !isFusionExecutorSelection(value)
+    ? selected.unpinnedDefaultRole : undefined;
   if (!role) return undefined;
   return isZh
     ? `${role} 未指定模型，将使用当前主模型价位`
@@ -75,12 +79,16 @@ export function OrchestrationSchemeOptions(props: OrchestrationSchemeOptionsProp
   const { isZh, value, options, onChange, delegationDisabled, onDelegationDisabledChange, onOpenSettings, onDone } =
     props;
   const unpinnedHint = unpinnedSchemeHint(options, value, isZh);
+  const isPinned = isFusionExecutorSelection(value);
+  const isFusion = value === FUSION_SCHEME_ID || isPinned;
+  const executorChoices = options.find((option) => option.id === FUSION_SCHEME_ID)?.executorChoices;
+  const unavailable = isPinned && !(executorChoices ?? []).some((item) => item.token === value);
   return (
     <>
       <div className="orchestration-scheme-section">
         <div className="orchestration-scheme-section-title">{isZh ? '编排方案' : 'Orchestration scheme'}</div>
         {options.map((option) => {
-          const isSelected = option.id === (value || 'off');
+          const isSelected = option.id === (isPinned ? FUSION_SCHEME_ID : value || 'off');
           return (
             <button
               key={option.id}
@@ -97,6 +105,32 @@ export function OrchestrationSchemeOptions(props: OrchestrationSchemeOptionsProp
             </button>
           );
         })}
+        {isFusion && executorChoices ? (
+          <label className="orchestration-scheme-executor">
+            <span>{isZh ? '执行模型（当前会话）' : 'Executor model (this session)'}</span>
+            <select
+              data-testid="fusion-executor-select"
+              value={isPinned ? value : FUSION_SCHEME_ID}
+              onChange={(event) => { onChange(event.currentTarget.value); onDone(); }}
+            >
+              <option value={FUSION_SCHEME_ID}>
+                {isZh ? '继承 Fusion 设置' : 'Inherit Fusion settings'}
+              </option>
+              {unavailable ? (
+                <option value={value} disabled>
+                  {isZh ? '原执行模型不可用' : 'Previous executor model unavailable'}
+                </option>
+              ) : null}
+              {executorChoices.map((item) => (
+                <option key={item.token} value={item.token}>{item.label}</option>
+              ))}
+            </select>
+            <span>
+              {isZh ? '主模型负责规划和审查；改动从下一轮起生效。'
+                : 'The main model plans and reviews. Changes apply to the next turn.'}
+            </span>
+          </label>
+        ) : null}
         {unpinnedHint ? (
           <button
             type="button"

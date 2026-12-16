@@ -40,6 +40,12 @@ export function useMediaLibrary(args: UseMediaLibraryArgs): MediaLibraryState {
 
   const requestRef = useRef(args.request);
   requestRef.current = args.request;
+  const cursorRef = useRef<string | undefined>(cursor);
+  cursorRef.current = cursor;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
+  const loadingMoreRef = useRef(loadingMore);
+  loadingMoreRef.current = loadingMore;
   const fetchGen = useRef(0);
 
   const reload = useCallback(() => {
@@ -119,6 +125,14 @@ export function useMediaLibrary(args: UseMediaLibraryArgs): MediaLibraryState {
       })();
     };
 
+    const trimmedQuery = args.query.trim();
+    if (trimmedQuery === '') {
+      doFetch(0);
+      return () => {
+        if (retryTimer) window.clearTimeout(retryTimer);
+      };
+    }
+
     const handle = window.setTimeout(() => {
       doFetch(0);
     }, 200);
@@ -130,17 +144,19 @@ export function useMediaLibrary(args: UseMediaLibraryArgs): MediaLibraryState {
   }, [args.kind, args.query, args.refreshToken, args.isZh, reloadNonce]);
 
   const loadMore = useCallback(() => {
-    if (!cursor || loading || loadingMore) {
+    const activeCursor = cursorRef.current;
+    if (!activeCursor || loadingRef.current || loadingMoreRef.current) {
       return;
     }
     const generation = fetchGen.current;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     void requestRef
       .current({
         type: 'media/list',
         input: {
           limit: PAGE_SIZE,
-          cursor,
+          cursor: activeCursor,
           ...(args.kind === 'all' ? {} : { kind: args.kind }),
           ...(args.query.trim() ? { query: args.query.trim() } : {}),
         },
@@ -156,6 +172,7 @@ export function useMediaLibrary(args: UseMediaLibraryArgs): MediaLibraryState {
         const data = readListData(response.data);
         setItems((prev) => mergeItems(prev, data.items));
         setTotal(data.total);
+        cursorRef.current = data.nextCursor;
         setCursor(data.nextCursor);
       })
       .catch((caught: unknown) => {
@@ -166,10 +183,11 @@ export function useMediaLibrary(args: UseMediaLibraryArgs): MediaLibraryState {
       })
       .finally(() => {
         if (generation === fetchGen.current) {
+          loadingMoreRef.current = false;
           setLoadingMore(false);
         }
       });
-  }, [args.kind, args.query, args.isZh, cursor, loading, loadingMore]);
+  }, [args.kind, args.query, args.isZh]);
 
   const deleteAsset = useCallback(
     async (item: Pick<MediaLibraryItem, 'sessionId' | 'assetId'>): Promise<boolean> => {

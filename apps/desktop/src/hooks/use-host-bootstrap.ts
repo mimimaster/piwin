@@ -158,6 +158,13 @@ export function useHostBootstrap(args: UseHostBootstrapArgs) {
       return;
     }
     let cancelled = false;
+    // A Host restart is also the activation boundary for optional modules.
+    // Re-read capability status, not only config, so the same Desktop instance can reopen the restored pages.
+    void args.hostClient.request({ type: 'host/status' }).then((response) => {
+      if (!cancelled && response.success) setHostStatus(response.data as HostStatusData);
+    }, (error: unknown) => {
+      if (!cancelled) console.warn('[piwin] Host status refresh failed', error);
+    });
     void reloadConfigAfterHostReady({
       hostClient: args.hostClient,
       isCancelled: () => cancelled,

@@ -1,4 +1,3 @@
-import { ensureBrowserSession } from './host-browser-sessions.js';
 import type {
   HostStatusData,
   HostToolRegistration,
@@ -318,7 +317,11 @@ export class HostRuntimeOrchestrationSurface extends HostRuntimeCommandSurface {
 
 
   async ensureBrowserSession(sessionId?: string): Promise<import('@piwin/browser').BrowserSession> {
-    return ensureBrowserSession(this.asKernel(), sessionId);
+    const entry = await this.moduleLoader.loadEntry('browser');
+    if (!entry?.ensureBrowserSession) {
+      throw new Error('Optional module "browser" is not active.');
+    }
+    return entry.ensureBrowserSession(this.asKernel(), sessionId);
   }
 
 

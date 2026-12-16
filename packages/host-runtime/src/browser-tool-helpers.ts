@@ -97,7 +97,7 @@ export function prepareBrowserTargetArgs(
 }
 
 
-export function agentWriteOptions(
+export function agentOperationOptions(
   signal: AbortSignal,
   context: HostToolExecutionContext,
 ): BrowserOpOptions {

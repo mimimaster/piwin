@@ -58,6 +58,7 @@ export type DesktopTranslator = {
       systemPrompts: string;
       hooks: string;
       extensions: string;
+      modules: string;
       agent: string;
       knowledge: string;
       session: string;

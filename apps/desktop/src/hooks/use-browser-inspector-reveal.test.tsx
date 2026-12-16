@@ -14,8 +14,9 @@ declare global {
 function Probe(props: {
   hostClient: HostClient;
   openInspector: (tab: RightPanelTab) => void;
+  enabled?: boolean;
 }): ReactElement {
-  useBrowserInspectorReveal(props.hostClient, props.openInspector);
+  useBrowserInspectorReveal(props.hostClient, props.openInspector, { enabled: props.enabled !== false });
   return <div />;
 }
 
@@ -57,6 +58,22 @@ describe('useBrowserInspectorReveal', () => {
     });
 
     expect(openInspector).toHaveBeenCalledWith('browser');
+  });
+
+  it('does not open an unavailable browser or resubscribe on each parent render', () => {
+    const client = new HostClient({ transport: 'mock' });
+    const subscribe = vi.spyOn(client, 'subscribe');
+    const first = vi.fn();
+    const latest = vi.fn();
+    act(() => root.render(<Probe hostClient={client} openInspector={first} enabled={false} />));
+    expect(subscribe).not.toHaveBeenCalled();
+    act(() => root.render(<Probe hostClient={client} openInspector={first} />));
+    act(() => root.render(<Probe hostClient={client} openInspector={latest} />));
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    const listener = subscribe.mock.calls[0]?.[0];
+    act(() => listener?.({ type: 'browser/controller', owner: 'agent', reason: 'agent-read', ts: 1 }));
+    expect(first).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledExactlyOnceWith('browser');
   });
 
   it('does not open on user lock', () => {

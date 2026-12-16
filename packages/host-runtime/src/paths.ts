@@ -201,6 +201,11 @@ export function getPiwinExtensionsDir(rootDir: string): string {
   return join(rootDir, 'extensions');
 }
 
+/** Host-owned installed official feature modules root (`<piwinRoot>/modules`). */
+export function getPiwinModulesDir(rootDir: string): string {
+  return join(rootDir, 'modules');
+}
+
 export function getPiwinPromptsDir(rootDir: string): string {
   return join(rootDir, 'prompts');
 }

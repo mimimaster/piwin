@@ -122,7 +122,7 @@ import {
 import { repairLegacySessionNames } from '../session-name-repair.js';
 import { findEnabledModel, resolveDefaultModelRef } from '../provider-helpers.js';
 import { SummaryModelError } from '../summary-model-error.js';
-import type { SessionLiveContext } from './session-live-context.js';
+import type { SessionCompactionOperation, SessionLiveContext } from './session-live-context.js';
 
 function isAlreadyCompactedMessage(message: string | undefined): boolean {
   return classifyCompactionNoOp(message) === 'already-compacted';
@@ -200,20 +200,29 @@ async function compactLiveSession(
   sessionId: string,
   customInstructions?: string,
 ): Promise<SessionCompactResult> {
+  const operation = context.compactionOperations.get(sessionId);
+  const checkCancelled = (): void => {
+    if (operation?.abortRequested) throw new Error(SNAPSHOT_COMPACTION_CANCELLED_MESSAGE);
+  };
+  checkCancelled();
   // A warm product runtime owns the authoritative native Pi branch. Do not
   // infer its presence from getMessages(): the product handle deliberately
   // keeps that surface opaque to HostRuntime.
   let session = await context.ensureLiveSession(sessionId);
+  checkCancelled();
   // A cold runtime without native replay is the only case that needs a
   // product-transcript seed. This replacement is safe because the runtime
   // has no native context yet; warm runtimes stay untouched until compact
   // itself succeeds or throws.
   if (context.needsProductHistoryInjection(sessionId)) {
     const seedMessages = await loadProductCompactionSeeds(context, sessionId);
+    checkCancelled();
     if (seedMessages.length >= 2) {
       session = await context.reactivateWithSeedMessages(sessionId, seedMessages);
+      checkCancelled();
     }
   }
+  if (operation) operation.activeSession = session;
   return compactSessionHandle(context, sessionId, session, customInstructions);
 }
 
@@ -389,7 +398,7 @@ function isModelResolutionError(error: unknown): boolean {
 
 /** Stable `compactTranscriptSnapshot` refusals; callers map them to problems. */
 export const SNAPSHOT_COMPACTION_ACTIVE_MESSAGE =
-  'compaction-active: compact-export already running for this session';
+  'compaction-active: compaction already running for this session';
 export const SNAPSHOT_COMPACTION_CANCELLED_MESSAGE = 'Compaction cancelled';
 export const SNAPSHOT_COMPACTION_EMPTY_MESSAGE = 'Session has no messages to summarize';
 
@@ -400,30 +409,28 @@ export const SNAPSHOT_COMPACTION_EMPTY_MESSAGE = 'Session has no messages to sum
  */
 export async function compactTranscriptSnapshot(
   context: SessionLiveContext,
-  record: SessionIndexRecord,
+  source: SessionIndexRecord | string,
   customInstructions?: string,
 ): Promise<SessionCompactResult> {
-  if (context.compactExportOperations.has(record.id)) {
+  const sourceId = typeof source === 'string' ? source : source.id;
+  if (context.compactionOperations.has(sourceId)) {
     return {
       ok: false,
       message: SNAPSHOT_COMPACTION_ACTIVE_MESSAGE,
     };
   }
-  const operation: {
-    sourceSessionId: string;
-    temporarySession?: SessionHandle;
-    abortRequested: boolean;
-  } = {
-    sourceSessionId: record.id,
-    abortRequested: false,
-  };
-  // Register before any await so an early abort is not missed.
-  context.compactExportOperations.set(record.id, operation);
+  const operation: SessionCompactionOperation = { abortRequested: false };
+  // Reserve before even loading the export record; abort is keyed by source id.
+  context.compactionOperations.set(sourceId, operation);
 
   let temporarySession: SessionHandle | undefined;
   let operationFailed = false;
   let operationError: unknown;
   try {
+    const record = typeof source === 'string'
+      ? await getSessionRecord(getPiwinSessionIndexPath(getPiwinRoot(context.piwinRoot)), source)
+      : source;
+    if (!record) return { ok: false, message: `Unknown session: ${sourceId}` };
     if (operation.abortRequested) {
       return { ok: false, message: SNAPSHOT_COMPACTION_CANCELLED_MESSAGE };
     }
@@ -474,7 +481,7 @@ export async function compactTranscriptSnapshot(
       if (isModelResolutionError(error)) throw new SummaryModelError(model, formatError(error));
       throw error;
     }
-    operation.temporarySession = temporarySession;
+    operation.activeSession = temporarySession;
     if (operation.abortRequested) {
       temporarySession.abortCompaction?.();
       return { ok: false, message: SNAPSHOT_COMPACTION_CANCELLED_MESSAGE };
@@ -502,9 +509,9 @@ export async function compactTranscriptSnapshot(
     operationError = error;
     throw error;
   } finally {
-    const registered = context.compactExportOperations.get(record.id);
+    const registered = context.compactionOperations.get(sourceId);
     if (registered === operation) {
-      context.compactExportOperations.delete(record.id);
+      context.compactionOperations.delete(sourceId);
     }
     if (temporarySession) {
       try {
@@ -576,9 +583,16 @@ export async function handleCompactionCommand(
           'foreground-run',
         );
       }
-      if (!context.tryReserveSessionBody(command.sessionId)) {
+      if (
+        context.compactionOperations.has(command.sessionId) ||
+        !context.tryReserveSessionBody(command.sessionId)
+      ) {
         return sessionBusyResponse(requestId, 'session/compact', command.sessionId, 'body-job');
       }
+      // Abort can arrive while the session is cold or being replaced. Preserve
+      // the request independently of which backend is currently bound.
+      const operation: SessionCompactionOperation = { abortRequested: false };
+      context.compactionOperations.set(command.sessionId, operation);
       try {
         const result = command.targetModel
           ? await compactLiveSessionForTarget(
@@ -589,24 +603,26 @@ export async function handleCompactionCommand(
               command.customInstructions,
             )
           : await compactLiveSession(context, command.sessionId, command.customInstructions);
+        // Once native compact commits, the Host must keep its boundary even if
+        // a late abort arrived during persistence. Before start, abort wins.
+        if (operation.abortRequested && (!operation.activeSession || !result.ok)) {
+          return fail(requestId, 'session/compact', SNAPSHOT_COMPACTION_CANCELLED_MESSAGE);
+        }
         return ok(requestId, 'session/compact', toSessionCompactData(result));
       } catch (error) {
         return fail(requestId, 'session/compact', formatError(error));
       } finally {
+        if (context.compactionOperations.get(command.sessionId) === operation) {
+          context.compactionOperations.delete(command.sessionId);
+        }
         context.releaseSessionBody(command.sessionId);
       }
     }
     case 'session/compact-export': {
       const rootDir = getPiwinRoot(context.piwinRoot);
-      const indexPath = getPiwinSessionIndexPath(rootDir);
-      const record = await getSessionRecord(indexPath, command.sessionId);
-      if (!record) {
-        return fail(requestId, 'session/compact-export', `Unknown session: ${command.sessionId}`);
-      }
-
       let result: SessionCompactResult;
       try {
-        result = await compactTranscriptSnapshot(context, record, command.customInstructions);
+        result = await compactTranscriptSnapshot(context, command.sessionId, command.customInstructions);
       } catch (error) {
         if (error instanceof SummaryModelError) {
           return fail(requestId, 'session/compact-export', error.message, error.toProblem());
@@ -643,13 +659,13 @@ export async function handleCompactionCommand(
       return ok(requestId, 'session/compact-export', data);
     }
     case 'session/compact-abort': {
-      const exportOperation = context.compactExportOperations.get(command.sessionId);
-      if (exportOperation) {
-        exportOperation.abortRequested = true;
-        exportOperation.temporarySession?.abortCompaction?.();
+      const operation = context.compactionOperations.get(command.sessionId);
+      if (operation) {
+        operation.abortRequested = true;
+        operation.activeSession?.abortCompaction?.();
         return ok(requestId, 'session/compact-abort', { sessionId: command.sessionId });
       }
-      // Ordinary live-session compaction abort (not compact-export).
+      // Native automatic compaction is not initiated by a Host command.
       if (!context.sessions.has(command.sessionId)) {
         return ok(requestId, 'session/compact-abort', { sessionId: command.sessionId });
       }

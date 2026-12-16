@@ -5,14 +5,19 @@
  */
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { access, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const hostServe = join(root, 'dist-host/host-serve.mjs');
-const assetsRoot = join(root, 'dist-host/bundled-assets');
+const dirArgIdx = process.argv.indexOf('--dir');
+const distDir =
+  dirArgIdx !== -1 && process.argv[dirArgIdx + 1]
+    ? resolve(root, process.argv[dirArgIdx + 1])
+    : join(root, 'dist-host');
+const hostServe = join(distDir, 'host-serve.mjs');
+const assetsRoot = join(distDir, 'bundled-assets');
 
 /**
  * Vendor implementation that must never be bundled: the Host serves adapters
@@ -52,29 +57,123 @@ async function assertNoVendorImplementation() {
   return true;
 }
 
+async function assertEditionLayout() {
+  const manifestPath = join(assetsRoot, 'distribution-manifest.json');
+  let edition = 'full';
+  try {
+    const parsed = JSON.parse(await readFile(manifestPath, 'utf8'));
+    if (parsed.edition === 'standard' || parsed.edition === 'full') {
+      edition = parsed.edition;
+    }
+  } catch {
+    return true;
+  }
+
+  // Core skills & externals must exist in BOTH standard and full.
+  const requiredCore = [
+    join(assetsRoot, 'skills/writing-plans/SKILL.md'),
+    join(assetsRoot, 'skills/subagent-driven-development/SKILL.md'),
+    join(distDir, 'node_modules/@earendil-works/pi-coding-agent/package.json'),
+    join(distDir, 'node_modules/node-pty/package.json'),
+    join(distDir, 'node_modules/playwright-core/package.json'),
+    join(distDir, 'node_modules/@medv/finder/package.json'),
+  ];
+  for (const reqPath of requiredCore) {
+    try {
+      await access(reqPath);
+    } catch {
+      console.error(`[smoke-bundled-host] missing required Core artifact in ${edition}: ${reqPath}`);
+      return false;
+    }
+  }
+
+  if (edition === 'standard') {
+    const forbiddenStandardPaths = [
+      join(assetsRoot, 'skills/imagegen'),
+      join(assetsRoot, 'skills/videogen'),
+      join(assetsRoot, 'skills/generate-flashcards'),
+      join(assetsRoot, 'skills/llm-wiki'),
+      join(assetsRoot, 'agent-host/bundled-extensions/llm-wiki.ts'),
+      join(assetsRoot, 'theme/bundled'),
+      join(assetsRoot, 'pet/bundled'),
+    ];
+    for (const forbidden of forbiddenStandardPaths) {
+      try {
+        await access(forbidden);
+        console.error(
+          `[smoke-bundled-host] optional module artifact leaked into standard bundle: ${forbidden}`,
+        );
+        return false;
+      } catch {
+        // Absent is required.
+      }
+    }
+
+    // Verify physical code splitting: standard Host JS chunks must not bundle
+    // optional module implementations (ADR 0106).
+    const mjsFiles = (await readdir(distDir)).filter((name) => name.endsWith('.mjs'));
+    const jsSources = await Promise.all(mjsFiles.map((name) => readFile(join(distDir, name), 'utf8')));
+    const forbiddenCodeMarkers = [
+      'HealthSummaryService',
+      'createFolderRag',
+      'createNoteStore',
+      'createCardStore',
+      'createPetStateStore',
+      'runMatchingHooks',
+      'buildImageGenTool',
+      'buildVideoGenTool',
+      'composeExternalAgentBackend',
+    ];
+    const leakedMarkers = forbiddenCodeMarkers.filter((marker) =>
+      jsSources.some((source) => source.includes(marker)),
+    );
+    if (leakedMarkers.length > 0) {
+      console.error(
+        `[smoke-bundled-host] optional module code leaked into standard Host bundle: ${leakedMarkers.join(', ')}`,
+      );
+      return false;
+    }
+  }
+
+  console.log(`[smoke-bundled-host] ok edition layout verified (${edition})`);
+  return true;
+}
+
 async function main() {
   try {
     await access(hostServe);
   } catch {
-    console.error('dist-host/host-serve.mjs missing — run `pnpm bundle:host` first');
+    console.error(`${hostServe} missing — run \`pnpm bundle:host\` first`);
     process.exit(2);
   }
 
   if (!(await assertNoVendorImplementation())) process.exit(1);
+  if (!(await assertEditionLayout())) process.exit(1);
 
   const isolatedRoot = await mkdtemp(join(tmpdir(), 'piwin-bundled-host-'));
   // The launcher may itself be the bundled Desktop (PIWIN_DESKTOP_BUNDLED=1,
   // PIWIN_ROOT=~/.piwin). The smoke owns its isolation, so it must not inherit
   // either variable — otherwise it fights the running app for the real root.
   const env = { ...process.env, PIWIN_MOCK: '1', PIWIN_ROOT: isolatedRoot,
-    PIWIN_BUNDLED_ASSETS_ROOT: assetsRoot, NODE_PATH: join(root, 'dist-host/node_modules') };
+    PIWIN_BUNDLED_ASSETS_ROOT: assetsRoot, NODE_PATH: join(distDir, 'node_modules') };
   delete env.PIWIN_DESKTOP_BUNDLED;
+  delete env.PIWIN_EDITION;
+  env.PIWIN_PI_AGENT_DIR = join(isolatedRoot, 'pi-agent');
   const child = spawn(process.execPath, [hostServe, 'host', 'serve', '--mode', 'sdk', '--mock'], {
-    cwd: join(root, 'dist-host'),
+    cwd: distDir,
     env,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
+  // A failed spawn has no exit event. Fail closed even if Node otherwise
+  // drains the event loop before a matching response arrives.
+  process.exitCode = 1;
+  child.once('error', (error) => {
+    console.error('[smoke-bundled-host] spawn failed:', error.message);
+  });
+  child.stdin.on('error', (error) => {
+    console.error('[smoke-bundled-host] stdin error:', error.message);
+  });
   let sawStatusPush = false;
   let sawStatusResponse = false;
   const timeout = setTimeout(() => {
@@ -101,8 +200,14 @@ async function main() {
         console.log('[smoke-bundled-host] ok status-like:', line.slice(0, 200));
       }
       if (msg.type === 'response' && msg.command === 'host/status' && msg.success === true) {
-        sawStatusResponse = true;
-        console.log('[smoke-bundled-host] ok host/status response:', line.slice(0, 200));
+        const browser = msg.data?.modules?.modules?.find((module) => module.id === 'browser');
+        sawStatusResponse = msg.data?.capabilities?.browser === true &&
+          browser?.installOrigin === 'bundled' && browser.effectiveEnabled === true;
+        if (!sawStatusResponse) {
+          console.error('[smoke-bundled-host] native Browser not active in packaged Host status');
+        } else {
+          console.log('[smoke-bundled-host] ok host/status + native Browser:', line.slice(0, 200));
+        }
         clearTimeout(timeout);
         child.kill('SIGTERM');
       }
@@ -116,7 +221,7 @@ async function main() {
   });
 
   // Host JSONL accepts a HostCommand directly, not a nested transport frame.
-  setTimeout(() => {
+  const sendStatus = setTimeout(() => {
     try {
       child.stdin.write(
         JSON.stringify({
@@ -129,7 +234,8 @@ async function main() {
     }
   }, 500);
 
-  child.on('exit', (code) => {
+  child.once('close', (code) => {
+    clearTimeout(sendStatus);
     clearTimeout(timeout);
     void rm(isolatedRoot, { recursive: true, force: true })
       .then(() => {

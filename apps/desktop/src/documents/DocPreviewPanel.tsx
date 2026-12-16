@@ -27,7 +27,9 @@ import { lineIdForSelectionRange, selectionQuoteForComment } from './doc-line-an
 import { copyMarkdownSelection } from '../markdown/markdown-selection-copy.js';
 import { selectionRangeToMarkdown } from '../selection/selection-markdown.js';
 import { resolveLocalFileAbsolutePath } from '../files/local-file-actions.js';
+import { useLocalFileActions } from '../files/local-file-actions-context.js';
 import { canRevealInLocalFileManager } from '../files/local-file-reveal-policy.js';
+import { resolveSessionPlanDiskPath } from '../plan/plan-document-path.js';
 import {
   TranscriptSelectionToolbar,
   type SelectionToolbarComment,
@@ -146,11 +148,16 @@ export function DocPreviewPanel({
   const isZh = locale === 'zh-CN';
   const bodyRef = useRef<HTMLDivElement>(null);
   const desktopMenu = useDesktopContextMenu();
+  const localFileActions = useLocalFileActions();
   const isMarkdownDoc = !markupKind && isMarkdownPath(targetPath);
   const selectionEnabled = status === 'ready' && !markupKind;
 
   const copiedPath = resolveCopiedDocumentPath(filePath || `${displayTitle}.md`);
-  const absolutePath = resolveLocalFileAbsolutePath(copiedPath, projectPath);
+  const absolutePath =
+    resolveSessionPlanDiskPath(copiedPath, {
+      piwinRoot: localFileActions?.piwinRoot,
+      activeSessionId: localFileActions?.activeSessionId,
+    }) ?? resolveLocalFileAbsolutePath(copiedPath, projectPath);
   const relativePath = documentRelativePath(absolutePath, projectPath);
   const canReveal =
     desktopMenu !== null &&

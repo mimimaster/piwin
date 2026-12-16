@@ -12,7 +12,7 @@ import {
   scanLocalPets,
   setActivePet,
 } from '@piwin/pet';
-import { ok } from '../response-helpers.js';
+import { fail, ok } from '../response-helpers.js';
 import { fallbackPetSnapshot } from '../pet-snapshot-fallback.js';
 import { getPiwinRoot } from '../paths.js';
 import type { HostCommandContext } from './host-command-context.js';
@@ -36,10 +36,16 @@ export async function handlePetCatalogCommand(
       return ok(requestId, 'pet/list', data);
     }
     case 'pet/get-active': {
+      if (!context.petStateStore) {
+        return fail(requestId, 'pet/get-active', 'Personalization module is unavailable.');
+      }
       const pet = context.petStateStore.snapshot().pet;
       return ok(requestId, 'pet/get-active', { pet });
     }
     case 'pet/set-active': {
+      if (!context.petStateStore) {
+        return fail(requestId, 'pet/set-active', 'Personalization module is unavailable.');
+      }
       const rootDir = getPiwinRoot(context.piwinRoot);
       const pet = await setActivePet(rootDir, command.petId);
       context.petStateStore.setBase(pet);
@@ -92,10 +98,12 @@ export async function handlePetCatalogCommand(
     case 'pet/delete': {
       const rootDir = getPiwinRoot(context.piwinRoot);
       const result = await deletePet(rootDir, command.petId);
-      if (result.fallbackPet) {
-        context.petStateStore.setBase(result.fallbackPet);
-      } else if (context.petStateStore.snapshot().pet.petId === command.petId) {
-        context.petStateStore.setBase(fallbackPetSnapshot());
+      if (context.petStateStore) {
+        if (result.fallbackPet) {
+          context.petStateStore.setBase(result.fallbackPet);
+        } else if (context.petStateStore.snapshot().pet.petId === command.petId) {
+          context.petStateStore.setBase(fallbackPetSnapshot());
+        }
       }
       return ok(requestId, 'pet/delete', { deleted: true, fallbackPet: result.fallbackPet });
     }

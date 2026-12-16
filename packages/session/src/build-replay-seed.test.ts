@@ -47,6 +47,63 @@ describe('buildReplaySeedMessages', () => {
     expect(seedMessages[0]?.text).toBe('answer');
   });
 
+  it('replays recent visible text and its owner when a native group cannot fit', () => {
+    const oversized = row('a1', 'assistant', 'visible answer', ['x'.repeat(45), 'y'.repeat(45)]);
+    const { seedMessages, nativeRowCount } = buildReplaySeedMessages(
+      [row('u1', 'user', 'keep this constraint'), oversized],
+      { maxChars: 64 },
+    );
+    expect(seedMessages.map(({ text }) => text)).toEqual([
+      'keep this constraint',
+      'visible answer',
+    ]);
+    expect(seedMessages.every((seed) => seed.native === undefined)).toBe(true);
+    expect(nativeRowCount).toBe(0);
+  });
+
+  it('degrades a group that cannot fit the remainder without evicting newer native context', () => {
+    const { seedMessages, nativeRowCount } = buildReplaySeedMessages(
+      [
+        row('u1', 'user', 'question'),
+        row('a1', 'assistant', 'first step', ['x'.repeat(55)]),
+        row('a2', 'assistant', 'last step', ['y'.repeat(30)]),
+      ],
+      { maxChars: 64 },
+    );
+    expect(seedMessages.map(({ text }) => text)).toEqual(['question', 'first step', 'last step']);
+    expect(seedMessages[1]?.native).toBeUndefined();
+    expect(seedMessages[2]?.native?.[0]?.payload).toBe('y'.repeat(30));
+    expect(nativeRowCount).toBe(1);
+  });
+
+  it('keeps bounded tool transcript evidence without replaying a partial native group', () => {
+    const oversized = row('a1', 'assistant', '', ['x'.repeat(150), 'y'.repeat(150)]);
+    oversized.message.tools = [
+      {
+        toolCallId: 'tool-1',
+        toolName: 'read',
+        status: 'done',
+        output: 'TOOL_FACT: found the configuration. ' + 'x'.repeat(300),
+      },
+    ];
+    const { seedMessages, nativeRowCount } = buildReplaySeedMessages(
+      [row('u1', 'user', 'inspect the configuration'), oversized],
+      { maxChars: 100 },
+    );
+    expect(seedMessages[0]?.text).toBe('inspect the configuration');
+    expect(seedMessages[1]?.text).toContain('TOOL_FACT: found the configuration.');
+    expect(seedMessages[1]?.text).toHaveLength(99);
+    expect(nativeRowCount).toBe(0);
+  });
+
+  it('retains the user instruction when an oversized tool-only row has no transcript excerpt', () => {
+    const { seedMessages } = buildReplaySeedMessages(
+      [row('u1', 'user', 'keep this constraint'), row('a1', 'assistant', '', ['x'.repeat(200)])],
+      { maxChars: 60 },
+    );
+    expect(seedMessages.map(({ text }) => text)).toEqual(['keep this constraint']);
+  });
+
   it('drops oldest whole turns beyond budget, keeps newest', () => {
     const big = 'x'.repeat(300);
     const { seedMessages } = buildReplaySeedMessages(

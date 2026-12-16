@@ -107,6 +107,10 @@ export type HostClientSubscriptions = {
 export const FALLBACK_REMOTE_ALLOWED_COMMANDS = [
   'host/ping',
   'host/status',
+  'modules/list',
+  'modules/set-enabled',
+  'modules/install',
+  'modules/uninstall',
   'activity/summary',
   'project/list',
   'project/remove',
@@ -326,6 +330,15 @@ export type RemoteCapabilitySummary = {
   hostCreateEntry?: boolean;
   /** ADR 0102: Host runs the terminal shell for this connection (`tui/open`). Absent on older Hosts. */
   embeddedTui?: boolean;
+  /** ADR 0106: official optional feature module availability projected for remote clients. */
+  health?: boolean;
+  creative?: boolean;
+  browser?: boolean;
+  personalization?: boolean;
+  automation?: boolean;
+  agentBackends?: boolean;
+  /** Effective official module IDs currently active on this Host (intersected with connection access). */
+  effectiveModules?: readonly import('../modules/feature-modules.js').FeatureModuleId[];
 };
 
 /** Host 返回的握手确认帧，携带实例 ID、当前事件序号、能力摘要、一次性配对凭据（仅首次配对返回）与最新连接地址。 */

@@ -30,7 +30,7 @@ import type { SessionUserMessageAnchor, SessionUserMessageIndexData } from '@piw
 import { useTranscriptScroll } from '../hooks/use-transcript-scroll';
 import { HistoryTicksDrawer } from '../session/history-ticks-drawer';
 import type { HistoryTickRangeLoader } from '../session/use-history-tick-range-loader.js';
-import { TranscriptScrollProvider } from './transcript-scroll-port';
+import { TranscriptReadingSegmentsContext, TranscriptScrollProvider } from './transcript-scroll-port';
 import { useTranscriptReveal } from '../hooks/use-transcript-reveal.js';
 import { useTranscriptHistoryPaging } from '../hooks/use-transcript-history-paging.js';
 import type { TranscriptReadingAnchorRestorer } from './transcript-reading-anchor.js';
@@ -299,7 +299,9 @@ export function TranscriptViewport(props: TranscriptViewportProps): ReactElement
           aria-live="off"
           aria-busy={opening || props.activitySignal.includes('streaming')}
         >
-          {props.children}
+          <TranscriptReadingSegmentsContext.Provider value={scroll.readingSegments}>
+            {props.children}
+          </TranscriptReadingSegmentsContext.Provider>
         </div>
         <div className="transcript-edge-blur" aria-hidden="true">
           <span />

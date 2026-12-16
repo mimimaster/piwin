@@ -61,6 +61,8 @@ export type PlanTurnWorkSegmentsInput = {
   windowSize: number;
   /** Reader overrides by segment id. */
   openOverrides: Readonly<Record<string, boolean>>;
+  /** Temporary pins from the scrollport; explicit toggles always win. */
+  readingSegments?: ReadonlySet<string> | null;
   /** Active renderer memory pressure level. */
   pressureLevel?: MemoryPressureLevel;
 };
@@ -71,20 +73,26 @@ export function planTurnWorkSegments(input: PlanTurnWorkSegmentsInput): TurnWork
     input.projection.startIndex,
     input.projection.endIndex,
   );
-  const hiddenCount = Math.max(0, segments.length - Math.max(1, input.windowSize));
+  const windowStart = Math.max(0, segments.length - Math.max(1, input.windowSize));
+  const pinned = (segment: TurnWorkSegment) =>
+    input.readingSegments?.has(segment.id) === true && input.openOverrides[segment.id] !== false;
+  const hiddenCount = input.readingSegments?.size
+    ? segments.slice(0, windowStart).filter((segment) => !pinned(segment)).length
+    : windowStart;
   const lastOrdinal = segments.length;
   return {
     segments,
     byItem: indexSegmentsByItem(segments),
     hiddenCount,
-    isVisible: (segment) => segment.ordinal > hiddenCount,
+    isVisible: (segment) => segment.ordinal > windowStart || pinned(segment),
     isOpen: (segment) =>
       input.openOverrides[segment.id] ??
-      resolveSegmentDefaultOpen(segment, {
-        isLast: segment.ordinal === lastOrdinal,
-        expandAll: input.expandAll,
-        ...(input.pressureLevel !== undefined ? { pressureLevel: input.pressureLevel } : {}),
-      }),
+      (pinned(segment) ||
+        resolveSegmentDefaultOpen(segment, {
+          isLast: segment.ordinal === lastOrdinal,
+          expandAll: input.expandAll,
+          ...(input.pressureLevel !== undefined ? { pressureLevel: input.pressureLevel } : {}),
+        })),
     slots: new Map(),
   };
 }

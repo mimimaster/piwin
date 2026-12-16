@@ -93,12 +93,70 @@ const MAX_PAGE_SIZE = 200;
 const DEFAULT_READ_LINES = 400;
 const MAX_READ_LINES = 800;
 const MAX_READ_CHARS = 60_000;
+const FOLDER_SCAN_CACHE_TTL_MS = 5_000;
+const MAX_CACHED_FOLDER_SCANS = 16;
+
+type CachedFolderScan = {
+  rootMtimeMs: number;
+  expiresAt: number;
+  scan: Awaited<ReturnType<typeof scanFolderFiles>>;
+};
+
+const folderScanCache = new Map<string, CachedFolderScan>();
+
+async function scanFolderFilesCached(
+  folderPath: string,
+): Promise<Awaited<ReturnType<typeof scanFolderFiles>>> {
+  const now = Date.now();
+  const rootInfo = await stat(folderPath).catch(() => null);
+  const cached = folderScanCache.get(folderPath);
+  if (
+    cached &&
+    rootInfo !== null &&
+    cached.rootMtimeMs === rootInfo.mtimeMs &&
+    cached.expiresAt > now
+  ) {
+    return cached.scan;
+  }
+  const scan = await scanFolderFiles(folderPath);
+  if (rootInfo !== null) {
+    if (folderScanCache.size >= MAX_CACHED_FOLDER_SCANS) {
+      const oldestKey = folderScanCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        folderScanCache.delete(oldestKey);
+      }
+    }
+    folderScanCache.set(folderPath, {
+      rootMtimeMs: rootInfo.mtimeMs,
+      expiresAt: Date.now() + FOLDER_SCAN_CACHE_TTL_MS,
+      scan,
+    });
+  }
+  return scan;
+}
 
 export type KnowledgeDocumentsRuntime = {
   getFolderRag: () => Promise<FolderRag>;
-  /** Already-loaded registry rows; the command layer resolves them once. */
-  bases: readonly KnowledgeBaseSummary[];
+  /** Already-loaded registry rows; optional when `resolveFolderPath` is supplied. */
+  bases?: readonly KnowledgeBaseSummary[];
+  /** Lightweight single-base resolver avoiding full-registry summary fan-out. */
+  resolveFolderPath?: (baseId: string) => Promise<string | null>;
 };
+
+async function resolveTargetFolderPath(
+  runtime: KnowledgeDocumentsRuntime,
+  baseId: string,
+): Promise<string> {
+  if (runtime.resolveFolderPath) {
+    const folderPath = await runtime.resolveFolderPath(baseId);
+    if (!folderPath) throw new KnowledgeDocumentError(`Unknown knowledge base: ${baseId}`);
+    return folderPath;
+  }
+  const base = runtime.bases?.find((entry) => entry.id === baseId);
+  if (!base) throw new KnowledgeDocumentError(`Unknown knowledge base: ${baseId}`);
+  if (!base.folderPath) throw new KnowledgeDocumentError(`Knowledge base has no folder: ${base.id}`);
+  return base.folderPath;
+}
 
 function extensionOf(relativePath: string): string {
   return extname(relativePath).replace(/^\./, '').toLowerCase();
@@ -167,16 +225,15 @@ export async function listKnowledgeDocuments(
   runtime: KnowledgeDocumentsRuntime,
   args: { baseId: string; cursor?: string; limit?: number; query?: string },
 ): Promise<KnowledgeDocumentListResult> {
-  const base = runtime.bases.find((entry) => entry.id === args.baseId);
-  if (!base) throw new KnowledgeDocumentError(`Unknown knowledge base: ${args.baseId}`);
-  const folderPath = base.folderPath;
-  if (!folderPath) throw new KnowledgeDocumentError(`Knowledge base has no folder: ${base.id}`);
+  const folderPath = await resolveTargetFolderPath(runtime, args.baseId);
 
-  const scan = await scanFolderFiles(folderPath).catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new KnowledgeDocumentError(message);
-  });
-  const indexState = await readIndexState(runtime, folderPath);
+  const [scan, indexState] = await Promise.all([
+    scanFolderFilesCached(folderPath).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new KnowledgeDocumentError(message);
+    }),
+    readIndexState(runtime, folderPath),
+  ]);
 
   const entries: KnowledgeDocumentEntry[] = [];
   for (const file of scan.files) {
@@ -216,7 +273,7 @@ export async function listKnowledgeDocuments(
   await attachTimestamps(folderPath, page);
 
   return {
-    baseId: base.id,
+    baseId: args.baseId,
     folderPath,
     items: page,
     ...(hasMore && page.length > 0
@@ -248,10 +305,7 @@ export async function readKnowledgeDocument(
   runtime: KnowledgeDocumentsRuntime,
   args: { baseId: string; relativePath: string; startLine?: number; maxLines?: number },
 ): Promise<KnowledgeDocumentReadResult> {
-  const base = runtime.bases.find((entry) => entry.id === args.baseId);
-  if (!base) throw new KnowledgeDocumentError(`Unknown knowledge base: ${args.baseId}`);
-  const folderPath = base.folderPath;
-  if (!folderPath) throw new KnowledgeDocumentError(`Knowledge base has no folder: ${base.id}`);
+  const folderPath = await resolveTargetFolderPath(runtime, args.baseId);
 
   const relativePath = args.relativePath;
   if (!isSafeRelativePath(relativePath)) {
@@ -305,7 +359,7 @@ export async function readKnowledgeDocument(
   const text = truncatedChars ? slice.slice(0, MAX_READ_CHARS) : slice;
 
   return {
-    baseId: base.id,
+    baseId: args.baseId,
     relativePath,
     title: titleOf(relativePath),
     language: extension === 'md' ? 'markdown' : extension,

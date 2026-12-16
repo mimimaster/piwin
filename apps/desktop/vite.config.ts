@@ -9,6 +9,8 @@ const serverHost = remoteDevHost ?? '127.0.0.1';
 const desktopRoot = dirname(fileURLToPath(import.meta.url));
 const desktopRequire = createRequire(import.meta.url);
 
+// Both editions ship the same trusted renderer. Optional surfaces stay dormant
+// behind capability gates rather than being replaced by unusable stubs.
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],

@@ -52,11 +52,11 @@ import {
   IconCode,
 } from '../tool-cards/shell-icons';
 import { getDesktopCopy, type DesktopLocale } from '../i18n/desktop-locale';
+import { isFeatureModuleAvailable } from '../modules/feature-module-availability';
 import { handleNativeWindowDragMouseDown } from '../platform/native-window-drag';
 import { useScrollEdgeFade } from '../hooks/use-scroll-edge-fade';
 import { useActiveProjectUnfold } from '../hooks/use-active-project-unfold';
 import { useSidebarFoldLatch } from '../hooks/use-sidebar-fold-latch';
-import { useSidebarRevealRequest } from '../hooks/use-sidebar-reveal-request';
 
 const SIDEBAR_SESSION_ROW_ESTIMATE_PX = 28;
 const SIDEBAR_SECTION_ROW_ESTIMATE_PX = 22;
@@ -204,8 +204,6 @@ export type ProjectSessionSidebarProps = {
   waitingPermissionSessionIds?: Record<string, true> | undefined;
   sessionListScopes?: SessionListScopeState;
   onRetrySessionList?: (scope: SessionScope) => void;
-  /** Bumped by the titlebar locate button: unfold to and focus the open session. */
-  revealRequest?: number;
 };
 
 export function ProjectSessionSidebar(props: ProjectSessionSidebarProps): ReactElement {
@@ -457,20 +455,6 @@ export function ProjectSessionSidebar(props: ProjectSessionSidebarProps): ReactE
 
   useActiveProjectUnfold(treeInput, setCollapsedProjects);
   useSidebarFoldLatch(allTreeRows, treeInput, setCollapsedProjects);
-
-  useSidebarRevealRequest({
-    request: props.revealRequest,
-    treeInput,
-    treeRows,
-    sidebarMode,
-    selectSidebarMode,
-    setPinnedSectionExpanded,
-    setProjectsSectionExpanded,
-    setConversationsSectionExpanded,
-    setCollapsedProjects,
-    setUnavailableGroupCollapsed,
-    focusSessionRow,
-  });
 
   useEffect(() => {
     const targetId = props.activeSessionId ?? props.activeDraftId ?? null;
@@ -750,39 +734,44 @@ export function ProjectSessionSidebar(props: ProjectSessionSidebarProps): ReactE
             <span>{newSessionLabel}</span>
           </button>
 
-          <button
-            type="button"
-            className={`sidebar-action-row${
-              props.activeSubPage === 'library' ||
-              props.activeSubPage === 'images' ||
-              props.activeSubPage === 'videos'
-                ? ' active'
-                : ''
-            }`}
-            data-testid="sidebar-library-btn"
-            onClick={() => (props.onOpenLibrary ?? props.onOpenImages)?.()}
-            title={props.locale === 'en' ? 'Library' : '资料库'}
-            aria-label={props.locale === 'en' ? 'Library' : '资料库'}
-          >
-            <IconImage />
-            <span>{props.locale === 'en' ? 'Library' : '资料库'}</span>
-          </button>
+          {isFeatureModuleAvailable(props.hostStatus, 'creative') ? (
+            <button
+              type="button"
+              className={`sidebar-action-row${
+                props.activeSubPage === 'library' ||
+                props.activeSubPage === 'images' ||
+                props.activeSubPage === 'videos'
+                  ? ' active'
+                  : ''
+              }`}
+              data-testid="sidebar-library-btn"
+              onClick={() => (props.onOpenLibrary ?? props.onOpenImages)?.()}
+              title={props.locale === 'en' ? 'Library' : '资料库'}
+              aria-label={props.locale === 'en' ? 'Library' : '资料库'}
+            >
+              <IconImage />
+              <span>{props.locale === 'en' ? 'Library' : '资料库'}</span>
+            </button>
+          ) : null}
 
-          <button
-            type="button"
-            className={`sidebar-action-row${
-              props.activeSubPage === 'knowledge' || props.activeSubPage === 'flashcards'
-                ? ' active'
-                : ''
-            }`}
-            data-testid="sidebar-knowledge-btn"
-            onClick={() => props.onOpenKnowledge?.()}
-            title={sidebarCopy.knowledge}
-            aria-label={sidebarCopy.knowledge}
-          >
-            <IconBook />
-            <span>{sidebarCopy.knowledge}</span>
-          </button>
+          {isFeatureModuleAvailable(props.hostStatus, 'knowledge') ||
+          isFeatureModuleAvailable(props.hostStatus, 'study') ? (
+            <button
+              type="button"
+              className={`sidebar-action-row${
+                props.activeSubPage === 'knowledge' || props.activeSubPage === 'flashcards'
+                  ? ' active'
+                  : ''
+              }`}
+              data-testid="sidebar-knowledge-btn"
+              onClick={() => props.onOpenKnowledge?.()}
+              title={sidebarCopy.knowledge}
+              aria-label={sidebarCopy.knowledge}
+            >
+              <IconBook />
+              <span>{sidebarCopy.knowledge}</span>
+            </button>
+          ) : null}
 
           <button
             type="button"

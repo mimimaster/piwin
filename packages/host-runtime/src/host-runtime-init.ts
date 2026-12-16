@@ -4,7 +4,6 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { releaseBrowserRun } from './host-browser-sessions.js';
 import { join } from 'node:path';
 import { totalmem } from 'node:os';
 import {
@@ -23,7 +22,6 @@ import { createFileRecordStore, createJobRegistry, type JobRegistryEvent } from 
 import { listProjects } from '@piwin/project';
 
 import { getSessionRecord } from '@piwin/session';
-import { composeExternalAgentBackend } from './grok/grok-compose.js';
 import { ensureLoginShellPath } from './login-shell-path.js';
 import { createSessionTranscriptStoreRegistry } from './session-transcript-store-registry.js';
 import { ProductAgentHost } from './product-agent-host.js';
@@ -31,7 +29,6 @@ import { composeMockFileChanges } from './mock-file-changes.js';
 import { createMockSubagentOrchestrator } from './mock-subagent.js';
 import { loadPiwinConfig } from './config-store.js';
 import {
-  applyPiwinPlaywrightBrowsersPath,
   getPiwinGeneralWorkspacePath,
   getPiwinProjectsPath,
   getPiwinRoot,
@@ -73,16 +70,13 @@ import { isSubscriptionAccountUsable } from './resolve-chat-model.js';
 import { composeHostLive } from './voice/compose-host-live.js';
 
 import type { HostRuntimeKernel } from './host-runtime-kernel.js';
-import { HealthSummaryService } from './health-summary-service.js';
+import { FeatureModuleManager } from './modules/feature-module-manager.js';
+import { ModuleRuntimeLoader } from './modules/module-runtime-loader.js';
+import { SettingsService } from './settings/settings-service.js';
 import type { HostRuntimeOptions } from './host-runtime-types.js';
 import { createSessionContextCoordinator } from './session-context-coordinator.js';
 import { recordFinalizedUsageToLedger } from './host-runtime-usage-ledger.js';
 import { notifyForegroundSessionTurnTerminal } from './host-runtime-services.js';
-import { createDoccardsIngestionRegistry } from './commands/doccards-job-commands.js';
-import { publishKnowledgeBasesChanged } from './commands/knowledge-base-commands.js';
-import { recoverKnowledgeBaseRegistry } from './knowledge-base-registry.js';
-import { getNotesRoot } from '@piwin/notes';
-import { mkdir } from 'node:fs/promises';
 
 export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRuntimeOptions): void {
   const rootOwnershipEnabled = options.rootOwnership?.enabled ?? process.env.NODE_ENV !== 'test';
@@ -105,24 +99,29 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
   }
 
   try {
-    const healthSummaries = new HealthSummaryService({
-      piwinRoot: getPiwinRoot(options.piwinRoot),
-      loadConfig: () => loadPiwinConfig(options.piwinRoot),
-      runCommand: (command) => deps.handleCommand(command),
-      onError: (error) =>
-        deps.push({ type: 'host/log', level: 'warn', message: `health summaries: ${error.message}` }),
+    const resolvedPiwinRoot = getPiwinRoot(options.piwinRoot);
+    const featureModules = new FeatureModuleManager({
+      piwinRoot: resolvedPiwinRoot,
+      settingsService: new SettingsService({ piwinRoot: resolvedPiwinRoot }),
+      ...(options.distributionEdition !== undefined
+        ? { distributionEdition: options.distributionEdition }
+        : {}),
+      ...(options.bundledAssetsRoot !== undefined
+        ? { bundledAssetsRoot: options.bundledAssetsRoot }
+        : {}),
+      ...(options.installedModulesOverride !== undefined
+        ? { installedModulesOverride: options.installedModulesOverride }
+        : {}),
+      onPush: (message) => deps.push(message),
     });
-    deps.healthSummaries = healthSummaries;
-    // With summaries stored, the health tool can answer while no phone is connected.
-    if (options.clientToolExecution !== undefined) {
-      options = {
-        ...options,
-        clientToolExecution: healthSummaries.wrapExecutionPort(options.clientToolExecution),
-      };
-    }
-    healthSummaries.start();
+    featureModules.initializeSync();
+    deps.featureModules = featureModules;
     deps.options = options;
-    applyPiwinPlaywrightBrowsersPath(getPiwinRoot(options.piwinRoot));
+    const moduleLoader = new ModuleRuntimeLoader(featureModules);
+    deps.moduleLoader = moduleLoader;
+    deps.healthSummaries = undefined;
+    options = moduleLoader.initializeSync(deps, options);
+    deps.options = options;
     // A packaged Host is launched by the OS, not by a login shell, so the
     // user's version-managed node/pnpm are not on PATH and every `spawn pnpm`
     // fails. Warm the merge before anything can spawn a child; the lookup is
@@ -147,40 +146,6 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
     if (process.env.NODE_ENV !== 'test' || typeof options.piwinRoot === 'string') {
       loadModelCatalogFromDisk(getPiwinRoot(options.piwinRoot));
     }
-    deps.doccardsIngestion = createDoccardsIngestionRegistry({
-      onTerminal: () => {
-        void publishKnowledgeBasesChanged({
-          getNotesServices: () => deps.getNotesServices(),
-          getCardStore: () => deps.getCardStore(),
-          getFolderRag: () => deps.getFolderRag(),
-          loadConfig: () => loadPiwinConfig(deps.options.piwinRoot),
-          push: (message) => deps.push(message),
-          ingestionJobs: deps.doccardsIngestion,
-          ...(deps.options.piwinRoot !== undefined ? { piwinRoot: deps.options.piwinRoot } : {}),
-        });
-      },
-    });
-    void recoverKnowledgeBaseRegistry(deps.options.piwinRoot).catch((error: unknown) => {
-      deps.push({
-        type: 'host/log',
-        level: 'warn',
-        message: `knowledge base recovery failed: ${formatError(error)}`,
-      });
-    });
-    void (async () => {
-      const notesRoot = getNotesRoot(getPiwinRoot(deps.options.piwinRoot));
-      await mkdir(notesRoot, { recursive: true });
-      const rag = await deps.getFolderRag();
-      if (!(await rag.isIndexed(notesRoot))) {
-        await rag.indexFolder(notesRoot);
-      }
-    })().catch((error: unknown) => {
-      deps.push({
-        type: 'host/log',
-        level: 'warn',
-        message: `notes knowledge backfill failed: ${formatError(error)}`,
-      });
-    });
     deps.extensionRevisionStore = createExtensionRevisionStore(getPiwinRoot(options.piwinRoot));
     deps.transcriptStores = createSessionTranscriptStoreRegistry({
       rootDir: getPiwinRoot(options.piwinRoot),
@@ -211,7 +176,7 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
     let bundledExtensionsReady: Promise<unknown> | undefined;
     const prepareExtensions = () => bundledExtensionsReady ??= options.mock === true
       ? Promise.resolve()
-      : ensureBundledExtensionsInstalled(getPiwinRoot(options.piwinRoot));
+      : moduleLoader.ensureLoaded().then(() => ensureBundledExtensionsInstalled(getPiwinRoot(options.piwinRoot)));
     deps.subscriptionAuth = new SubscriptionAuthService({
       ...(options.piwinRoot !== undefined ? { piwinRoot: options.piwinRoot } : {}),
       ...(options.mock === true ? { allowPublicModelNetwork: false } : {}),
@@ -257,8 +222,10 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
       onRunUpdated: (run) => deps.push({ type: 'run/updated', run }),
       onRunTerminal: (run) => {
         deps.sessionHostToolPort?.releaseRun(run.sessionId, run.runId);
-        deps.healthToolRunBudget.release(run.runId);
-        releaseBrowserRun(deps, run.sessionId, run.runId);
+        deps.moduleLoader.getEntrySync('health')?.releaseHealthRunBudget?.(deps, run.runId);
+        deps.moduleLoader
+          .getEntrySync('browser')
+          ?.releaseBrowserRun?.(deps, run.sessionId, run.runId);
         deps.push({ type: 'run/terminal', run });
         notifyForegroundSessionTurnTerminal(deps, run);
         deps.queuedTurnController.notifyRunTerminal(run);
@@ -768,6 +735,11 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
           }
         },
         workerSupervisor: deps.agentWorkerSupervisor,
+        getEffectiveFeatureModules: () => new Set(deps.featureModules.getEffectiveModuleIds()),
+        loadMountedKnowledgeBaseNames: async (sessionId) => {
+          const entry = await deps.moduleLoader.loadEntry('knowledge');
+          return (await entry?.loadMountedKnowledgeBaseNames?.(deps.options.piwinRoot, sessionId)) ?? [];
+        },
       });
 
       // ADR 0030 Phase D-3: compose the production SubagentOrchestrator.
@@ -777,7 +749,6 @@ export function initializeHostRuntime(deps: HostRuntimeKernel, options: HostRunt
       deps.composeSubagentOrchestrator();
     }
     composeHostLive(deps);
-    composeExternalAgentBackend(deps, options);
     deps.subscriptionAuth?.bindCancelRuns((providerId) =>
       cancelRunsForSubscriptionProvider(deps, providerId),
     );

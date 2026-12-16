@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ensureBundledExtensionsInstalled } from './ensure-bundled-extensions.js';
 
 async function exists(path: string): Promise<boolean> {
@@ -14,6 +14,34 @@ async function exists(path: string): Promise<boolean> {
 }
 
 describe('ensureBundledExtensionsInstalled', () => {
+  it('includes extension assets made available by a verified optional module without losing Core or user files', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'piwin-optional-ext-'));
+    const piwinRoot = join(root, 'piwin');
+    const core = join(root, 'core');
+    const dual = join(root, 'knowledge-assets');
+    const layout = join('agent-host', 'bundled-extensions');
+    for (const path of [join(core, layout), join(dual, layout), join(piwinRoot, 'extensions')]) {
+      await mkdir(path, { recursive: true });
+    }
+    const marker = '// @piwin-bundled-extension';
+    await writeFile(join(core, layout, 'core.ts'), marker + '\n// core');
+    await writeFile(join(dual, layout, 'llm-wiki.ts'), marker + '\n// wiki');
+    await writeFile(join(piwinRoot, 'extensions', 'user.ts'), '// user-owned');
+    vi.stubEnv('PIWIN_BUNDLED_ASSETS_ROOT', core);
+    vi.stubEnv('PIWIN_MODULE_ASSETS_ROOTS', dual);
+    try {
+      expect(await ensureBundledExtensionsInstalled(piwinRoot)).toEqual(['core', 'llm-wiki']);
+      vi.stubEnv('PIWIN_MODULE_ASSETS_ROOTS', '');
+      await ensureBundledExtensionsInstalled(piwinRoot);
+      expect(await exists(join(piwinRoot, 'extensions', 'llm-wiki.ts'))).toBe(false);
+      expect(await exists(join(piwinRoot, 'extensions', 'core.ts'))).toBe(true);
+      expect(await exists(join(piwinRoot, 'extensions', 'user.ts'))).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('refreshes package dirs when npm fingerprint changes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'piwin-bundled-ext-'));
     const bundled = join(root, 'bundled');

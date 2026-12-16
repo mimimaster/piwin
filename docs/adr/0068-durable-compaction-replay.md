@@ -25,13 +25,20 @@ visible transcript content or a second billing turn.
 1. **Persist a product-side compaction boundary.** Every successful,
    non-no-op compact with a non-empty summary is recorded in the session
    transcript store (`session_compaction`) with its active-path anchor,
-   optional first-kept entry, token evidence, runtime generation, and time.
-   Unknown, failed, aborted, and no-op compactions are not persisted as
-   successful boundaries.
+   optional first-kept entry, retained-row identities, token evidence, runtime
+   generation, and time. Unknown, failed, aborted, and no-op compactions are
+   not persisted as successful boundaries.
 2. **Restore through Pi's native context model.** Cold activation and runtime
    replacement pass the latest active-path compaction summary as a native Pi
-   compaction seed, then replay only transcript/native rows after its anchor.
-   The summary is never emitted as a visible transcript message.
+   compaction seed, then replay the unsummarized retained rows and the active
+   tail. Legacy boundaries without usable retained-row metadata fall back to a
+   bounded recent turn. Oversized native tool groups can replay as bounded
+   text, never as a partial call/result pair. The summary is not a visible
+   transcript message. A fork uses the latest applicable boundary at or before
+   the selected message, not a later checkpoint from the source.
+   If a delegated summarizer cannot fit a split turn in a single request,
+   fold its prefix in order rather than dropping early messages and advancing
+   the original cut. An unusable checkpoint fails the compact operation.
 3. **Use the same seed contract in SDK and RPC modes.** `compactionSeed` is a
    `CreateSessionOptions` field and is forwarded through both backends. The
    seeded manager appends the native compaction entry before replay rows, so
@@ -66,8 +73,9 @@ visible transcript content or a second billing turn.
 
 ## Consequences
 
-- Reopening or switching models preserves the model-visible compact summary
-  and the follow-up tail without duplicating old history.
+- Reopening or switching models carries the model-visible compact summary and
+  a bounded recent tail. Replay is not a transcript backup: large native rows
+  can lose detail, and old boundaries do not encode an exact retained suffix.
 - The activity card can disclose a summary for inspection, but it is not a
   synthetic chat turn and does not affect transcript ordering or billing.
 - A store that cannot read the durable seed falls back to the existing bounded
@@ -84,8 +92,10 @@ visible transcript content or a second billing turn.
 
 - Store round-trip and active-path anchor tests cover persistence, dedupe, and
   branch safety.
-- Seed-builder tests cover summary + post-anchor replay and current-prompt
-  exclusion.
+- Seed-builder tests cover summary + retained rows + post-anchor replay,
+  oversized native groups, and current-prompt exclusion.
+- A fork between two compactions retains the earlier applicable boundary
+  without carrying text from the later one.
 - SDK/RPC seeded-manager tests cover native compaction entry reconstruction.
 - Context merge/coordinator tests cover compaction evidence and durable-boundary
   preservation across activation revalidation.

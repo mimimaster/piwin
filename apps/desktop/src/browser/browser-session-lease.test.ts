@@ -288,6 +288,32 @@ describe('startBrowserSessionLease', () => {
     expect(stop).toHaveBeenCalledWith(leaseId);
   });
 
+  it('enables follow only after the current start succeeds and ignores stale acknowledgements', async () => {
+    const resolve: Array<(result: { success: boolean }) => void> = [];
+    const host = createFakeHost({
+      start: () => new Promise((done) => resolve.push(done)),
+    });
+    const ready = vi.fn();
+    const release = startBrowserSessionLease({
+      host, onMessage: vi.fn(), onStartFailed: vi.fn(), onStopFailed: vi.fn(), onReadyChange: ready,
+    });
+    expect(ready).not.toHaveBeenCalled();
+    host.emit({ type: 'host/status', mode: 'sdk', ready: false, mock: false });
+    host.emit({ type: 'host/status', mode: 'sdk', ready: true, mock: false });
+    resolve[0]?.({ success: true });
+    await Promise.resolve();
+    expect(ready.mock.calls).toEqual([[false]]);
+    resolve[1]?.({ success: true });
+    await Promise.resolve();
+    expect(ready.mock.calls).toEqual([[false], [true]]);
+    host.emit({ type: 'host/status', mode: 'sdk', ready: false, mock: false });
+    host.emit({ type: 'host/status', mode: 'sdk', ready: true, mock: false });
+    release();
+    resolve[2]?.({ success: true });
+    await Promise.resolve();
+    expect(ready.mock.calls).toEqual([[false], [true], [false]]);
+  });
+
   it('re-asserts the same lease id when the Host comes back', () => {
     const start = vi.fn<(leaseId: string) => Promise<{ success: boolean }>>(async () => ({
       success: true,

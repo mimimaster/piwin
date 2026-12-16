@@ -125,12 +125,18 @@ export type TerminateHostRunOptions = {
   failure?: AgentFailure;
 };
 
+export type SessionCompactionOperation = {
+  abortRequested: boolean;
+  activeSession?: SessionHandle;
+};
+
 export type SessionLiveContext = {
   getPlanModeSwitchBlocker?: import('../plan-execution-selection.js').PlanModeSwitchBlocker;
   piwinRoot?: string;
   host: AgentHost;
   /** Loads the full piwin config from disk. Used by preparePromptInput for walkthrough config. */
   loadConfig: () => Promise<PiwinConfig>;
+  assertKnownKnowledgeBaseIds?: (baseIds: readonly string[]) => Promise<void>;
   getFolderRag?: () => Promise<import('@piwin/doc-rag').FolderRag>;
   getNotesServices?: () => Promise<{ store: import('@piwin/notes').NoteStore }>;
   /** ORCH: bind resolved scheme to a run (turn-scoped). */
@@ -267,18 +273,8 @@ export type SessionLiveContext = {
    * switch. Survives runtime dispose; consumed exactly once by calibration.
    */
   pendingBranchCalibrationBySession: Map<string, import('@piwin/contracts').WorkspaceWrites>;
-  /**
-   * Active compact-export operations keyed by the source product session id.
-   * Abort targets the temporary runtime registered here, not the source session.
-   */
-  compactExportOperations: Map<
-    string,
-    {
-      sourceSessionId: string;
-      temporarySession?: SessionHandle;
-      abortRequested: boolean;
-    }
-  >;
+  /** One abort target per source session, including live/snapshot activation. */
+  compactionOperations: Map<string, SessionCompactionOperation>;
   stopProcessesForSession: (sessionId: string) => Promise<void>;
   recordUserPrompt: (sessionId: string, input: PromptInput) => Promise<void>;
   touchSession: (sessionId: string, previewText: string) => Promise<void>;

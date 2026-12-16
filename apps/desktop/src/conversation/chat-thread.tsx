@@ -3,6 +3,7 @@
  */
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -23,7 +24,7 @@ import {
   captureTranscriptReadingAnchor,
   type TranscriptReadingAnchor,
 } from './transcript-reading-anchor.js';
-import { useTranscriptScrollPort } from './transcript-scroll-port.js';
+import { TranscriptReadingSegmentsContext, useTranscriptScrollPort } from './transcript-scroll-port.js';
 
 import type { ChatMessageUi } from './chat-reducer';
 
@@ -262,6 +263,7 @@ function ChatThreadContent(props: ChatThreadProps & {
   }, [chatMessages]);
 
   const scrollPort = useTranscriptScrollPort();
+  const readingSegments = useContext(TranscriptReadingSegmentsContext);
   const pressureLevel = useSyncExternalStore(
     globalMemoryGovernor.subscribe,
     globalMemoryGovernor.getLevel,
@@ -345,6 +347,9 @@ function ChatThreadContent(props: ChatThreadProps & {
       return;
     }
     pendingPrependAnchorRef.current = null;
+    // The first virtual commit can have zero DOM rows. Its child layout
+    // effect already registered a restorer which can mount the target.
+    if (scrollPort?.restoreReadingAnchor(anchor)) return;
     alignTranscriptReadingAnchor(container, anchor, {
       ...(scrollPort ? { beforeScroll: scrollPort.beginProgrammaticScroll } : {}),
     });
@@ -442,6 +447,7 @@ function ChatThreadContent(props: ChatThreadProps & {
               turn={turn}
               props={props}
               compactSettled={compactSettled}
+              readingSegments={turn.id === currentResponseTurnId ? readingSegments : null}
               workflows={workflowTurns.byTurn.get(turn.id) ?? EMPTY_WORKFLOWS}
               workflowError={turn.id === currentResponseTurnId ? workflowObservation.error : null}
               conversationSession={conversationSession}

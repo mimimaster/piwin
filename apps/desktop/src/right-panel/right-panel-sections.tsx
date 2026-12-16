@@ -54,25 +54,47 @@ export const SECTION_META: Array<{
   homeOnly?: boolean;
   /** One view of the workspace: opening it again focuses the open tab. */
   singleInstance?: boolean;
+  /** ADR 0106: optional feature module required for this side-panel tool. */
+  requiredModule?: import('@piwin/contracts').FeatureModuleId;
 }> = [
   { id: 'review', icon: <IconGit />, labelEn: 'Changes', labelZh: '变更', shortcut: '⌘3', singleInstance: true },
   { id: 'sideChat', icon: <IconSideChat />, labelEn: 'Side chat', labelZh: '侧聊' },
-  { id: 'browser', icon: <IconBrowser />, labelEn: 'Browser', labelZh: '浏览器', shortcut: '⌘4' },
+  { id: 'browser', icon: <IconBrowser />, labelEn: 'Browser', labelZh: '浏览器', shortcut: '⌘4', requiredModule: 'browser' },
   { id: 'files', icon: <IconFile />, labelEn: 'Files', labelZh: '文件', shortcut: '⌘1' },
   { id: 'terminal', icon: <IconTerminal />, labelEn: 'zsh', labelZh: 'zsh', shortcut: '⌘J' },
   { id: 'tasks', icon: <IconActivity />, labelEn: 'Tasks', labelZh: '任务' },
-  { id: 'notes', icon: <IconNote />, labelEn: 'Notes', labelZh: '笔记', plusOnly: true },
-  { id: 'cards', icon: <IconCards />, labelEn: 'Flashcards', labelZh: '知识卡片', plusOnly: true },
+  { id: 'notes', icon: <IconNote />, labelEn: 'Notes', labelZh: '笔记', plusOnly: true, requiredModule: 'knowledge' },
+  { id: 'cards', icon: <IconCards />, labelEn: 'Flashcards', labelZh: '知识卡片', plusOnly: true, requiredModule: 'study' },
   { id: 'canvas', icon: <IconDocument />, labelEn: 'Canvas', labelZh: '画布', hidden: true },
   { id: 'docPreview', icon: <IconDocument />, labelEn: 'Document', labelZh: '文档', hidden: true },
   { id: 'memory', icon: <IconActivity />, labelEn: 'Memory', labelZh: '内存', plusOnly: true, singleInstance: true },
 ];
 
-export function isHomeLauncherSection(entry: (typeof SECTION_META)[number]): boolean {
+export function isHomeLauncherSection(
+  entry: (typeof SECTION_META)[number],
+  availableModules?: ReadonlySet<import('@piwin/contracts').FeatureModuleId>,
+): boolean {
+  if (
+    entry.requiredModule !== undefined &&
+    availableModules !== undefined &&
+    !availableModules.has(entry.requiredModule)
+  ) {
+    return false;
+  }
   return entry.hidden !== true && entry.plusOnly !== true;
 }
 
-export function isPlusMenuSection(entry: (typeof SECTION_META)[number]): boolean {
+export function isPlusMenuSection(
+  entry: (typeof SECTION_META)[number],
+  availableModules?: ReadonlySet<import('@piwin/contracts').FeatureModuleId>,
+): boolean {
+  if (
+    entry.requiredModule !== undefined &&
+    availableModules !== undefined &&
+    !availableModules.has(entry.requiredModule)
+  ) {
+    return false;
+  }
   return entry.hidden !== true && entry.homeOnly !== true;
 }
 

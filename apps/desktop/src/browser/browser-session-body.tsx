@@ -132,7 +132,9 @@ export function BrowserSessionBody(props: BrowserSessionBodyProps): ReactElement
   }, [session.pageStateLost, generation, pushNotice, copy.pageRestored]);
   const { refused: followRefused, claim: claimViewport } = useBrowserViewport({
     containerRef,
-    enabled: viewportPreference.mode === 'follow',
+    // The surface can mount before the native stream and browser/start resolve.
+    // Never resize against an unregistered or already parked lease.
+    enabled: session.mirrorReady && viewportPreference.mode === 'follow',
     leaseId: mirrorLeaseId,
     hostViewport: viewport,
     resize: (width, height, resizeOptions) =>

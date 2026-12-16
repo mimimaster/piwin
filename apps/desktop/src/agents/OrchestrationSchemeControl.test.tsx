@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fusionExecutorSelection } from '@piwin/contracts';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PiwinUiProvider } from '@piwin/ui-kit';
@@ -70,5 +71,39 @@ describe('OrchestrationSchemeControl delegation switch', () => {
         .querySelector('[data-testid="orchestration-delegation-disabled"]')
         ?.getAttribute('aria-checked'),
     ).toBe('true');
+  });
+});
+
+describe('Fusion session executor', () => {
+  const pin = fusionExecutorSelection({ providerId: 'test', modelId: 'executor' })!;
+  const options = [{
+    id: 'fusion', name: 'Fusion', description: 'Planner and executor',
+    executorChoices: [{ token: pin, label: 'Test executor' }],
+  }];
+
+  it('routes an executor choice through the existing session scheme callback', () => {
+    const onChange = vi.fn();
+    renderOpen({ value: 'fusion', options, onChange });
+    const picker = document.querySelector<HTMLSelectElement>('[data-testid="fusion-executor-select"]')!;
+    expect(picker.value).toBe('fusion');
+    act(() => {
+      picker.value = pin;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith(pin);
+  });
+
+  it('keeps an unavailable saved pin visible with a way to reset it', () => {
+    const onChange = vi.fn();
+    renderOpen({ value: pin, options: [{ ...options[0]!, executorChoices: [] }], onChange });
+    const picker = document.querySelector<HTMLSelectElement>('[data-testid="fusion-executor-select"]')!;
+    expect(picker.value).toBe(pin);
+    expect(picker.selectedOptions[0]?.disabled).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => {
+      picker.value = 'fusion';
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenCalledWith('fusion');
   });
 });

@@ -21,6 +21,12 @@ import {
   type MediaListInput,
 } from '@piwin/contracts';
 import { attachLibraryThumbs } from './media-thumb.js';
+import {
+  getCachedSessionItems,
+  invalidateMediaLibraryCache,
+  pruneCachedSessions,
+  setCachedSessionItems,
+} from './media-library-cache.js';
 import { assertInsideMediaRoot, assertRealPathInsideMediaRoot } from './media-service.js';
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -128,7 +134,8 @@ export async function writeMediaLibraryMeta(
   assetId: string,
   meta: MediaLibraryMeta,
 ): Promise<void> {
-  const sessionDir = resolve(options.mediaRoot, sanitizeSegment(sessionId));
+  const safeSessionId = sanitizeSegment(sessionId);
+  const sessionDir = resolve(options.mediaRoot, safeSessionId);
   await assertRealPathInsideMediaRoot(options.mediaRoot, sessionDir);
   const safeAssetId = sanitizeSegment(assetId);
   const legacyPath = resolve(sessionDir, `${safeAssetId}.json`);
@@ -148,6 +155,7 @@ export async function writeMediaLibraryMeta(
       : legacyPath;
   assertInsideMediaRoot(options.mediaRoot, sidecarPath);
   await writeFile(sidecarPath, `${JSON.stringify(meta)}\n`, 'utf8');
+  invalidateMediaLibraryCache(options.mediaRoot, safeSessionId);
 }
 
 export async function listMediaLibrary(
@@ -181,6 +189,50 @@ function clampLimit(limit: number | undefined): number {
   return Math.min(MEDIA_LIST_MAX_LIMIT, Math.max(1, limit));
 }
 
+const SESSION_SCAN_CONCURRENCY = 8;
+
+async function scanSessionDirectory(
+  root: string,
+  sessionId: string,
+): Promise<readonly MediaLibraryItem[]> {
+  const sessionDir = resolve(root, sessionId);
+  try {
+    assertInsideMediaRoot(root, sessionDir);
+    await assertRealPathInsideMediaRoot(root, sessionDir);
+  } catch {
+    return [];
+  }
+  const sessionStat = await stat(sessionDir).catch(() => null);
+  if (sessionStat === null || !sessionStat.isDirectory()) {
+    return [];
+  }
+  const cached = getCachedSessionItems(root, sessionId, sessionStat.mtimeMs);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const files = await readdir(sessionDir).catch(() => null);
+  if (files === null) {
+    return [];
+  }
+  const metaByAsset = await loadSidecars(root, sessionDir, files);
+  const described = await Promise.all(
+    files.map((fileName) =>
+      describeVaultFile({
+        root,
+        sessionDir,
+        sessionId,
+        fileName,
+        files,
+        kind: undefined,
+        metaByAsset,
+      }),
+    ),
+  );
+  const sessionItems = described.filter((item): item is MediaLibraryItem => item !== null);
+  setCachedSessionItems(root, sessionId, sessionStat.mtimeMs, sessionItems);
+  return sessionItems;
+}
+
 async function scanVault(
   mediaRoot: string,
   kind: MediaLibraryKind | undefined,
@@ -188,46 +240,42 @@ async function scanVault(
   const root = resolve(mediaRoot);
   const sessionNames = await readdir(root).catch(() => null);
   if (sessionNames === null) {
+    invalidateMediaLibraryCache(root);
     return [];
   }
-  const items: MediaLibraryItem[] = [];
+  const validSessionIds: string[] = [];
   for (const sessionName of sessionNames) {
     if (sessionName.startsWith('.')) {
       continue;
     }
-    let sessionId: string;
     try {
-      sessionId = sanitizeSegment(sessionName);
+      validSessionIds.push(sanitizeSegment(sessionName));
     } catch {
       continue;
     }
-    const sessionDir = resolve(root, sessionId);
-    try {
-      assertInsideMediaRoot(root, sessionDir);
-      await assertRealPathInsideMediaRoot(root, sessionDir);
-    } catch {
-      continue;
+  }
+  const activeSessionIds = new Set(validSessionIds);
+  pruneCachedSessions(root, activeSessionIds);
+
+  const perSessionResults: Array<readonly MediaLibraryItem[]> = new Array(validSessionIds.length);
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    while (cursor < validSessionIds.length) {
+      const index = cursor;
+      cursor += 1;
+      const sessionId = validSessionIds[index];
+      if (!sessionId) continue;
+      perSessionResults[index] = await scanSessionDirectory(root, sessionId);
     }
-    const sessionStat = await stat(sessionDir).catch(() => null);
-    if (sessionStat === null || !sessionStat.isDirectory()) {
-      continue;
-    }
-    const files = await readdir(sessionDir).catch(() => null);
-    if (files === null) {
-      continue;
-    }
-    const metaByAsset = await loadSidecars(root, sessionDir, files);
-    for (const fileName of files) {
-      const item = await describeVaultFile({
-        root,
-        sessionDir,
-        sessionId,
-        fileName,
-        files,
-        kind,
-        metaByAsset,
-      });
-      if (item) {
+  };
+  const workers = Math.min(SESSION_SCAN_CONCURRENCY, validSessionIds.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+
+  const items: MediaLibraryItem[] = [];
+  for (const sessionItems of perSessionResults) {
+    if (!sessionItems) continue;
+    for (const item of sessionItems) {
+      if (kind === undefined || item.kind === kind) {
         items.push(item);
       }
     }
@@ -240,7 +288,7 @@ async function loadSidecars(
   sessionDir: string,
   files: readonly string[],
 ): Promise<Map<string, MediaLibraryMeta>> {
-  const metaByAsset = new Map<string, MediaLibraryMeta>();
+  const sidecarTasks: Array<{ assetId: string; sidecarPath: string }> = [];
   for (const fileName of files) {
     if (!isMediaLibrarySidecarName(fileName, files)) {
       continue;
@@ -257,13 +305,20 @@ async function loadSidecars(
     } catch {
       continue;
     }
-    const raw = await readFile(sidecarPath, 'utf8').catch(() => null);
-    if (raw === null) {
-      continue;
-    }
-    const parsed = parseMeta(raw);
-    if (parsed) {
-      metaByAsset.set(assetId, parsed);
+    sidecarTasks.push({ assetId, sidecarPath });
+  }
+  const entries = await Promise.all(
+    sidecarTasks.map(async ({ assetId, sidecarPath }) => {
+      const raw = await readFile(sidecarPath, 'utf8').catch(() => null);
+      if (raw === null) return null;
+      const parsed = parseMeta(raw);
+      return parsed ? ([assetId, parsed] as const) : null;
+    }),
+  );
+  const metaByAsset = new Map<string, MediaLibraryMeta>();
+  for (const entry of entries) {
+    if (entry) {
+      metaByAsset.set(entry[0], entry[1]);
     }
   }
   return metaByAsset;

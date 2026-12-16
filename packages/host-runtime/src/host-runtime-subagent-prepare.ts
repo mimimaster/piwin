@@ -24,7 +24,6 @@ import type {
 import { resolveSubagentChildPrompt } from './subagent-lifecycle-service.js';
 import { resolveSubagentParentLocation } from './subagent-parent-scope.js';
 import { compileBlueprintForWorker } from './blueprint-compiler.js';
-import { loadMountedKnowledgeBaseNamesForSession } from './knowledge-system-prompt.js';
 import { isSubscriptionAccountUsable } from './resolve-chat-model.js';
 import type { SubagentRunSeam } from './subagent-run-tool.js';
 import type { SubagentRuntimeSnapshot, BackendPreparedPrompt } from '@piwin/contracts';
@@ -115,14 +114,20 @@ export async function prepareSubagentTask(
   // Compile the blueprint for the worker. The blueprint includes the
   // capability snapshot, model, thinking level, and resource manifest.
   const subscriptionAccounts = await deps.subscriptionAuth?.chatResolveInput();
-  const mountedKnowledgeBaseNames = await loadMountedKnowledgeBaseNamesForSession(
-    deps.options.piwinRoot,
-    input.childSessionId,
-  );
+  const effectiveModules = new Set(deps.featureModules.getEffectiveModuleIds());
+  const knowledgeEntry = effectiveModules.has('knowledge')
+    ? await deps.moduleLoader.loadEntry('knowledge')
+    : null;
+  const mountedKnowledgeBaseNames =
+    (await knowledgeEntry?.loadMountedKnowledgeBaseNames?.(
+      deps.options.piwinRoot,
+      input.childSessionId,
+    )) ?? [];
   const compiled = await compileBlueprintForWorker(createInput, {
     ...(deps.options.piwinRoot ? { piwinRoot: deps.options.piwinRoot } : {}),
     sessionId: input.childSessionId,
     runtimeGenerationId: input.runtimeGenerationId,
+    effectiveModules,
     allowInlineProviderSecrets: false,
     allowWorkerProviderSecretBootstrap: true,
     ...(effectiveModel ? { requiredProviderIds: [effectiveModel.providerId] } : {}),

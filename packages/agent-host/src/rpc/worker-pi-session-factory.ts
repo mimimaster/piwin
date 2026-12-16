@@ -77,7 +77,7 @@ import {
   type CompactionDelegationFailureState,
   type CompactionModelRuntime,
 } from '../compaction-delegation-hook.js';
-import { mapPiCompactionResult, type PiCompactionResult } from '../pi-compaction-result.js';
+import { mapPiCompactionResult, withPiCompactionReplay, type PiCompactionResult } from '../pi-compaction-result.js';
 import {
   activatePiBuiltinTools,
   buildPiSessionExcludedToolNames,
@@ -681,6 +681,7 @@ type WorkerPiSessionHandle = PiExtensionCommandSession & {
   followUp?: (message: string) => Promise<void>;
   abort?: () => Promise<void>;
   dispose?: () => void | Promise<void>;
+  readonly messages?: readonly unknown[];
   compact?: (customInstructions?: string) => Promise<PiCompactionResult>;
   abortCompaction?: () => void;
   readonly autoCompactionEnabled?: boolean;
@@ -793,7 +794,7 @@ function adaptPiSessionForWorker(
               if (!result) {
                 throw new Error('Pi session compact returned no result');
               }
-              return mapPiCompactionResult(result);
+              return mapPiCompactionResult(result, piSession);
             }),
         }
       : {}),
@@ -808,7 +809,9 @@ function adaptPiSessionForWorker(
         }
       : {}),
     subscribe: (listener) =>
-      piSession.subscribe((raw) => listener(compactionDelegationState.transformEvent(raw))),
+      piSession.subscribe((raw) =>
+        listener(withPiCompactionReplay(compactionDelegationState.transformEvent(raw), piSession)),
+      ),
     ...(typeof piSession.getContextUsage === 'function'
       ? {
           getContextUsage: () => piSession.getContextUsage?.(),

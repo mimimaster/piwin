@@ -296,10 +296,10 @@ describe('SQLite transcript derived operations', () => {
     }
   });
 
-  it('copies the active durable compaction boundary into derived sessions', async () => {
+  it('copies the latest durable compaction at each derived session’s cut', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'piwin-derived-compaction-'));
     const runtime = new HostRuntime({ mode: 'sdk', mock: true, piwinRoot: rootDir });
-    const derivedSessionIds: string[] = [];
+    const expectedBoundaries: Array<{ sessionId: string; compaction: number | null }> = [];
     try {
       const created = await runtime.handleCommand({
         type: 'session/create',
@@ -308,28 +308,37 @@ describe('SQLite transcript derived operations', () => {
       expect(created.success).toBe(true);
       if (!created.success) throw new Error(created.error);
       const sourceSessionId = (created.data as { sessionId: string }).sessionId;
-      const prompted = await runtime.handleCommand({
-        type: 'session/prompt',
-        sessionId: sourceSessionId,
-        input: { text: 'persist this compacted context' },
-      });
-      expect(prompted.success).toBe(true);
-      const sourceMessages = await waitForCompletedAssistant(runtime, sourceSessionId);
-      const assistant = sourceMessages.find(
-        (message) => message.role === 'assistant' && message.status === 'done',
-      );
-      if (assistant === undefined) throw new Error('completed assistant message missing');
+      const assistantIds: string[] = [];
+      for (const turn of [1, 2, 3]) {
+        const prompted = await runtime.handleCommand({
+          type: 'session/prompt',
+          sessionId: sourceSessionId,
+          input: { text: `Source turn ${turn}` },
+        });
+        expect(prompted.success).toBe(true);
+        const messages = await waitForCompletedAssistants(runtime, sourceSessionId, turn);
+        const assistant = messages.filter(
+          (message) => message.role === 'assistant' && message.status === 'done',
+        ).at(-1);
+        if (assistant === undefined) throw new Error('completed assistant message missing');
+        assistantIds.push(assistant.id);
+      }
 
       const sourceStore = await openStoreFor(rootDir, sourceSessionId);
       try {
-        await sourceStore.recordCompaction({
-          compactionId: 'source-compaction-1',
-          anchorMessageId: assistant.id,
-          summary: 'Keep the source decisions and continue from this turn.',
-          tokensBefore: 48_000,
-          tokensAfter: 3_200,
-          createdAt: '2026-09-01T00:01:00.000Z',
-        });
+        for (const number of [1, 2]) {
+          const anchorMessageId = assistantIds[number];
+          if (anchorMessageId === undefined) throw new Error('compaction anchor missing');
+          await sourceStore.recordCompaction({
+            compactionId: `source-compaction-${number}`,
+            anchorMessageId,
+            summary: `Decisions as of compaction ${number}`,
+            retainedRowKeys: [],
+            tokensBefore: 48_000,
+            tokensAfter: 3_200,
+            createdAt: `2026-09-01T00:0${number}:00.000Z`,
+          });
+        }
       } finally {
         sourceStore.close();
       }
@@ -341,29 +350,45 @@ describe('SQLite transcript derived operations', () => {
       });
       expect(duplicated.success).toBe(true);
       if (!duplicated.success) throw new Error(duplicated.error);
-      const duplicateSessionId = (duplicated.data as { sessionId: string }).sessionId;
-      derivedSessionIds.push(duplicateSessionId);
-
-      const forked = await runtime.handleCommand({
-        type: 'session/fork',
-        sessionId: sourceSessionId,
-        messageId: assistant.id,
-        workspaceStrategy: 'shared',
-        messageProjection: 'none',
+      expectedBoundaries.push({
+        sessionId: (duplicated.data as { sessionId: string }).sessionId,
+        compaction: 2,
       });
-      expect(forked.success).toBe(true);
-      if (!forked.success) throw new Error(forked.error);
-      derivedSessionIds.push((forked.data as { sessionId: string }).sessionId);
+
+      for (const [index, messageId] of assistantIds.entries()) {
+        const forked = await runtime.handleCommand({
+          type: 'session/fork',
+          sessionId: sourceSessionId,
+          messageId,
+          workspaceStrategy: 'shared',
+          messageProjection: 'none',
+        });
+        expect(forked.success).toBe(true);
+        if (!forked.success) throw new Error(forked.error);
+        expectedBoundaries.push({
+          sessionId: (forked.data as { sessionId: string }).sessionId,
+          compaction: index === 0 ? null : index,
+        });
+      }
     } finally {
       await runtime.dispose();
     }
 
-    for (const sessionId of derivedSessionIds) {
+    for (const { sessionId, compaction } of expectedBoundaries) {
       const store = await openStoreFor(rootDir, sessionId);
       try {
+        if (compaction === null) {
+          await expect(store.readLatestCompaction()).resolves.toBeUndefined();
+          continue;
+        }
+        const anchorMessageId = await store.getActiveLeaf();
+        expect(anchorMessageId).not.toBeNull();
         await expect(store.readLatestCompaction()).resolves.toMatchObject({
           sessionId,
-          summary: 'Keep the source decisions and continue from this turn.',
+          anchorMessageId,
+          compactionId: `source-compaction-${compaction}`,
+          summary: `Decisions as of compaction ${compaction}`,
+          retainedRowKeys: [],
           tokensBefore: 48_000,
           tokensAfter: 3_200,
         });

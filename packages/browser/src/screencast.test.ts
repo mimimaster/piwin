@@ -119,6 +119,38 @@ describe('startScreencast', () => {
     await handle.stop();
   });
 
+  it('delivers only the newest trailing paint on a quiet page, never after stop', async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, emit } = createCapturingPage();
+      const emitted: string[] = [];
+      const handle = await startScreencast(page, {
+        size: { width: 1280, height: 800 },
+        maxFps: 10,
+        emit: (frame) => emitted.push(Buffer.from(frame.bytes).toString()),
+      });
+      const paint = (value: string) => emit({
+        data: Buffer.from(value), timestamp: 0, viewportWidth: 1280, viewportHeight: 800,
+      });
+      paint('initial');
+      vi.advanceTimersByTime(15);
+      paint('intermediate');
+      vi.advanceTimersByTime(20);
+      paint('settled');
+      vi.advanceTimersByTime(64);
+      expect(emitted).toEqual(['initial']);
+      vi.advanceTimersByTime(1);
+      expect(emitted).toEqual(['initial', 'settled']);
+      paint('closed');
+      await handle.stop();
+      vi.advanceTimersByTime(200);
+      expect(emitted).toEqual(['initial', 'settled']);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not throw from onFrame when emit throws', async () => {
     const { page, emit } = createCapturingPage();
     const handle = await startScreencast(page, {

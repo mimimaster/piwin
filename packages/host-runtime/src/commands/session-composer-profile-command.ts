@@ -15,6 +15,7 @@ import {
   isValidSystemPromptPresetId,
   modelSupportsCapability,
   ORCHESTRATION_SCHEME_OFF_ID,
+  parseFusionExecutorSelection,
   SYSTEM_PROMPT_BUILTIN_ID,
   SYSTEM_PROMPT_INHERIT_ID,
 } from '@piwin/contracts';
@@ -109,7 +110,14 @@ export async function handleSessionComposerProfileCommand(
   // A scheme deleted from Settings later is fine to keep: Desktop falls back
   // to freehand on read. Only malformed ids are refused here.
   const schemeId = profile.orchestrationSchemeId;
+  let executorModel: ModelRef | undefined;
+  try {
+    executorModel = schemeId ? parseFusionExecutorSelection(schemeId) : undefined;
+  } catch {
+    return fail(requestId, command.type, 'Invalid Fusion executor selection');
+  }
   if (
+    !executorModel &&
     schemeId !== undefined &&
     schemeId !== ORCHESTRATION_SCHEME_OFF_ID &&
     !isValidOrchestrationSchemeId(schemeId)
@@ -127,19 +135,23 @@ export async function handleSessionComposerProfileCommand(
     return fail(requestId, command.type, `Unknown session: ${command.sessionId}`);
   }
 
-  if (command.model) {
+  if (executorModel || command.model) {
     const config = await context.loadConfig();
-    const configured = findEnabledModel(
-      config,
-      command.model.providerId,
-      command.model.modelId,
-    );
-    if (!configured || !modelSupportsCapability(configured, 'chat')) {
-      return fail(
-        requestId,
-        command.type,
-        `model-unavailable: ${command.model.providerId}/${command.model.modelId} is not an enabled chat model`,
-      );
+    if (executorModel) {
+      const executor = findEnabledModel(config, executorModel.providerId, executorModel.modelId);
+      if (!executor || !modelSupportsCapability(executor, 'chat')) {
+        return fail(requestId, command.type, 'Fusion executor is not an enabled chat model');
+      }
+    }
+    if (command.model) {
+      const configured = findEnabledModel(config, command.model.providerId, command.model.modelId);
+      if (!configured || !modelSupportsCapability(configured, 'chat')) {
+        return fail(
+          requestId,
+          command.type,
+          `model-unavailable: ${command.model.providerId}/${command.model.modelId} is not an enabled chat model`,
+        );
+      }
     }
   }
 

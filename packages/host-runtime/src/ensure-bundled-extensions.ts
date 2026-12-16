@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { resolveModuleBundledAssetsDirs } from '@piwin/skills';
 import { getPiwinExtensionsDir } from './paths.js';
 import { resolveBundledAssetsRoot } from './bundled-assets-root.js';
 import { ensureManagedBundledExtension } from './ensure-managed-bundled-extension.js';
@@ -38,27 +39,35 @@ async function installBundledExtensions(
   piwinRoot: string,
   bundledRoot?: string,
 ): Promise<string[]> {
-  const sourceRoot =
-    bundledRoot ??
+  const layoutPath = 'agent-host/bundled-extensions';
+  const sourceRoots = bundledRoot ? [bundledRoot] : [
     resolveBundledAssetsRoot({
-      layoutPath: 'agent-host/bundled-extensions',
+      layoutPath,
       moduleUrl: import.meta.url,
       relativeFallback: '../../agent-host/bundled-extensions',
-    });
+    }),
+    ...resolveModuleBundledAssetsDirs(layoutPath),
+  ];
   const targetRoot = getPiwinExtensionsDir(piwinRoot);
   await mkdir(targetRoot, { recursive: true });
 
-  let entries: string[] = [];
-  try {
-    entries = await readdir(sourceRoot);
-  } catch {
-    return [];
+  // Finish pruning only after visiting every source, so a copy from a signed
+  // module isn't mistaken for a retired extension from the main bundle.
+  const sources = new Map<string, string>();
+  let readableSource = false;
+  for (const source of new Set(sourceRoots)) {
+    const entries = await readdir(source).catch(() => null);
+    if (entries === null) continue;
+    readableSource = true;
+    for (const entry of entries) {
+      if (!sources.has(entry)) sources.set(entry, join(source, entry));
+    }
   }
+  if (!readableSource) return [];
 
   const installed: string[] = [];
   const shippedNames = new Set<string>();
-  for (const entryName of entries) {
-    const fromPath = join(sourceRoot, entryName);
+  for (const [entryName, fromPath] of sources) {
     let entryStat;
     try {
       entryStat = await stat(fromPath);

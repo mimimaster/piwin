@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-host/
+dist-host-*/
+dist-modules/
 dist-ci/
 build/
 apps/desktop/src-tauri/binaries/

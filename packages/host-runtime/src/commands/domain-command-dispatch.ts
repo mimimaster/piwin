@@ -3,7 +3,7 @@
  */
 import type { HostCommand, HostResponse } from '@piwin/contracts';
 import type { HostCommandContext } from './host-command-context.js';
-import { handleCatalogCommand } from './catalog-commands.js';
+import { handleCoreCatalogCommand } from './catalog-core-commands.js';
 import { handleMarketplaceSearchCommand } from './marketplace-search-commands.js';
 import { handleSkillUpdateCommand } from './skill-update-commands.js';
 import { handleMcpCommand } from './mcp-commands.js';
@@ -12,8 +12,6 @@ import { handleCapabilityRemovalCommand } from './capability-removal-commands.js
 import { handleGitCommand } from './git-commands.js';
 import { handlePlanCommand } from './plan-commands.js';
 import { handleJobCommand } from './job-commands.js';
-import { handleAutomationCommand } from './automation-commands.js';
-import { handleHealthCommand } from './health-commands.js';
 import { handleResolveCommand } from './resolve-commands.js';
 import { handleProjectCommand } from './project-commands.js';
 import { handlePermissionRulesCommand } from './permission-rules-commands.js';
@@ -22,7 +20,6 @@ import { handleDocumentPathCommand } from './document-path-commands.js';
 import { handleMediaIngestCommand } from './media-ingest-commands.js';
 import { handleMediaSaveCommand } from './media-save-commands.js';
 import { handleMediaListCommand } from './media-list-commands.js';
-import { handleBrowserCommand } from './browser-commands.js';
 import { handlePluginCommand } from './plugin-commands.js';
 import { handleSessionProductCommand } from './session-product-commands.js';
 import { handleSessionResourcesCommand } from './session-resources-command.js';
@@ -35,8 +32,6 @@ import { handleWebSearchLogCommand } from './web-search-log-commands.js';
 import type { SessionProductCommandContext } from './session-product-commands.js';
 import { handleSideChatCommand } from './side-chat-commands.js';
 import { handleWalkthroughList, handleWalkthroughGenerate } from './walkthrough-commands.js';
-import { handleKnowledgeCommand } from './knowledge-commands.js';
-import { handleFlashcardStudyCommand } from './flashcard-study-commands.js';
 import { handleSubagentCommand } from './subagent-commands.js';
 import { handleTurnChangeCommand } from './turn-change-commands.js';
 import { handleAuthCommand } from './auth-commands.js';
@@ -44,12 +39,16 @@ import { handlePiEnvironmentCommand } from './pi-environment-commands.js';
 import { handleVoiceLiveCommand } from './voice-live-commands.js';
 import { handleSessionComposerProfileCommand } from './session-composer-profile-command.js';
 import { loadPiwinConfig } from '../config-store.js';
+import type { OfficialHostModuleEntry } from '../modules/module-entry-types.js';
+import type { FlashcardsCommandContext } from './flashcards-commands.js';
 
 export type DomainDispatchContext = HostCommandContext &
   import('./voice-live-commands.js').VoiceLiveCommandContext & {
     sessionProduct: SessionProductCommandContext;
     sessionPack?: SessionPackCommandContext;
     sessionColdStorage?: SessionColdStorageCommandContext;
+    moduleEntries?: readonly OfficialHostModuleEntry[];
+    flashcards?: FlashcardsCommandContext;
   };
 
 export async function dispatchDomainCommands(
@@ -149,12 +148,6 @@ export async function dispatchDomainCommands(
   const skillUpdate = await handleSkillUpdateCommand(command, requestId, context);
   if (skillUpdate) return skillUpdate;
 
-  const study = await handleFlashcardStudyCommand(command, requestId, context.flashcardStudy);
-  if (study) return study;
-
-  const knowledge = await handleKnowledgeCommand(command, requestId, context.knowledge);
-  if (knowledge) return knowledge;
-
   const subagent = await handleSubagentCommand(command, requestId, context.subagent);
   if (subagent) return subagent;
 
@@ -162,22 +155,29 @@ export async function dispatchDomainCommands(
   if (turnChange) return turnChange;
 
   for (const handler of [
-    handleCatalogCommand,
+    handleCoreCatalogCommand,
     handleMarketplaceCatalogCommand,
     handleCapabilityRemovalCommand,
     handleMcpCommand,
     handleGitCommand,
     handlePlanCommand,
     handleJobCommand,
-    handleAutomationCommand,
-    handleHealthCommand,
     handleResolveCommand,
-    handleBrowserCommand,
     handlePluginCommand,
   ] as const) {
     const result = await handler(command, requestId, context);
     if (result) {
       return result;
+    }
+  }
+  for (const entry of context.moduleEntries ?? []) {
+    if (entry.handleCatalogCommand) {
+      const catResult = await entry.handleCatalogCommand(command, requestId, context);
+      if (catResult) return catResult;
+    }
+    if (entry.handleDomainCommand) {
+      const domResult = await entry.handleDomainCommand(command, requestId, context);
+      if (domResult) return domResult;
     }
   }
   return null;

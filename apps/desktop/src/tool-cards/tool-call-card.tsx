@@ -527,22 +527,27 @@ export function ToolCallCard(props: ToolCallCardProps): ReactElement {
     );
   }
 
-  const inkNodeKind = toolStatusToNodeStatus(tool.status);
+  const missingLabel = tool.missingResult === 'interrupted'
+    ? (locale === 'zh-CN' ? '回合已中断，结果未确认' : 'Turn interrupted, result unknown')
+    : tool.missingResult === 'unconfirmed'
+      ? (locale === 'zh-CN' ? '结果未确认' : 'Result unknown')
+      : undefined;
+  const inkNodeKind = missingLabel ? 'pending' : toolStatusToNodeStatus(tool.status);
   const inkNodeClass = inkLineNodeClass(inkNodeKind);
   const showApprovedSeal =
     props.showApprovedSeal !== false && shouldShowApprovedSeal(tool);
   const card = (
     <div
       ref={foldMeasure.setRoot}
-      className={`tr tool-call-card density-${density} status-${tool.status}${
+      className={`tr tool-call-card density-${density} status-${tool.missingResult ?? tool.status}${
         expanded ? ' is-expanded' : ''
       }${isFetchStyle ? ' is-fetch-style' : ''}${props.inkLineSubrow === true ? ' sub' : ''}${
-        tool.status === 'error' ? ' fail' : ''
+        tool.status === 'error' && !missingLabel ? ' fail' : ''
       }`}
       data-testid="tool-call-card"
       data-tool-name={tool.toolName}
       data-tool-kind={kind}
-      data-tool-status={tool.status}
+      data-tool-status={tool.missingResult ?? tool.status}
       data-action-verb={displayActionVerb}
       data-activity-id={behaviorId}
       data-activity-animation={behaviorSpec.animation}
@@ -564,7 +569,7 @@ export function ToolCallCard(props: ToolCallCardProps): ReactElement {
         }}
         role="button"
         aria-expanded={expanded}
-        aria-label={`${displayActionVerb} ${headerSummary || displayName} ${tool.status}`}
+        aria-label={`${displayActionVerb} ${headerSummary || displayName} ${missingLabel ?? tool.status}`}
         tabIndex={0}
       >
         <span
@@ -625,7 +630,9 @@ export function ToolCallCard(props: ToolCallCardProps): ReactElement {
               : `+${shellShape.lines - 1}${locale === 'zh-CN' ? ' 行' : ' lines'}`}
           </span>
         ) : null}
-        {tool.status === 'done' ? (
+        {missingLabel ? (
+          <span className="tool-call-shell-tag" data-testid="tool-result-unknown">{missingLabel}</span>
+        ) : tool.status === 'done' ? (
           <span
             className="tool-call-ok"
             data-kind="success"

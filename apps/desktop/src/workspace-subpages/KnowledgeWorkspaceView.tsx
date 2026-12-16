@@ -97,8 +97,11 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
   const zh = props.locale === 'zh-CN';
   const t = (en: string, cn: string) => (zh ? cn : en);
 
+  const studyCapability = props.hasStudyCapability?.();
+  const studyEnabled = studyCapability !== false;
+  const studyOnly = !props.knowledgeSupported && studyCapability === true;
   const rememberedReader = readKnowledgeReaderReturn();
-  const [section, setSection] = useState<KnowledgeWorkspaceSection>(() =>
+  const [selectedSection, setSection] = useState<KnowledgeWorkspaceSection>(() =>
     rememberedReader
       ? 'materials'
       : resolveKnowledgeSection({
@@ -106,6 +109,9 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
           ...(props.initialFolderPath ? { initialFolderPath: props.initialFolderPath } : {}),
         }),
   );
+  const section = studyOnly
+    ? 'flashcards'
+    : !studyEnabled && selectedSection === 'flashcards' ? 'overview' : selectedSection;
   const [materialsQuery, setMaterialsQuery] = useState('');
   const [workspaceQuery, setWorkspaceQuery] = useState('');
   const [indexPanelOpen, setIndexPanelOpen] = useState(false);
@@ -177,6 +183,7 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
   const overview = useKnowledgeOverview({
     request: requestForOverview,
     enabled: props.knowledgeSupported,
+    studyEnabled,
     refreshKey: produce.notice,
   });
 
@@ -412,7 +419,7 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
   );
 
   let content: ReactElement;
-  if (!props.knowledgeSupported) {
+  if (!props.knowledgeSupported && !studyOnly) {
     content = (
       <EmptyState
         title={t('Update the Host to use knowledge bases', '更新 Host 后才能使用知识库')}
@@ -434,7 +441,7 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
         onSelectSection={setSection}
         onOpenConcept={openConcept}
         onAddFolder={startAddFolder}
-        onStartStudy={() => setSection('flashcards')}
+        onStartStudy={studyEnabled ? () => setSection('flashcards') : undefined}
         onOpenIndexSettings={() => setIndexPanelOpen(true)}
         recents={recents}
         onOpenRecent={openRecent}
@@ -463,8 +470,8 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
         }}
         reader={reader}
         onAddFolder={startAddFolder}
-        onProduceFlashcards={produce.produce}
-        onDraftFlashcards={(scope) => runCardDraft(scope)}
+        onProduceFlashcards={studyEnabled ? produce.produce : undefined}
+        onDraftFlashcards={studyEnabled ? (scope) => runCardDraft(scope) : undefined}
         generating={produce.generating}
         request={request}
         {...(props.subscribePush ? { subscribePush: props.subscribePush } : {})}
@@ -480,8 +487,8 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
         subscribePush={props.subscribePush}
         subscribeConnected={props.subscribeConnected}
         hasStudyCapability={props.hasStudyCapability}
-        onGoToDocuments={() => setSection('materials')}
-        onGoToWiki={() => setSection('wiki')}
+        onGoToDocuments={props.knowledgeSupported ? () => setSection('materials') : undefined}
+        onGoToWiki={props.knowledgeSupported ? () => setSection('wiki') : undefined}
       />
     );
   } else {
@@ -490,17 +497,17 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
         locale={props.locale}
         request={props.request}
         onUseInChat={props.onUseInChat}
-        onProduceFlashcards={produce.produce}
-        onDraftFlashcards={(page) =>
+        onProduceFlashcards={studyEnabled ? produce.produce : undefined}
+        onDraftFlashcards={studyEnabled ? (page) =>
           runCardDraft({
             kind: 'page',
             text: page.content,
             sourceFile: `concepts/${page.slug}.md`,
             wikiSlug: page.slug,
             topic: page.title,
-          })
+          }) : undefined
         }
-        onGoToFlashcards={() => setSection('flashcards')}
+        onGoToFlashcards={studyEnabled ? () => setSection('flashcards') : undefined}
         wikiFolderPath={wikiBase?.folderPath}
         sourceBases={sourceBases}
         searchQuery={wikiQuery}
@@ -537,7 +544,7 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
         locale={props.locale}
         kind="knowledge"
         layout="bar"
-        customTitle={t('Knowledge Space', '知识空间')}
+        customTitle={studyOnly ? t('Flashcards & Study', '闪卡复习') : t('Knowledge Space', '知识空间')}
         // The flashcards library stage owns its own search box; a second one in the
         // chrome would steal the `.vault-search` query and filter nothing.
         {...(section === 'flashcards' ? {} : topbarSearch)}
@@ -554,7 +561,8 @@ export function KnowledgeWorkspaceView(props: KnowledgeWorkspaceViewProps): Reac
             active={section}
             onSelect={setSection}
             counts={navCounts}
-            onOpenIndexSettings={() => setIndexPanelOpen(true)}
+            isSectionAvailable={(target) => target === 'flashcards' ? studyEnabled : !studyOnly}
+            onOpenIndexSettings={studyOnly ? undefined : () => setIndexPanelOpen(true)}
           />
           <div
             className={`kw-content ${

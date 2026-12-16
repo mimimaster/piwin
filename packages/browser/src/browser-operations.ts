@@ -121,8 +121,7 @@ export type BrowserWaitForCondition = {
   visible?: boolean;
 };
 
-export type BrowserWaitForOptions = {
-  signal?: AbortSignal;
+export type BrowserWaitForOptions = BrowserOpOptions & {
   timeoutMs?: number;
 };
 

@@ -19,6 +19,7 @@ import {
   listKnowledgeBaseSummaries,
   removeKnowledgeBase,
   renameKnowledgeBase,
+  resolveKnowledgeBaseFolderPath,
   touchKnowledgeBases,
   type KnowledgeBaseRuntime,
 } from '../knowledge-base-service.js';
@@ -120,7 +121,7 @@ export async function handleKnowledgeBaseCommand(
       case 'knowledge/documents/list': {
         const result = await listKnowledgeDocuments(
           {
-            bases: await listKnowledgeBaseSummaries(runtime),
+            resolveFolderPath: (baseId) => resolveKnowledgeBaseFolderPath(runtime, baseId),
             getFolderRag: runtime.getFolderRag,
           },
           {
@@ -135,7 +136,7 @@ export async function handleKnowledgeBaseCommand(
       case 'knowledge/document/read': {
         const result = await readKnowledgeDocument(
           {
-            bases: await listKnowledgeBaseSummaries(runtime),
+            resolveFolderPath: (baseId) => resolveKnowledgeBaseFolderPath(runtime, baseId),
             getFolderRag: runtime.getFolderRag,
           },
           {

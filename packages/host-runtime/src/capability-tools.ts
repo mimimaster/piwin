@@ -189,6 +189,10 @@ async function installEntry(
       await ports.enableManagedExtension(options.piwinRoot, installed.extensionId);
       return applyAfterTurn(options, `extension "${installed.extensionId}"`);
     }
+    case 'official-module':
+      return failed(
+        `official-module-install-via-marketplace: install or enable "${install.moduleId}" in the Marketplace.`,
+      );
   }
 }
 

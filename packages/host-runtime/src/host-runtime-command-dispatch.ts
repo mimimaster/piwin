@@ -22,6 +22,7 @@ import { inventoryKindsChangedBy, pushInventoryUpdated } from './marketplace/inv
 import { handleSessionLiveCommand } from './commands/session-live-commands.js';
 import { handleWalkthroughCancel } from './commands/walkthrough-commands.js';
 import { handleRunIdleLoopDismiss } from './commands/run-idle-loop-commands.js';
+import { handleModuleCommand } from './commands/module-commands.js';
 
 import type { HostRuntimeKernel } from './host-runtime-kernel.js';
 import { applySettingsRuntimeImpact } from './apply-settings-runtime-impact.js';
@@ -30,11 +31,8 @@ import {
   TRANSCRIPT_STORE_LEASED_COMMANDS,
 } from './host-runtime-types.js';
 import { PiwinRootLeaseCompromisedError } from './piwin-root-lease.js';
-import { handleAgentCliCommand } from './grok/agent-cli-service.js';
 import { handleHostTerminalCommand } from './terminal/host-terminal-registry.js';
 import { handleEmbeddedTuiCommand } from './tui/embedded-tui-service.js';
-import { handleExternalAgentCommand } from './grok/grok-host-commands.js';
-import { reconcileDisabledExternalAgentBackends } from './grok/grok-backend-reconcile.js';
 
 const ROOT_LEASE_UNAVAILABLE_ERROR =
   'This Host lost its data directory lock. Restart the Host.';
@@ -77,6 +75,51 @@ export async function handleCommandWithTranscriptLease(
       await deps.ensureRuntimeRetentionLoaded();
       await deps.ensureColdStorageRecovered();
     }
+    // Verify installed runtimes before advertising readiness or dispatching their commands.
+    // walkthrough/cancel remains the independent control-channel path below.
+    if (command.type !== 'walkthrough/cancel' && command.type !== 'host/ping') {
+      await deps.moduleLoader.ensureLoaded();
+    }
+    const moduleResponse = await handleModuleCommand(deps, command, requestId);
+    if (moduleResponse !== null) {
+      const inventoryKinds = inventoryKindsChangedBy(command.type);
+      if (inventoryKinds && moduleResponse.type === 'response' && moduleResponse.success) {
+        void pushInventoryUpdated(await deps.buildDomainContext(), inventoryKinds);
+      }
+      return moduleResponse;
+    }
+    // ADR 0106: gate optional official module commands before any side effects.
+    const moduleAccess = deps.featureModules.checkCommandAccess(command.type);
+    if (!moduleAccess.allowed) {
+      if (!moduleAccess.installed) {
+        return fail(
+          requestId,
+          command.type,
+          `Optional module "${moduleAccess.moduleId}" is not installed on this Host.`,
+          {
+            code: 'module-not-installed',
+            data: {
+              moduleId: moduleAccess.moduleId,
+              command: command.type,
+            },
+          },
+        );
+      }
+      return fail(
+        requestId,
+        command.type,
+        `Optional module "${moduleAccess.moduleId}" is currently unavailable (${moduleAccess.reasons.join(', ')}).`,
+        {
+          code: 'module-unavailable',
+          data: {
+            moduleId: moduleAccess.moduleId,
+            command: command.type,
+            reasons: moduleAccess.reasons,
+            restartRequired: moduleAccess.restartRequired,
+          },
+        },
+      );
+    }
     // §8.1: walkthrough/cancel is a control-channel request that must bypass
     // the normal long-task dispatch chain and abort the in-flight generation
     // immediately. Handle it before buildDomainCommands so it is never queued
@@ -107,7 +150,9 @@ export async function handleCommandWithTranscriptLease(
       try {
         const result = await operation;
         if (result.type === 'response' && result.success) {
-          await reconcileDisabledExternalAgentBackends(deps);
+          await deps.moduleLoader
+            .getEntrySync('agent-backends')
+            ?.reconcileExternalAgentBackends?.(deps);
         }
         return result;
       } finally {
@@ -120,14 +165,17 @@ export async function handleCommandWithTranscriptLease(
     if (terminal !== null) return terminal;
     const embeddedTui = await handleEmbeddedTuiCommand(deps, command, requestId);
     if (embeddedTui !== null) return embeddedTui;
-    const agentCli = await handleAgentCliCommand(deps, command, requestId);
-    if (agentCli !== null) return agentCli;
     const ctx = await deps.buildDomainContext();
-    const externalAgent = await handleExternalAgentCommand(deps, command, requestId);
-    if (externalAgent) {
-      const inventoryKinds = inventoryKindsChangedBy(command.type);
-      if (inventoryKinds && externalAgent.success) void pushInventoryUpdated(ctx, inventoryKinds);
-      return externalAgent;
+    for (const entry of deps.moduleLoader.getEffectiveEntriesSync()) {
+      if (!entry.handleEarlyCommand) continue;
+      const early = await entry.handleEarlyCommand(deps, command, requestId);
+      if (early !== null) {
+        const inventoryKinds = inventoryKindsChangedBy(command.type);
+        if (inventoryKinds && early.success) {
+          void pushInventoryUpdated(ctx, inventoryKinds);
+        }
+        return early;
+      }
     }
     const queuedTurn = await deps.queuedTurnController.handleCommand(command, requestId);
     if (queuedTurn) {
@@ -145,7 +193,9 @@ export async function handleCommandWithTranscriptLease(
           command.type === 'extensions/uninstall' ||
           command.type === 'extensions/install')
       ) {
-        await reconcileDisabledExternalAgentBackends(deps);
+        await deps.moduleLoader
+          .getEntrySync('agent-backends')
+          ?.reconcileExternalAgentBackends?.(deps);
       }
       const inventoryKinds = inventoryKindsChangedBy(command.type);
       if (inventoryKinds && domain.type === 'response' && domain.success) {

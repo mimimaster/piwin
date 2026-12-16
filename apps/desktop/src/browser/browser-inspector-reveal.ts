@@ -14,7 +14,12 @@ export function shouldRevealBrowserInspector(
   if (activeSessionId !== undefined &&
       (!('sessionId' in message) || message.sessionId !== activeSessionId)) return false;
   if (message.type === 'browser/controller') {
-    return message.owner === 'agent' && message.reason !== 'mirror-start';
+    // Older Hosts omit the reason. Do not let a new passive reason silently
+    // become a focus request just because the indicator still says "agent".
+    return message.owner === 'agent' && (
+      message.reason === undefined || message.reason === 'agent-write' ||
+      message.reason === 'agent-read' || message.reason === 'agent-lock'
+    );
   }
   return false;
 }

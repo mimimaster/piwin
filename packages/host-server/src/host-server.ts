@@ -217,7 +217,7 @@ export class HostServer {
         ? undefined
         : new ClientToolFrameRouter(options.clientToolBroker);
     this.capabilities = {
-      ...createRemoteCapabilities(),
+      ...createRemoteCapabilities(undefined, options.runtime.getEffectiveFeatureModules?.()),
       ...(options.clientToolBroker === undefined ? {} : { clientToolRequests: true as const }),
       ...(options.runtime.runsEmbeddedTui?.() === true ? { embeddedTui: true as const } : {}),
     };
