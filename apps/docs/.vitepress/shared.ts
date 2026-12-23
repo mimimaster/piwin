@@ -92,7 +92,7 @@ export const COMMON_THEME_CONFIG = {
   },
   footer: {
     message:
-      'Released under the MIT License. · <a href="https://docs.piwinwin.com/privacy">隐私政策</a> · <a href="https://docs.piwinwin.com/en/privacy">Privacy Policy</a>',
+      'Released under the MITNC-1.0 (MIT + NO CLAUDE License). · <a href="https://docs.piwinwin.com/privacy">隐私政策</a> · <a href="https://docs.piwinwin.com/en/privacy">Privacy Policy</a>',
     copyright: 'Copyright © 2026-present Piwin. All rights reserved.',
   },
   socialLinks: [{ icon: 'github' as const, link: 'https://github.com/mimimaster/piwin' }],

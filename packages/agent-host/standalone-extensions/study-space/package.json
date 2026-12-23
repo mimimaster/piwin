@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "type": "module",
   "description": "Optional tutor for piwin: learn a topic from your knowledge bases, write it into the wiki, keep cards for what you got wrong",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=22.19.0"
   },

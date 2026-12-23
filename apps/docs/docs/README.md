@@ -18,7 +18,7 @@
   <a href="https://docs.piwinwin.com"><img src="https://img.shields.io/badge/Docs-docs.piwinwin.com-6366f1?logo=gitbook" alt="Docs" /></a>
   <img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Windows%20%7C%20Web%20%7C%20CLI-0ea5e9" alt="Platforms" />
   <img src="https://img.shields.io/badge/Stack-Tauri%202%20%7C%20React%2019%20%7C%20Node%2022%20%7C%20Rust-f59e0b" alt="Stack" />
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-blue.svg" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -345,4 +345,4 @@ piwin/
 
 ### 开源许可
 
-本项目遵循 [MIT License](./LICENSE) 开源协议。所有源码、会话树记录与敏感凭证默认存储于用户本地计算机，尊重每一位开发者的代码主权与数据隐私。
+本项目采用 [MITNC-1.0 (MIT + NO CLAUDE License)](./LICENSE) 许可协议。所有源码、会话树记录与敏感凭证默认存储于用户本地计算机，尊重每一位开发者的代码主权与数据隐私。
